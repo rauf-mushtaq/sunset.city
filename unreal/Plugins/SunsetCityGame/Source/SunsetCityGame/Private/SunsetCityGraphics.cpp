@@ -82,6 +82,8 @@ void FSunsetCityGraphics::Apply(UWorld* World, int32 Preset)
 	Set(TEXT("r.DynamicGlobalIlluminationMethod"), TEXT("1"));
 	Set(TEXT("r.ReflectionMethod"), TEXT("1"));
 	Set(TEXT("r.Lumen.HardwareRayTracing"), bRT ? TEXT("1") : TEXT("0"));
+	// (on an 8 GB card, Fast lets go of ray tracing altogether: its copy of the city takes about a gigabyte of the card's memory)
+	Set(TEXT("r.RayTracing.Enable"), bRT || !bSmall ? TEXT("1") : TEXT("0"));
 	Set(TEXT("r.Lumen.HardwareRayTracing.LightingMode"), bRT && (!bSmall || Preset == 2) ? TEXT("2") : TEXT("0"));          // (hit lighting costs too much on an 8 GB card, but on Cinematic)
 	Set(TEXT("r.Lumen.Reflections.HardwareRayTracing.Translucent.Refraction.EnableForProject"), bRT ? TEXT("1") : TEXT("0"));
 	Set(TEXT("r.Lumen.TranslucencyReflections.FrontLayer.Enable"), bRT && !bSmall ? TEXT("1") : TEXT("0"));          // (glass and windscreens reflect properly)
@@ -93,6 +95,12 @@ void FSunsetCityGraphics::Apply(UWorld* World, int32 Preset)
 	Set(TEXT("r.Shadow.Virtual.ResolutionLodBiasDirectional"), bSmall ? (Preset == 2 ? TEXT("-0.5") : TEXT("0")) : Preset == 2 ? TEXT("-1.5") : TEXT("-0.5"));
 	Set(TEXT("r.MegaLights.Enable"), Preset == 2 ? TEXT("1") : TEXT("0"));
 	Set(TEXT("r.Shadow.Virtual.MaxPhysicalPages"), bSmall ? TEXT("2048") : TEXT("4096"));          // (the shadow maps' memory)
+	if (bSmall)
+	{
+		Set(TEXT("r.Nanite.Streaming.StreamingPoolSize"), TEXT("384"));          // (Nanite's geometry in memory, MB)
+		Set(TEXT("r.Lumen.SurfaceCache.CardTexelDensityScale"), Preset == 0 ? TEXT("0.5") : TEXT("0.75"));
+		Set(TEXT("r.SkinCache.SceneMemoryLimitInMB"), TEXT("96"));
+	}
 	// Detail: Nanite at full detail, further view distance.
 	Set(TEXT("r.Nanite.MaxPixelsPerEdge"), Preset == 0 ? TEXT("2") : TEXT("1"));
 	Set(TEXT("r.ViewDistanceScale"), Preset == 0 ? TEXT("1") : bSmall ? TEXT("1.2") : TEXT("1.5"));
@@ -104,7 +112,7 @@ void FSunsetCityGraphics::Apply(UWorld* World, int32 Preset)
 	{
 		// (on an 8 GB card a smaller share: Nanite, Lumen and the shadow maps need the rest)
 		const int64 Vram = VramMB();
-		const float Share = bSmall ? 0.38f : Preset == 0 ? 0.45f : Preset == 1 ? 0.55f : 0.6f;
+		const float Share = bSmall ? (Preset == 0 ? 0.28f : 0.32f) : Preset == 0 ? 0.45f : Preset == 1 ? 0.55f : 0.6f;
 		const int64 PoolMB = Vram > 0 ? FMath::Clamp<int64>((int64)(Vram * Share), 2000, 16000) : 5000;
 		Set(TEXT("r.Streaming.PoolSize"), *FString::Printf(TEXT("%lld"), PoolMB));
 		Set(TEXT("r.Streaming.LimitPoolSizeToVRAM"), TEXT("1"));
