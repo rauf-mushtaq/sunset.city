@@ -15,6 +15,7 @@ struct SUNSETCITYGAME_API FSunsetCityGraphics
 {
 	static int32 Saved();
 	static bool SmallCard();                                  // 8 GB of graphics memory or less
+	static bool LowMemory();                                  // 24 GB of memory or less (City Sample wants 32)
 	static void Apply(UWorld* World, int32 Preset);          // and remembers it
 	static void ApplySavedPreset(UWorld* World) { Apply(World, Saved()); }
 	static const TCHAR* Name(int32 Preset);

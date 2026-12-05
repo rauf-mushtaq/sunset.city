@@ -30,6 +30,11 @@ namespace
 
 // A card with 8 GB or less (an RTX 4060 or 5060, say): City Sample at full Ultra fills its memory and stutters, so every preset is
 // trimmed to fit (see Apply), and the first start uses Fast.
+bool FSunsetCityGraphics::LowMemory()
+{
+	return FPlatformMemory::GetConstants().TotalPhysicalGB <= 24;
+}
+
 bool FSunsetCityGraphics::SmallCard()
 {
 	const int64 V = VramMB();
@@ -97,7 +102,7 @@ void FSunsetCityGraphics::Apply(UWorld* World, int32 Preset)
 	Set(TEXT("r.Shadow.Virtual.MaxPhysicalPages"), bSmall ? TEXT("2048") : TEXT("4096"));          // (the shadow maps' memory)
 	if (bSmall)
 	{
-		Set(TEXT("r.Nanite.Streaming.StreamingPoolSize"), TEXT("384"));          // (Nanite's geometry in memory, MB)
+		// (not r.Nanite.Streaming.StreamingPoolSize: changing it while the game runs stops the engine with an assertion)
 		Set(TEXT("r.Lumen.SurfaceCache.CardTexelDensityScale"), Preset == 0 ? TEXT("0.5") : TEXT("0.75"));
 		Set(TEXT("r.SkinCache.SceneMemoryLimitInMB"), TEXT("96"));
 	}
@@ -118,6 +123,18 @@ void FSunsetCityGraphics::Apply(UWorld* World, int32 Preset)
 		Set(TEXT("r.Streaming.LimitPoolSizeToVRAM"), TEXT("1"));
 		UE_LOG(LogTemp, Log, TEXT("Sunset City: graphics card memory %lld MB, texture pool %lld MB."), Vram, PoolMB);
 	}
+	// A PC with 16 GB of memory (City Sample wants 32): less of the city is kept loaded around the player (the rest is drawn as distant
+	// simplified blocks, as it is anyway), and fine detail is not drawn as far, so the game does not run out of memory.
+	if (LowMemory())
+	{
+		Set(TEXT("r.ViewDistanceScale"), Preset == 2 ? TEXT("1") : TEXT("0.8"));
+		Set(TEXT("foliage.LODDistanceScale"), TEXT("1"));
+		Set(TEXT("r.SkeletalMeshLODBias"), TEXT("1"));
+		if (World && GEngine)
+		{
+			GEngine->Exec(World, TEXT("wp.Runtime.OverrideRuntimeSpatialHashLoadingRange -grid=0 -range=20000"));
+		}
+	}
 	// Image: Temporal Super Resolution.
 	Set(TEXT("r.AntiAliasingMethod"), TEXT("4"));
 	Set(TEXT("r.ScreenPercentage"), bSmall ? (Preset == 0 ? TEXT("58") : Preset == 1 ? TEXT("67") : TEXT("80")) : Preset == 0 ? TEXT("67") : Preset == 1 ? TEXT("75") : TEXT("100"));
@@ -130,7 +147,7 @@ void FSunsetCityGraphics::Apply(UWorld* World, int32 Preset)
 		GConfig->SetInt(Section, TEXT("GraphicsPreset"), Preset, GGameUserSettingsIni);
 		GConfig->Flush(false, GGameUserSettingsIni);
 	}
-	UE_LOG(LogTemp, Log, TEXT("Sunset City: graphics preset %s."), Name(Preset));
+	UE_LOG(LogTemp, Log, TEXT("Sunset City: graphics preset %s%s%s."), Name(Preset), bSmall ? TEXT(", fitted to an 8 GB card") : TEXT(""), LowMemory() ? TEXT(", fitted to 16 GB of memory") : TEXT(""));
 }
 
 void FSunsetCityGraphics::SpawnLook(UWorld* World)
