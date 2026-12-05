@@ -615,7 +615,17 @@ function Invoke-Main {
         Title 'Starting Sunset City'
         Say 'The first time, the engine prepares City Sample''s shaders and data before the city appears: that can take a long time.'
         Say 'Keys: WASD and the mouse, C gets in and out of cars, left mouse shoots, right mouse aims, E holds up a shop, F10 graphics, F1 the keys.'
-        Start-Process -FilePath $editor -ArgumentList ('"' + $up + '" ' + $map + ' -game -fullscreen -dx12')
+        # The first few starts the engine prepares City Sample's shaders (it can be an hour) and a full-screen game window stays black all that
+        # time, which looks like a crash: so until the city has been seen, it opens in a window with the engine's log beside it, showing progress.
+        $mode = ' -fullscreen'
+        if (Test-Path -LiteralPath (Join-Path (Split-Path -Parent $up) 'Saved\SunsetCitySeen.txt')) { $State['Seen'] = '1'; Save-State $ScHome $State }          # (the game writes it once the city has been seen)
+        if ($State['Seen'] -ne '1') {
+            $mode = ' -windowed -ResX=1600 -ResY=900 -log'
+            Say 'This time it opens in a window, with the engine''s log next to it: the log shows the shaders being prepared ("Compiling shaders", a count going down).' Yellow
+            Say 'The window can stay black or grey for a long time while that happens. That is normal: leave it until the city appears.' Yellow
+            Say 'When the city has appeared once, double-click Sunset City again: from then on it starts full screen.' Yellow
+        }
+        Start-Process -FilePath $editor -ArgumentList ('"' + $up + '" ' + $map + ' -game' + $mode + ' -dx12')
         return 0
     } catch {
         End-Status

@@ -25,6 +25,9 @@
 #include "Materials/Material.h"
 #include "Materials/MaterialInstanceDynamic.h"
 #include "Misc/ConfigCacheIni.h"
+#include "Misc/FileHelper.h"
+#include "Misc/Paths.h"
+#include "ShaderCompiler.h"
 #include "Modules/ModuleManager.h"
 #if WITH_EDITOR
 #include "Materials/MaterialExpressionVectorParameter.h"
@@ -141,6 +144,18 @@ void ASunsetCityDirector::EndPlay(const EEndPlayReason::Type Reason)
 void ASunsetCityDirector::Tick(float Dt)
 {
 	Super::Tick(Dt);
+	// The city has been seen once (half a minute of play with no shaders left to prepare): the one-click script (SunsetCity.ps1) then starts the
+	// game full screen from now on, instead of in a window with the log beside it.
+	{
+		static float SeenFor = 0.f; static bool bNoted = false;
+		const bool bShadersBusy = GShaderCompilingManager && GShaderCompilingManager->GetNumRemainingJobs() > 0;
+		SeenFor = bShadersBusy ? 0.f : SeenFor + Dt;
+		if (!bNoted && SeenFor > 30.f)
+		{
+			bNoted = true;
+			FFileHelper::SaveStringToFile(TEXT("1"), *FPaths::Combine(FPaths::ProjectSavedDir(), TEXT("SunsetCitySeen.txt")));
+		}
+	}
 	UWorld* W = GetWorld();
 	APlayerController* PC = W ? W->GetFirstPlayerController() : nullptr;
 	if (!PC) return;
