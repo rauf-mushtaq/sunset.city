@@ -5,6 +5,7 @@
 #include "GameFramework/GameUserSettings.h"
 #include "HAL/IConsoleManager.h"
 #include "Misc/ConfigCacheIni.h"
+#include "DynamicRHI.h"
 
 namespace
 {
@@ -68,6 +69,19 @@ void FSunsetCityGraphics::Apply(UWorld* World, int32 Preset)
 	Set(TEXT("r.ViewDistanceScale"), Preset == 0 ? TEXT("1") : TEXT("1.5"));
 	Set(TEXT("foliage.LODDistanceScale"), Preset == 0 ? TEXT("1") : TEXT("2"));
 	Set(TEXT("r.SkeletalMeshLODBias"), Preset == 0 ? TEXT("0") : TEXT("-1"));
+	// Texture memory: the engine's default pool is far too small for City Sample ("Texture streaming pool over budget, expect extremely poor
+	// performance"): textures thrash in and out every frame, which stutters and smears. Give it a share of the card's own memory instead
+	// (about half, a little more on Cinematic), never less than 2 GB or more than 16 GB; if the card's memory is not known, 5 GB.
+	{
+		int64 VramMB = 0;
+		FTextureMemoryStats Stats; RHIGetTextureMemoryStats(Stats);
+		if (Stats.DedicatedVideoMemory > 0) VramMB = Stats.DedicatedVideoMemory / (1024 * 1024);
+		const float Share = Preset == 0 ? 0.45f : Preset == 1 ? 0.55f : 0.6f;
+		const int64 PoolMB = VramMB > 0 ? FMath::Clamp<int64>((int64)(VramMB * Share), 2000, 16000) : 5000;
+		Set(TEXT("r.Streaming.PoolSize"), *FString::Printf(TEXT("%lld"), PoolMB));
+		Set(TEXT("r.Streaming.LimitPoolSizeToVRAM"), TEXT("1"));
+		UE_LOG(LogTemp, Log, TEXT("Sunset City: graphics card memory %lld MB, texture pool %lld MB."), VramMB, PoolMB);
+	}
 	// Image: Temporal Super Resolution.
 	Set(TEXT("r.AntiAliasingMethod"), TEXT("4"));
 	Set(TEXT("r.ScreenPercentage"), Preset == 0 ? TEXT("67") : Preset == 1 ? TEXT("75") : TEXT("100"));
