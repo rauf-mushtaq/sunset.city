@@ -5,6 +5,7 @@ Source/SunsetCityGame/Private/SunsetCityGameModule.cpp
 Source/SunsetCityGame/Private/SunsetCityGraphics.cpp
 Source/SunsetCityGame/Private/SunsetCityHud.cpp
 Source/SunsetCityGame/Private/SunsetCityHud.h
+Source/SunsetCityGame/Private/SunsetCityLyra.cpp
 Source/SunsetCityGame/Private/SunsetCitySubsystem.cpp
 Source/SunsetCityGame/Private/SunsetCitySynth.cpp
 Source/SunsetCityGame/Public/SunsetCityDirector.h

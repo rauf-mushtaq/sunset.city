@@ -104,6 +104,7 @@ void ASunsetCityDirector::BeginPlay()
 	Super::BeginPlay();
 	Cube = LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/BasicShapes/Cube.Cube"));
 	Sphere = LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/BasicShapes/Sphere.Sphere"));
+	LoadLyra();
 	Glow = MakeGlow(false);
 	GlowAdd = MakeGlow(true);
 
@@ -182,6 +183,7 @@ void ASunsetCityDirector::Tick(float Dt)
 	UpdateProjectiles(Dt);
 	UpdatePeople(Dt);
 	UpdateGunModel();
+	UpdateAnims(Dt);
 
 	bAnySees = false;
 	bNearArrest = false;

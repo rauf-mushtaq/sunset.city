@@ -25,6 +25,9 @@ class UMaterialInterface;
 class UMaterialInstanceDynamic;
 class USunsetCitySynth;
 class SSunsetCityHud;
+class UAnimMontage;
+class UAnimInstance;
+class USkeletalMeshComponent;
 
 USTRUCT()
 struct FSunsetCop
@@ -193,6 +196,14 @@ private:
 	bool ShotTrace(const FVector& From, const FVector& To, FHitResult& Out) const;
 	FVector Muzzle(const FVector& Toward) const;
 
+	// gun models and arm animations from Lyra (SunsetCityLyra.cpp; the one-click script copies them in and lists them in Saved\SunsetCityLyra.txt)
+	void LoadLyra();
+	UObject* LyraAsset(const TCHAR* Key) const;
+	UAnimInstance* PlayerAnim() const;
+	void PlayAction(const TCHAR* Key);
+	void UpdateAnims(float Dt);
+	bool LyraGunModel(USkeletalMeshComponent* Hand);
+
 	// effects
 	void Tracer(const FVector& From, const FVector& To, bool bPlayer);
 	void UpdateEffects(float Dt);
@@ -219,6 +230,10 @@ private:
 	UPROPERTY() TObjectPtr<UStaticMesh> Sphere = nullptr;
 	UPROPERTY() TObjectPtr<UStaticMeshComponent> GunModel = nullptr;
 	UPROPERTY() TWeakObjectPtr<AActor> Hostage;
+	UPROPERTY() TMap<FString, TObjectPtr<UObject>> Lyra;
+	UPROPERTY() TObjectPtr<USkeletalMeshComponent> GunSkel = nullptr;
+	UPROPERTY() TObjectPtr<UAnimMontage> HoldMontage = nullptr;
+	UPROPERTY() TObjectPtr<UAnimMontage> ProbeMontage = nullptr;
 
 	TSharedPtr<SSunsetCityHud> HudWidget;
 	FSunsetHudState Hud;
@@ -249,6 +264,10 @@ private:
 	float FightNear = -100.f;                    // (when the last fight or shot was, for people with guns to join in)
 	FVector FightAt = FVector::ZeroVector;
 	int32 GunModelFor = -1;
+	int32 SlotTry = 0;                           // (which of the slot names the character's animation has: found by trying them, see UpdateAnims)
+	float SlotProbe = -1.f;
+	bool bNoSlot = false;
+	FString HoldKey;
 	bool bAiming = false;
 	float DefaultFov = 0.f, Zoom = 0.f;
 	int32 ShotsHeard = 0;

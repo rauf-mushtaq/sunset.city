@@ -131,6 +131,7 @@ void ASunsetCityDirector::SelectWeapon(int32 Slot)
 	Cooldown = 0.25f;
 	static const TCHAR* Names[6] = { TEXT("Fists"), TEXT("Pistol"), TEXT("Submachine gun"), TEXT("Shotgun"), TEXT("Rocket launcher"), TEXT("Knife") };
 	Note(Names[Slot]);
+	if (Slot >= 1 && Slot <= 4) PlayAction(Slot == 1 ? TEXT("EquipPistol") : TEXT("EquipRifle"));
 	if (GConfig) GConfig->SetInt(TEXT("SunsetCity"), TEXT("Weapon"), Weapon, GGameUserSettingsIni);
 }
 
@@ -157,6 +158,7 @@ void ASunsetCityDirector::StartReload()
 	if (Mag[Weapon] >= G.MagSize) return;
 	if (Spare[Weapon] == 0) { Note(TEXT("No ammunition left for this one.")); return; }
 	Reload = G.ReloadTime;
+	PlayAction(Weapon == 1 ? TEXT("ReloadPistol") : Weapon == 3 ? TEXT("ReloadShotgun") : TEXT("ReloadRifle"));
 }
 
 void ASunsetCityDirector::UpdateReload(float Real)
@@ -201,6 +203,13 @@ FVector ASunsetCityDirector::Muzzle(const FVector& Toward) const
 {
 	const APawn* P = PlayerPawn.Get();
 	if (!P) return PlayerEye;
+	if (GunSkel && GunSkel->IsVisible())
+	{
+		for (const TCHAR* S : { TEXT("Muzzle"), TEXT("MuzzleFlash"), TEXT("muzzle") })
+		{
+			if (GunSkel->DoesSocketExist(S)) return GunSkel->GetSocketLocation(S);
+		}
+	}
 	const FVector Chest = PlayerEye - FVector(0, 0, 40) + P->GetActorForwardVector() * 40.f + P->GetActorRightVector() * 20.f;
 	const FVector Hand = HandOf(P, Chest);
 	return Hand + (Toward - Hand).GetSafeNormal() * 25.f;
@@ -213,6 +222,7 @@ void ASunsetCityDirector::FireGun(APlayerController* PC)
 	if (Mag[Weapon] <= 0) { StartReload(); return; }
 	--Mag[Weapon];
 	Cooldown = G.Rate;
+	PlayAction(Weapon == 1 ? TEXT("FirePistol") : Weapon == 3 ? TEXT("FireShotgun") : TEXT("FireRifle"));
 
 	const float Moving = FMath::Min(PlayerVel.Size() / 600.f, 1.f);
 	const float Spread = (bAiming ? G.SpreadAim : G.SpreadHip) + (G.Pellets > 1 ? 0.f : Moving * 0.02f);
@@ -263,6 +273,7 @@ void ASunsetCityDirector::Melee(bool bKick)
 	if (MeleeCooldown > 0.f || !bOnFoot || !PlayerPawn.Get()) return;
 	const bool bKnife = !bKick && Weapon == 5;
 	MeleeCooldown = bKick ? 0.7f : bKnife ? 0.45f : 0.35f;
+	PlayAction(TEXT("Melee"));
 
 	// the knife on a hostage
 	if (bKnife && Hostage.IsValid())
@@ -463,6 +474,7 @@ void ASunsetCityDirector::ThrowGrenade()
 	if (!bOnFoot || Grenades <= 0 || MeleeCooldown > 0.f || !PlayerPawn.Get()) { if (Grenades <= 0) Note(TEXT("No grenades left.")); return; }
 	--Grenades;
 	MeleeCooldown = 0.8f;
+	PlayAction(TEXT("Throw"));
 	FSunsetProjectile* G = nullptr;
 	for (FSunsetProjectile& P : Projectiles) if (!P.bLive) { G = &P; break; }
 	if (!G) G = &Projectiles.AddDefaulted_GetRef();
@@ -505,6 +517,7 @@ void ASunsetCityDirector::LaunchRocket()
 	if (Mag[4] <= 0) { StartReload(); return; }
 	--Mag[4];
 	Cooldown = Guns[4].Rate;
+	PlayAction(TEXT("FireRifle"));
 	FVector Start, Dir;
 	AimTrace(Start, Dir, bAiming ? 0.f : 0.01f);
 	FHitResult H;
@@ -786,6 +799,8 @@ void ASunsetCityDirector::UpdateGunModel()
 		PlayerPawn->GetComponents<USkeletalMeshComponent>(Meshes);
 		for (USkeletalMeshComponent* M : Meshes) if (M && M->DoesSocketExist(TEXT("hand_r"))) { Hand = M; break; }
 	}
+	if (Hand && LyraGunModel(Hand)) { if (GunModel) GunModel->SetVisibility(false); return; }
+	if (GunSkel) GunSkel->SetVisibility(false);
 	if (!Hand) { if (GunModel) GunModel->SetVisibility(false); return; }
 	if (!GunModel)
 	{

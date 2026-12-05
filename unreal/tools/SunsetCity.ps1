@@ -11,7 +11,9 @@
 #   3. City Sample (from Fab, through the launcher: free, about 100 GB; the window says what to click, and waits until it is there).
 #   4. The SunsetCityGame plugin, copied into City Sample's Plugins folder; ray tracing switched on in the project's settings.
 #   5. Building City Sample's code with the plugin (only when something changed).
-#   6. A "Sunset City" icon on the desktop, and the game: City Sample's small city, with the game on top.
+#   6. Gun models and animations from Epic's free Lyra Starter Game, if a Lyra project is there (copied into City Sample's Content; the
+#      game falls back to simple shapes without them).
+#   7. A "Sunset City" icon on the desktop, and the game: City Sample's small city, with the game on top.
 # If a step fails, what is needed to fix it goes into "Sunset City - send this to Claude.txt" on the desktop and onto the clipboard.
 #
 # Options: -Project <path to the .uproject> (a City Sample somewhere it is not found), -Big (the big city: needs 64 GB of memory),
@@ -480,6 +482,134 @@ function Get-CitySample([string]$ScHome, [string[]]$Extra) {
     }
 }
 
+# ------------------------------------------------------------------ gun models and animations from Lyra
+
+# What the game wants from Lyra, by the asset's file name (a few spellings each, the first found is used): the key is what the game asks for.
+$LyraWants = [ordered]@{
+    'GunPistol'     = @('SK_Pistol', 'SKM_Pistol', '*Pistol*')
+    'GunRifle'      = @('SK_Rifle', 'SKM_Rifle', '*Rifle*')
+    'GunShotgun'    = @('SK_Shotgun', 'SKM_Shotgun', '*Shotgun*')
+    'FirePistol'    = @('AM_MM_Pistol_Fire', 'AM_*Pistol*Fire*')
+    'FireRifle'     = @('AM_MM_Rifle_Fire', 'AM_*Rifle*Fire*')
+    'FireShotgun'   = @('AM_MM_Shotgun_Fire', 'AM_*Shotgun*Fire*')
+    'ReloadPistol'  = @('AM_MM_Pistol_Reload', 'AM_*Pistol*Reload*')
+    'ReloadRifle'   = @('AM_MM_Rifle_Reload', 'AM_*Rifle*Reload*')
+    'ReloadShotgun' = @('AM_MM_Shotgun_Reload', 'AM_*Shotgun*Reload*')
+    'EquipPistol'   = @('AM_MM_Pistol_Equip', 'AM_*Pistol*Equip*')
+    'EquipRifle'    = @('AM_MM_Rifle_Equip', 'AM_*Rifle*Equip*')
+    'Melee'         = @('AM_MM_Pistol_Melee', 'AM_MM_Rifle_Melee', 'AM_*Melee*')
+    'Throw'         = @('AM_MM_Grenade_Throw', 'AM_*Grenade*', 'AM_*Throw*')
+    'HoldPistol'    = @('MM_Pistol_Idle_Hipfire', 'MM_Pistol_Idle*')
+    'HoldRifle'     = @('MM_Rifle_Idle_Hipfire', 'MM_Rifle_Idle*')
+}
+
+function Test-Lyra([string]$UProject) {
+    if (-not $UProject -or -not (Test-Path -LiteralPath $UProject -PathType Leaf)) { return $false }
+    $c = Join-Path (Split-Path -Parent $UProject) 'Content'
+    return ((Split-Path -Leaf $UProject) -like 'Lyra*.uproject') -and (Test-Path -LiteralPath (Join-Path $c 'Characters') -PathType Container)
+}
+
+function Find-Lyra([string]$Near) {
+    # A Lyra Starter Game project: next to City Sample's folder, in Documents\Unreal Projects, or in the top two folder levels of each drive.
+    $dirs = New-Object Collections.Generic.List[string]
+    if ($Near) { $dirs.Add((Split-Path -Parent $Near)) }
+    foreach ($d in @([Environment]::GetFolderPath('MyDocuments'), (Join-Path $env:USERPROFILE 'Documents'), (Join-Path $env:USERPROFILE 'OneDrive\Documents'))) {
+        if ($d) { $dirs.Add((Join-Path $d 'Unreal Projects')) }
+    }
+    foreach ($drv in @(Get-PSDrive -PSProvider FileSystem -ErrorAction SilentlyContinue)) {
+        if ($drv.Root -and (Test-Path -LiteralPath $drv.Root)) {
+            foreach ($c in @(Get-ChildItem -LiteralPath $drv.Root -Directory -ErrorAction SilentlyContinue | Where-Object { $_.Name -match 'Unreal|Projects|Epic|Games' })) { $dirs.Add($c.FullName) }
+        }
+    }
+    foreach ($d in $dirs) {
+        if (-not (Test-Path -LiteralPath $d)) { continue }
+        foreach ($sub in @(@(Get-Item -LiteralPath $d) + @(Get-ChildItem -LiteralPath $d -Directory -ErrorAction SilentlyContinue))) {
+            foreach ($u in @(Get-ChildItem -LiteralPath $sub.FullName -Filter 'Lyra*.uproject' -File -ErrorAction SilentlyContinue)) {
+                if (Test-Lyra $u.FullName) { return $u.FullName }
+            }
+        }
+    }
+    return $null
+}
+
+function Get-AssetRefs([string]$File) {
+    # The other assets a .uasset uses: their package names (/Game/...) are written in plain text in the file's name table.
+    $text = [Text.Encoding]::GetEncoding(28591).GetString([IO.File]::ReadAllBytes($File))
+    return @([regex]::Matches($text, '/Game/[A-Za-z0-9_\-/]+') | ForEach-Object { $_.Value.TrimEnd('/') } | Sort-Object -Unique)
+}
+
+function Copy-LyraAssets([string]$LyraContent, [string]$CityContent) {
+    # Finds what $LyraWants names in Lyra's Content, copies it and everything it uses (same folders, so the references still hold) into City
+    # Sample's Content, never over a file that is already there. Returns the found assets: key -> /Game/Path/Name.Name
+    $found = [ordered]@{}
+    $all = @(Get-ChildItem -LiteralPath $LyraContent -Recurse -File -Include '*.uasset' -ErrorAction SilentlyContinue)
+    foreach ($k in $LyraWants.Keys) {
+        foreach ($pat in $LyraWants[$k]) {
+            $hit = @($all | Where-Object { $_.BaseName -like $pat } | Sort-Object { $_.BaseName.Length } | Select-Object -First 1)
+            if ($hit.Count -gt 0) {
+                $rel = $hit[0].FullName.Substring($LyraContent.Length).TrimStart('\', '/') -replace '\\', '/' -replace '\.uasset$', ''
+                $found[$k] = '/Game/' + $rel + '.' + $hit[0].BaseName
+                break
+            }
+        }
+    }
+    $queue = New-Object Collections.Generic.Queue[string]
+    $seen = New-Object 'Collections.Generic.HashSet[string]' ([StringComparer]::OrdinalIgnoreCase)
+    foreach ($v in $found.Values) { $queue.Enqueue(($v -replace '\.[^./]+$', '')) }
+    $copied = 0
+    while ($queue.Count -gt 0 -and $seen.Count -lt 6000) {
+        $pkg = $queue.Dequeue()
+        if (-not $seen.Add($pkg)) { continue }
+        $rel = $pkg.Substring(6) -replace '/', '\'
+        $src = Join-Path $LyraContent ($rel + '.uasset')
+        if (-not (Test-Path -LiteralPath $src -PathType Leaf)) { continue }
+        foreach ($ext in @('.uasset', '.uexp', '.ubulk', '.uptnl')) {
+            $s = Join-Path $LyraContent ($rel + $ext)
+            $d = Join-Path $CityContent ($rel + $ext)
+            if ((Test-Path -LiteralPath $s -PathType Leaf) -and -not (Test-Path -LiteralPath $d)) {
+                New-Item -ItemType Directory -Force -Path (Split-Path -Parent $d) | Out-Null
+                Copy-Item -LiteralPath $s -Destination $d -Force
+                $copied++
+            }
+        }
+        foreach ($ref in (Get-AssetRefs $src)) { if (-not $seen.Contains($ref)) { $queue.Enqueue($ref) } }
+        if ($seen.Count % 50 -eq 0) { Show-Status ('  ' + $seen.Count + ' assets looked at, ' + $copied + ' files copied ...') }
+    }
+    End-Status
+    Say ('Copied ' + $copied + ' files from Lyra (' + $seen.Count + ' assets).')
+    return $found
+}
+
+function Install-LyraAssets([string]$CityUProject, $State, [string]$ScHome) {
+    # Never stops the rest: without Lyra the game uses simple shapes for the guns and no arm animations.
+    $cityDir = Split-Path -Parent $CityUProject
+    $manifest = Join-Path $cityDir 'Saved\SunsetCityLyra.txt'
+    $lyra = Find-Lyra $CityUProject
+    if (-not $lyra) {
+        if (-not (Test-Path -LiteralPath $manifest)) {
+            Say 'For real gun models and arm animations, the game uses Epic''s free Lyra Starter Game (about 10 GB):' Yellow
+            Say '  In the Epic Games Launcher: Unreal Engine, Library, find "Lyra Starter Game" (in Fab Library), click "Create Project",' Yellow
+            Say '  choose the same folder City Sample is in (' + (Split-Path -Parent $cityDir) + ') and version 5.6. Then double-click Sunset City again.' Yellow
+            Say '  (No need to open it: this window copies what it needs.) Until then the guns are simple shapes.' Yellow
+        }
+        return
+    }
+    $fp = Get-StringHash ($lyra + '|' + (($LyraWants.Keys) -join ',') + '|2')
+    if ($State['Lyra'] -eq $fp -and (Test-Path -LiteralPath $manifest)) { Say 'Gun models and animations from Lyra: already there.' Green; return }
+    Title ('Copying gun models and animations from Lyra (' + (Split-Path -Parent $lyra) + ')')
+    $found = Copy-LyraAssets (Join-Path (Split-Path -Parent $lyra) 'Content') (Join-Path $cityDir 'Content')
+    $lines = New-Object Collections.Generic.List[string]
+    $lines.Add('# What Sunset City found in Lyra (written by the one-click script; the game reads it).')
+    foreach ($k in $found.Keys) { $lines.Add($k + '=' + $found[$k]) }
+    New-Item -ItemType Directory -Force -Path (Split-Path -Parent $manifest) | Out-Null
+    Set-Content -LiteralPath $manifest -Value $lines -Encoding ASCII
+    $missing = @($LyraWants.Keys | Where-Object { -not $found.Contains($_) })
+    if ($missing.Count -gt 0) { Say ('(Not found in Lyra: ' + ($missing -join ', ') + '.)') Yellow }
+    Say ('Gun models and animations: ' + $found.Count + ' of ' + $LyraWants.Count + ' found.') Green
+    $State['Lyra'] = $fp
+    Save-State $ScHome $State
+}
+
 # ------------------------------------------------------------------ building and starting
 
 function Invoke-Build([string]$Engine, [string]$Target, [string]$UProject, [string]$Log) {
@@ -601,6 +731,9 @@ function Invoke-Main {
             Say 'Built.' Green
         } else { Say 'Already built from these files.' Green }
 
+        $step = 'gun models from Lyra'
+        try { Install-LyraAssets $up $State $ScHome } catch { End-Status; Say ('(Gun models and animations from Lyra could not be copied: ' + $_.Exception.Message + ' The game carries on with simple shapes.)') Yellow }
+
         $step = 'the desktop icon'
         $bat = Join-Path $ScHome 'SunsetCity.bat'
         if ($Launcher -and (Test-Path -LiteralPath $Launcher)) { $bat = $Launcher }
@@ -614,7 +747,7 @@ function Invoke-Main {
         if ($Big -or -not $map) { $big2 = Find-CityMap $pdir 'Big_City_LVL'; if ($big2) { $map = $big2 } }
         Title 'Starting Sunset City'
         Say 'The first time, the engine prepares City Sample''s shaders and data before the city appears: that can take a long time.'
-        Say 'Keys: WASD and the mouse, C gets in and out of cars, left mouse shoots, right mouse aims, E holds up a shop, F10 graphics, F1 the keys.'
+        Say 'Keys: WASD and the mouse, C gets in and out of cars, 1-5 weapons, left mouse shoots, right mouse aims, G grenade, T hostage, E holds up a shop, 9 graphics, H the keys.'
         # The first few starts the engine prepares City Sample's shaders (it can be an hour) and a full-screen game window stays black all that
         # time, which looks like a crash: so until the city has been seen, it opens in a window with the engine's log beside it, showing progress.
         $mode = ' -fullscreen'
