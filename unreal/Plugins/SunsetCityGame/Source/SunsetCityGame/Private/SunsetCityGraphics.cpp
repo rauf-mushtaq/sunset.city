@@ -19,12 +19,39 @@ namespace
 		if (V->TestFlags(ECVF_ReadOnly)) return;
 		V->Set(Value, ECVF_SetByCode);
 	}
+
+	// The graphics card's own memory in MB (0 if the engine cannot tell).
+	int64 VramMB()
+	{
+		FTextureMemoryStats Stats; RHIGetTextureMemoryStats(Stats);
+		return Stats.DedicatedVideoMemory > 0 ? Stats.DedicatedVideoMemory / (1024 * 1024) : 0;
+	}
+}
+
+// A card with 8 GB or less (an RTX 4060 or 5060, say): City Sample at full Ultra fills its memory and stutters, so every preset is
+// trimmed to fit (see Apply), and the first start uses Fast.
+bool FSunsetCityGraphics::SmallCard()
+{
+	const int64 V = VramMB();
+	return V > 0 && V <= 9 * 1024;
 }
 
 int32 FSunsetCityGraphics::Saved()
 {
-	int32 P = 1;
-	if (GConfig) GConfig->GetInt(Section, TEXT("GraphicsPreset"), P, GGameUserSettingsIni);
+	int32 P = SmallCard() ? 0 : 1;
+	if (GConfig)
+	{
+		// (once, on an 8 GB card: start again from Fast, even if Ultra was chosen before this was made to fit)
+		bool bFitted = false;
+		GConfig->GetBool(Section, TEXT("FittedSmallCard"), bFitted, GGameUserSettingsIni);
+		if (SmallCard() && !bFitted)
+		{
+			GConfig->SetBool(Section, TEXT("FittedSmallCard"), true, GGameUserSettingsIni);
+			GConfig->SetInt(Section, TEXT("GraphicsPreset"), 0, GGameUserSettingsIni);
+			GConfig->Flush(false, GGameUserSettingsIni);
+		}
+		GConfig->GetInt(Section, TEXT("GraphicsPreset"), P, GGameUserSettingsIni);
+	}
 	return FMath::Clamp(P, 0, 2);
 }
 
@@ -50,42 +77,43 @@ void FSunsetCityGraphics::Apply(UWorld* World, int32 Preset)
 		}
 	}
 	const bool bRT = Preset >= 1;
+	const bool bSmall = SmallCard();
 	// Lighting: Lumen everywhere; with ray tracing on the card, hit lighting (reflections show real lit surfaces, not a rough copy).
 	Set(TEXT("r.DynamicGlobalIlluminationMethod"), TEXT("1"));
 	Set(TEXT("r.ReflectionMethod"), TEXT("1"));
 	Set(TEXT("r.Lumen.HardwareRayTracing"), bRT ? TEXT("1") : TEXT("0"));
-	Set(TEXT("r.Lumen.HardwareRayTracing.LightingMode"), bRT ? TEXT("2") : TEXT("0"));
+	Set(TEXT("r.Lumen.HardwareRayTracing.LightingMode"), bRT && (!bSmall || Preset == 2) ? TEXT("2") : TEXT("0"));          // (hit lighting costs too much on an 8 GB card, but on Cinematic)
 	Set(TEXT("r.Lumen.Reflections.HardwareRayTracing.Translucent.Refraction.EnableForProject"), bRT ? TEXT("1") : TEXT("0"));
-	Set(TEXT("r.Lumen.TranslucencyReflections.FrontLayer.Enable"), bRT ? TEXT("1") : TEXT("0"));          // (glass and windscreens reflect properly)
+	Set(TEXT("r.Lumen.TranslucencyReflections.FrontLayer.Enable"), bRT && !bSmall ? TEXT("1") : TEXT("0"));          // (glass and windscreens reflect properly)
 	Set(TEXT("r.Lumen.Reflections.MaxRoughnessToTrace"), bRT ? TEXT("0.6") : TEXT("0.4"));
 	Set(TEXT("r.Lumen.Reflections.DownsampleFactor"), Preset == 2 ? TEXT("1") : TEXT("2"));
 	Set(TEXT("r.Lumen.ScreenProbeGather.ScreenTraces"), TEXT("1"));
 	// Shadows: virtual shadow maps (sharp, detailed shadows from the sun on every brick).
 	Set(TEXT("r.Shadow.Virtual.Enable"), TEXT("1"));
-	Set(TEXT("r.Shadow.Virtual.ResolutionLodBiasDirectional"), Preset == 2 ? TEXT("-1.5") : TEXT("-0.5"));
+	Set(TEXT("r.Shadow.Virtual.ResolutionLodBiasDirectional"), bSmall ? (Preset == 2 ? TEXT("-0.5") : TEXT("0")) : Preset == 2 ? TEXT("-1.5") : TEXT("-0.5"));
 	Set(TEXT("r.MegaLights.Enable"), Preset == 2 ? TEXT("1") : TEXT("0"));
+	Set(TEXT("r.Shadow.Virtual.MaxPhysicalPages"), bSmall ? TEXT("2048") : TEXT("4096"));          // (the shadow maps' memory)
 	// Detail: Nanite at full detail, further view distance.
 	Set(TEXT("r.Nanite.MaxPixelsPerEdge"), Preset == 0 ? TEXT("2") : TEXT("1"));
-	Set(TEXT("r.ViewDistanceScale"), Preset == 0 ? TEXT("1") : TEXT("1.5"));
-	Set(TEXT("foliage.LODDistanceScale"), Preset == 0 ? TEXT("1") : TEXT("2"));
-	Set(TEXT("r.SkeletalMeshLODBias"), Preset == 0 ? TEXT("0") : TEXT("-1"));
+	Set(TEXT("r.ViewDistanceScale"), Preset == 0 ? TEXT("1") : bSmall ? TEXT("1.2") : TEXT("1.5"));
+	Set(TEXT("foliage.LODDistanceScale"), Preset == 0 ? TEXT("1") : bSmall ? TEXT("1.5") : TEXT("2"));
+	Set(TEXT("r.SkeletalMeshLODBias"), Preset == 0 || bSmall ? TEXT("0") : TEXT("-1"));
 	// Texture memory: the engine's default pool is far too small for City Sample ("Texture streaming pool over budget, expect extremely poor
 	// performance"): textures thrash in and out every frame, which stutters and smears. Give it a share of the card's own memory instead
 	// (about half, a little more on Cinematic), never less than 2 GB or more than 16 GB; if the card's memory is not known, 5 GB.
 	{
-		int64 VramMB = 0;
-		FTextureMemoryStats Stats; RHIGetTextureMemoryStats(Stats);
-		if (Stats.DedicatedVideoMemory > 0) VramMB = Stats.DedicatedVideoMemory / (1024 * 1024);
-		const float Share = Preset == 0 ? 0.45f : Preset == 1 ? 0.55f : 0.6f;
-		const int64 PoolMB = VramMB > 0 ? FMath::Clamp<int64>((int64)(VramMB * Share), 2000, 16000) : 5000;
+		// (on an 8 GB card a smaller share: Nanite, Lumen and the shadow maps need the rest)
+		const int64 Vram = VramMB();
+		const float Share = bSmall ? 0.38f : Preset == 0 ? 0.45f : Preset == 1 ? 0.55f : 0.6f;
+		const int64 PoolMB = Vram > 0 ? FMath::Clamp<int64>((int64)(Vram * Share), 2000, 16000) : 5000;
 		Set(TEXT("r.Streaming.PoolSize"), *FString::Printf(TEXT("%lld"), PoolMB));
 		Set(TEXT("r.Streaming.LimitPoolSizeToVRAM"), TEXT("1"));
-		UE_LOG(LogTemp, Log, TEXT("Sunset City: graphics card memory %lld MB, texture pool %lld MB."), VramMB, PoolMB);
+		UE_LOG(LogTemp, Log, TEXT("Sunset City: graphics card memory %lld MB, texture pool %lld MB."), Vram, PoolMB);
 	}
 	// Image: Temporal Super Resolution.
 	Set(TEXT("r.AntiAliasingMethod"), TEXT("4"));
-	Set(TEXT("r.ScreenPercentage"), Preset == 0 ? TEXT("67") : Preset == 1 ? TEXT("75") : TEXT("100"));
-	Set(TEXT("r.TSR.History.ScreenPercentage"), Preset == 2 ? TEXT("200") : TEXT("100"));
+	Set(TEXT("r.ScreenPercentage"), bSmall ? (Preset == 0 ? TEXT("58") : Preset == 1 ? TEXT("67") : TEXT("80")) : Preset == 0 ? TEXT("67") : Preset == 1 ? TEXT("75") : TEXT("100"));
+	Set(TEXT("r.TSR.History.ScreenPercentage"), Preset == 2 && !bSmall ? TEXT("200") : TEXT("100"));
 	Set(TEXT("r.Tonemapper.Sharpen"), TEXT("0.6"));
 	Set(TEXT("r.MotionBlurQuality"), TEXT("4"));
 	Set(TEXT("r.DepthOfFieldQuality"), Preset == 0 ? TEXT("2") : TEXT("4"));
