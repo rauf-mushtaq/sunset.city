@@ -501,6 +501,13 @@ $LyraWants = [ordered]@{
     'Throw'         = @('AM_MM_Grenade_Throw', 'AM_*Grenade*', 'AM_*Throw*')
     'HoldPistol'    = @('MM_Pistol_Idle_Hipfire', 'MM_Pistol_Idle*')
     'HoldRifle'     = @('MM_Rifle_Idle_Hipfire', 'MM_Rifle_Idle*')
+    'AimPistol'     = @('MM_Pistol_Idle_ADS', 'MM_Pistol_ADS*', 'MM_*Pistol*ADS*')
+    'AimRifle'      = @('MM_Rifle_Idle_ADS', 'MM_Rifle_ADS*', 'MM_*Rifle*ADS*')
+}
+foreach ($w in @('Pistol', 'Rifle')) {
+    foreach ($d in @(@('Fwd', 'Fwd'), @('Bwd', 'Bwd'), @('Left', 'Left'), @('Right', 'Right'))) {
+        $LyraWants[$d[0] + $w] = @(('MM_' + $w + '_Jog_' + $d[1]), ('MM_' + $w + '_Walk_' + $d[1]), ('MM_*' + $w + '*Jog*' + $d[1]), ('*' + $w + '*Jog*' + $d[1]))
+    }
 }
 
 function Test-Lyra([string]$UProject) {
@@ -594,7 +601,7 @@ function Install-LyraAssets([string]$CityUProject, $State, [string]$ScHome) {
         }
         return
     }
-    $fp = Get-StringHash ($lyra + '|' + (($LyraWants.Keys) -join ',') + '|2')
+    $fp = Get-StringHash ($lyra + '|' + (($LyraWants.Keys) -join ',') + '|3')
     if ($State['Lyra'] -eq $fp -and (Test-Path -LiteralPath $manifest)) { Say 'Gun models and animations from Lyra: already there.' Green; return }
     Title ('Copying gun models and animations from Lyra (' + (Split-Path -Parent $lyra) + ')')
     $found = Copy-LyraAssets (Join-Path (Split-Path -Parent $lyra) 'Content') (Join-Path $cityDir 'Content')

@@ -28,6 +28,8 @@ class SSunsetCityHud;
 class UAnimMontage;
 class UAnimInstance;
 class USkeletalMeshComponent;
+class USunsetArmedAnim;
+class ACharacter;
 
 USTRUCT()
 struct FSunsetCop
@@ -203,6 +205,9 @@ private:
 	void PlayAction(const TCHAR* Key);
 	void UpdateAnims(float Dt);
 	bool LyraGunModel(USkeletalMeshComponent* Hand);
+	USunsetArmedAnim* ArmedAnim() const;
+	void UpdateArmed();
+	void Disarm();
 
 	// effects
 	void Tracer(const FVector& From, const FVector& To, bool bPlayer);
@@ -234,6 +239,8 @@ private:
 	UPROPERTY() TObjectPtr<USkeletalMeshComponent> GunSkel = nullptr;
 	UPROPERTY() TObjectPtr<UAnimMontage> HoldMontage = nullptr;
 	UPROPERTY() TObjectPtr<UAnimMontage> ProbeMontage = nullptr;
+	UPROPERTY() TSubclassOf<UAnimInstance> OriginalAnimClass;
+	UPROPERTY() TWeakObjectPtr<ACharacter> ArmedChar;
 
 	TSharedPtr<SSunsetCityHud> HudWidget;
 	FSunsetHudState Hud;
@@ -268,6 +275,8 @@ private:
 	float SlotProbe = -1.f;
 	bool bNoSlot = false;
 	FString HoldKey;
+	bool bOrigOrient = true, bOrigDesired = false, bOrigYaw = false;
+	float ArmedPause = 0.f;                      // (after C, the key for cars: City Sample's own animation is back while it gets in)
 	bool bAiming = false;
 	float DefaultFov = 0.f, Zoom = 0.f;
 	int32 ShotsHeard = 0;

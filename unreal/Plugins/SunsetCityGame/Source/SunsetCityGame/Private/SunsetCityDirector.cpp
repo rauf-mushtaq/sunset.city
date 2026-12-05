@@ -134,6 +134,7 @@ void ASunsetCityDirector::BeginPlay()
 
 void ASunsetCityDirector::EndPlay(const EEndPlayReason::Type Reason)
 {
+	Disarm();
 	if (HudWidget.IsValid())
 	{
 		if (UGameViewportClient* VC = GetWorld() ? GetWorld()->GetGameViewport() : nullptr) VC->RemoveViewportWidgetContent(HudWidget.ToSharedRef());

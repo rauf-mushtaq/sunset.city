@@ -1,5 +1,5 @@
 // The graphics presets, made for an RTX 40 or 50 series card, and the city's look (a post-process volume over the whole map).
-//   0 Fast:      software Lumen, Epic settings, rendered at 67% and brought up to full size by TSR.
+//   0 Fast:      ray-traced Lumen lit from its surface cache (City Sample has no distance fields for software Lumen), Epic settings, rendered at 67% and brought up to full size by TSR.
 //   1 Ultra:     (the default) hardware ray-traced Lumen with hit lighting (real reflections in glass, wet streets and car paint),
 //                virtual shadow maps, Nanite at full detail, rendered at 75% and brought up by TSR.
 //   2 Cinematic: Ultra at full resolution and Cinematic settings, MegaLights (ray-traced shadows from every street lamp) where the engine has it.

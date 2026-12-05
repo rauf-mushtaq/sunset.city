@@ -10,6 +10,7 @@
 // that does nothing (the animation has no such slot) is passed over. Only a slot for the upper body is used to hold a gun all the time
 // (a whole-body slot would freeze the legs); shots, reloads and punches can use the whole-body slot, as they are short.
 #include "SunsetCityDirector.h"
+#include "SunsetCityArmedAnim.h"
 
 #include "Animation/AnimInstance.h"
 #include "Animation/AnimMontage.h"
@@ -19,6 +20,9 @@
 #include "Engine/SkeletalMesh.h"
 #include "Engine/SkeletalMeshSocket.h"
 #include "GameFramework/Character.h"
+#include "GameFramework/CharacterMovementComponent.h"
+#include "GameFramework/PlayerController.h"
+#include "InputCoreTypes.h"
 #include "Misc/FileHelper.h"
 #include "Misc/Paths.h"
 
@@ -98,6 +102,11 @@ namespace SunsetLyra
 
 void ASunsetCityDirector::PlayAction(const TCHAR* Key)
 {
+	if (USunsetArmedAnim* Armed = ArmedAnim())
+	{
+		Armed->PlayAction(Cast<UAnimSequenceBase>(LyraAsset(Key)));
+		return;
+	}
 	if (bNoSlot || !bOnFoot) return;
 	UAnimMontage* Montage = Cast<UAnimMontage>(LyraAsset(Key));
 	UAnimInstance* AI = PlayerAnim();
@@ -115,6 +124,9 @@ void ASunsetCityDirector::PlayAction(const TCHAR* Key)
 
 void ASunsetCityDirector::UpdateAnims(float Dt)
 {
+	ArmedPause = FMath::Max(0.f, ArmedPause - Dt);
+	UpdateArmed();
+	if (ArmedAnim()) return;
 	UAnimInstance* AI = PlayerAnim();
 	if (!AI || Lyra.Num() == 0 || bNoSlot) return;
 
@@ -201,4 +213,81 @@ bool ASunsetCityDirector::LyraGunModel(USkeletalMeshComponent* Hand)
 	}
 	GunSkel->SetVisibility(true);
 	return true;
+}
+
+// ------------------------------------------------------------------------------------------------------------------------ holding a gun
+
+USunsetArmedAnim* ASunsetCityDirector::ArmedAnim() const
+{
+	const ACharacter* C = ArmedChar.Get();
+	return (C && C->GetMesh()) ? Cast<USunsetArmedAnim>(C->GetMesh()->GetAnimInstance()) : nullptr;
+}
+
+// With a gun in hand (on foot, Lyra's animations there), the character's animation is Sunset City's armed one, and the character faces
+// where the camera looks (to walk sideways and backwards while aiming). Otherwise, City Sample's own.
+void ASunsetCityDirector::UpdateArmed()
+{
+	APlayerController* PC = GetWorld()->GetFirstPlayerController();
+	if (PC && (PC->WasInputKeyJustPressed(EKeys::C) || PC->WasInputKeyJustPressed(EKeys::Gamepad_FaceButton_Top))) ArmedPause = 2.5f;
+
+	ACharacter* C = Cast<ACharacter>(PlayerPawn.Get());
+	USkeletalMeshComponent* M = C ? C->GetMesh() : nullptr;
+	const TCHAR* W = Weapon == 1 || Weapon == 5 ? TEXT("Pistol") : TEXT("Rifle");
+	auto Get = [this, W](const TCHAR* What) -> UAnimSequenceBase*
+	{
+		UAnimSequenceBase* A = Cast<UAnimSequenceBase>(LyraAsset(*FString::Printf(TEXT("%s%s"), What, W)));
+		return (A && !A->IsA<UAnimMontage>() && !A->IsValidAdditive()) ? A : nullptr;
+	};
+	FSunsetArmedSet Set;
+	Set.Idle = Get(TEXT("Hold"));
+	Set.Aim = Get(TEXT("Aim"));
+	Set.Dir[0] = Get(TEXT("Fwd"));
+	Set.Dir[1] = Get(TEXT("Bwd"));
+	Set.Dir[2] = Get(TEXT("Left"));
+	Set.Dir[3] = Get(TEXT("Right"));
+	const bool bWant = M && bOnFoot && !bOtherPawn && ArmedPause <= 0.f && Weapon >= 1 && Weapon <= 4 && (Set.Idle || Set.Dir[0]) && C->GetMesh()->GetAnimInstance();
+
+	USunsetArmedAnim* A = ArmedAnim();
+	if (A && (!bWant || ArmedChar.Get() != C)) { Disarm(); A = nullptr; }
+	if (!bWant) return;
+	if (!A)
+	{
+		if (Cast<USunsetArmedAnim>(M->GetAnimInstance())) return;
+		OriginalAnimClass = M->GetAnimClass();
+		if (!OriginalAnimClass) return;          // (animated some other way: left alone)
+		SunsetLyra::MakeCompatible(M->GetAnimInstance(), Set.Idle ? Set.Idle : Set.Dir[0]);
+		M->SetAnimInstanceClass(USunsetArmedAnim::StaticClass());
+		A = Cast<USunsetArmedAnim>(M->GetAnimInstance());
+		if (!A) { M->SetAnimInstanceClass(OriginalAnimClass); return; }
+		ArmedChar = C;
+		if (UCharacterMovementComponent* CM = C->GetCharacterMovement())
+		{
+			bOrigOrient = CM->bOrientRotationToMovement;
+			bOrigDesired = CM->bUseControllerDesiredRotation;
+			CM->bOrientRotationToMovement = false;
+			CM->bUseControllerDesiredRotation = true;
+		}
+		bOrigYaw = C->bUseControllerRotationYaw;
+		C->bUseControllerRotationYaw = false;
+		PlayAction(Weapon == 1 ? TEXT("EquipPistol") : TEXT("EquipRifle"));
+		UE_LOG(LogTemp, Log, TEXT("Sunset City: armed animation on (%s)."), W);
+	}
+	A->Anims = Set;
+	A->bAiming = bAiming;
+	for (UAnimSequenceBase* X : { Set.Idle, Set.Aim, Set.Dir[0], Set.Dir[1], Set.Dir[2], Set.Dir[3] }) if (X) A->Keep.AddUnique(X);
+}
+
+void ASunsetCityDirector::Disarm()
+{
+	ACharacter* C = ArmedChar.Get();
+	ArmedChar.Reset();
+	if (!C) return;
+	USkeletalMeshComponent* M = C->GetMesh();
+	if (M && Cast<USunsetArmedAnim>(M->GetAnimInstance()) && OriginalAnimClass) M->SetAnimInstanceClass(OriginalAnimClass);
+	if (UCharacterMovementComponent* CM = C->GetCharacterMovement())
+	{
+		CM->bOrientRotationToMovement = bOrigOrient;
+		CM->bUseControllerDesiredRotation = bOrigDesired;
+	}
+	C->bUseControllerRotationYaw = bOrigYaw;
 }

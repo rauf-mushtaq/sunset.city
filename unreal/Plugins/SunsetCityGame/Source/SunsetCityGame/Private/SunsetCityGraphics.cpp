@@ -81,18 +81,19 @@ void FSunsetCityGraphics::Apply(UWorld* World, int32 Preset)
 			S->ApplyNonResolutionSettings();
 		}
 	}
-	const bool bRT = Preset >= 1;
+	// (City Sample's lighting needs ray tracing: the project has no mesh distance fields, so software Lumen has nothing to trace and the
+	// screen fills with red warnings. Every preset keeps hardware ray tracing on; Fast lights from Lumen's cheaper surface cache.)
+	const bool bRT = true;
 	const bool bSmall = SmallCard();
 	// Lighting: Lumen everywhere; with ray tracing on the card, hit lighting (reflections show real lit surfaces, not a rough copy).
 	Set(TEXT("r.DynamicGlobalIlluminationMethod"), TEXT("1"));
 	Set(TEXT("r.ReflectionMethod"), TEXT("1"));
 	Set(TEXT("r.Lumen.HardwareRayTracing"), bRT ? TEXT("1") : TEXT("0"));
-	// (on an 8 GB card, Fast lets go of ray tracing altogether: its copy of the city takes about a gigabyte of the card's memory)
-	Set(TEXT("r.RayTracing.Enable"), bRT || !bSmall ? TEXT("1") : TEXT("0"));
-	Set(TEXT("r.Lumen.HardwareRayTracing.LightingMode"), bRT && (!bSmall || Preset == 2) ? TEXT("2") : TEXT("0"));          // (hit lighting costs too much on an 8 GB card, but on Cinematic)
-	Set(TEXT("r.Lumen.Reflections.HardwareRayTracing.Translucent.Refraction.EnableForProject"), bRT ? TEXT("1") : TEXT("0"));
-	Set(TEXT("r.Lumen.TranslucencyReflections.FrontLayer.Enable"), bRT && !bSmall ? TEXT("1") : TEXT("0"));          // (glass and windscreens reflect properly)
-	Set(TEXT("r.Lumen.Reflections.MaxRoughnessToTrace"), bRT ? TEXT("0.6") : TEXT("0.4"));
+	Set(TEXT("r.RayTracing.Enable"), TEXT("1"));
+	Set(TEXT("r.Lumen.HardwareRayTracing.LightingMode"), Preset >= 1 && (!bSmall || Preset == 2) ? TEXT("2") : TEXT("0"));          // (hit lighting costs too much on an 8 GB card, but on Cinematic)
+	Set(TEXT("r.Lumen.Reflections.HardwareRayTracing.Translucent.Refraction.EnableForProject"), Preset >= 1 ? TEXT("1") : TEXT("0"));
+	Set(TEXT("r.Lumen.TranslucencyReflections.FrontLayer.Enable"), Preset >= 1 && !bSmall ? TEXT("1") : TEXT("0"));          // (glass and windscreens reflect properly)
+	Set(TEXT("r.Lumen.Reflections.MaxRoughnessToTrace"), Preset >= 1 ? TEXT("0.6") : TEXT("0.4"));
 	Set(TEXT("r.Lumen.Reflections.DownsampleFactor"), Preset == 2 ? TEXT("1") : TEXT("2"));
 	Set(TEXT("r.Lumen.ScreenProbeGather.ScreenTraces"), TEXT("1"));
 	// Shadows: virtual shadow maps (sharp, detailed shadows from the sun on every brick).
