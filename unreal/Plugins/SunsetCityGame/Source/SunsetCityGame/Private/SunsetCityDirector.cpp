@@ -103,6 +103,7 @@ void ASunsetCityDirector::BeginPlay()
 {
 	Super::BeginPlay();
 	Cube = LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/BasicShapes/Cube.Cube"));
+	Sphere = LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/BasicShapes/Sphere.Sphere"));
 	Glow = MakeGlow(false);
 	GlowAdd = MakeGlow(true);
 
@@ -116,6 +117,8 @@ void ASunsetCityDirector::BeginPlay()
 	{
 		FString M;
 		if (GConfig->GetString(Section, TEXT("Money"), M, GGameUserSettingsIni)) Money = FMath::Max<int64>(0, FCString::Atoi64(*M));
+		GConfig->GetInt(Section, TEXT("Weapon"), Weapon, GGameUserSettingsIni);
+		Weapon = FMath::Clamp(Weapon, 0, 5);
 	}
 	Hud.Preset = FSunsetCityGraphics::Name(FSunsetCityGraphics::Saved());
 
@@ -125,7 +128,7 @@ void ASunsetCityDirector::BeginPlay()
 		VC->AddViewportWidgetContent(HudWidget.ToSharedRef(), 5);
 	}
 	SearchRetry = 4.f;
-	Say(TEXT("SUNSET CITY"), FString::Printf(TEXT("Graphics: %s.  F1: the keys"), *Hud.Preset));
+	Say(TEXT("SUNSET CITY"), FString::Printf(TEXT("Graphics: %s.  H or F1: the keys"), *Hud.Preset));
 }
 
 void ASunsetCityDirector::EndPlay(const EEndPlayReason::Type Reason)
@@ -136,6 +139,7 @@ void ASunsetCityDirector::EndPlay(const EEndPlayReason::Type Reason)
 		HudWidget.Reset();
 	}
 	if (SlowMo > 0.f && GetWorld()) UGameplayStatics::SetGlobalTimeDilation(GetWorld(), 1.f);
+	ReleaseHostage(true);
 	Super::EndPlay(Reason);
 }
 
@@ -173,6 +177,11 @@ void ASunsetCityDirector::Tick(float Dt)
 	UpdateTrail();
 	HandleKeys(PC, Real);
 	UpdateHoldUp(Dt);
+	UpdateDuck(PC);
+	UpdateHostage(Dt);
+	UpdateProjectiles(Dt);
+	UpdatePeople(Dt);
+	UpdateGunModel();
 
 	bAnySees = false;
 	bNearArrest = false;
@@ -192,6 +201,7 @@ void ASunsetCityDirector::Tick(float Dt)
 	UpdateWanted(Dt);
 	UpdateHealth(Dt);
 	UpdateEffects(Real);
+	UpdateBlasts(Real);
 
 	if (SlowMo > 0.f)
 	{
@@ -207,7 +217,17 @@ void ASunsetCityDirector::Tick(float Dt)
 	Hud.Wanted = Wanted;
 	Hud.bSeen = bAnySees;
 	Hud.Health = Health;
-	Hud.Ammo = Ammo;
+	Hud.Ammo = Mag[Weapon];
+	Hud.Spare = Spare[Weapon];
+	Hud.bShowAmmo = Weapon >= 1 && Weapon <= 4;
+	Hud.Grenades = Grenades;
+	Hud.bHostage = Hostage.IsValid();
+	Hud.bDucking = bDucking;
+	Hud.bCrosshair = bOnFoot;
+	{
+		static const TCHAR* Names[6] = { TEXT("FISTS"), TEXT("PISTOL"), TEXT("SUBMACHINE GUN"), TEXT("SHOTGUN"), TEXT("ROCKET LAUNCHER"), TEXT("KNIFE") };
+		Hud.Weapon = Names[FMath::Clamp(Weapon, 0, 5)];
+	}
 	Hud.bReloading = Reload > 0.f;
 	Hud.bOnFoot = bOnFoot;
 	Hud.bAiming = bAiming;
@@ -273,8 +293,8 @@ void ASunsetCityDirector::HandleKeys(APlayerController* PC, float Real)
 	auto Pressed = [PC](const FKey& K) { return PC->WasInputKeyJustPressed(K); };
 	auto Down = [PC](const FKey& K) { return PC->IsInputKeyDown(K); };
 
-	if (Pressed(EKeys::F1)) Hud.bHelp = !Hud.bHelp;
-	if (Pressed(EKeys::F10))
+	if (Pressed(EKeys::F1) || Pressed(EKeys::H)) Hud.bHelp = !Hud.bHelp;
+	if (Pressed(EKeys::F10) || Pressed(EKeys::Nine))
 	{
 		const int32 Next = (FSunsetCityGraphics::Saved() + 1) % 3;
 		FSunsetCityGraphics::Apply(GetWorld(), Next);
@@ -283,15 +303,8 @@ void ASunsetCityDirector::HandleKeys(APlayerController* PC, float Real)
 	}
 	if (SlowMo > 0.f) return;
 
-	Cooldown = FMath::Max(0.f, Cooldown - Real);
-	if (Reload > 0.f)
-	{
-		Reload -= Real;
-		if (Reload <= 0.f) { Reload = 0.f; Ammo = 12; }
-	}
 	bAiming = bOnFoot && (Down(EKeys::RightMouseButton) || PC->GetInputAnalogKeyState(EKeys::Gamepad_LeftTriggerAxis) > 0.4f);
-	if (bOnFoot && (Pressed(EKeys::LeftMouseButton) || Pressed(EKeys::Gamepad_RightTrigger))) Fire(PC);
-	if (bOnFoot && (Pressed(EKeys::R) || Pressed(EKeys::Gamepad_FaceButton_Left)) && Ammo < 12 && Reload <= 0.f) Reload = 1.4f;
+	CombatKeys(PC, Real);
 	if (Pressed(EKeys::E) || Pressed(EKeys::Gamepad_DPad_Up)) StartHoldUp(PC);
 
 	// aiming brings the camera in a little
@@ -305,58 +318,6 @@ void ASunsetCityDirector::HandleKeys(APlayerController* PC, float Real)
 		}
 		else if (DefaultFov > 0.f) { Cam->UnlockFOV(); DefaultFov = 0.f; }
 	}
-}
-
-void ASunsetCityDirector::Fire(APlayerController* PC)
-{
-	if (!bOnFoot || Reload > 0.f || Cooldown > 0.f || !PlayerPawn.Get()) return;
-	if (Ammo <= 0) { Reload = 1.4f; return; }
-	--Ammo;
-	Cooldown = 0.16f;
-	if (Ammo == 0) Reload = 1.4f;
-
-	const float Spread = bAiming ? 0.004f : 0.02f + FMath::Min(PlayerVel.Size() / 600.f, 1.f) * 0.02f;
-	const FVector Dir = FMath::VRandCone(CamRot.Vector(), Spread);
-	const FVector Start = CamLoc + Dir * FMath::Max(0.f, float(FVector::DotProduct(PlayerEye - CamLoc, Dir)));
-	FCollisionQueryParams Q(SCENE_QUERY_STAT(SunsetShot), true, PlayerPawn.Get());
-	Q.AddIgnoredActor(this);
-	FHitResult H;
-	bool bHit = GetWorld()->LineTraceSingleByChannel(H, Start, Start + Dir * 40000.f, ECC_Visibility, Q);
-	FVector End = bHit ? FVector(H.ImpactPoint) : Start + Dir * 40000.f;
-
-	// from the gun hand (City Sample's people have a hand_r bone), else from in front of the chest
-	FVector Muzzle = PlayerEye - FVector(0, 0, 40) + PlayerPawn->GetActorForwardVector() * 40.f + PlayerPawn->GetActorRightVector() * 20.f;
-	TArray<USkeletalMeshComponent*> Meshes;
-	PlayerPawn->GetComponents<USkeletalMeshComponent>(Meshes);
-	for (USkeletalMeshComponent* S : Meshes)
-	{
-		if (S && S->DoesSocketExist(TEXT("hand_r"))) { Muzzle = S->GetSocketLocation(TEXT("hand_r")) + (End - Muzzle).GetSafeNormal() * 25.f; break; }
-	}
-	// a wall between the gun and what the camera aims at (shooting round a corner) takes the bullet
-	FHitResult H2;
-	if (GetWorld()->LineTraceSingleByChannel(H2, Muzzle, End, ECC_Visibility, Q) && FVector::Dist(H2.ImpactPoint, End) > 30.f)
-	{
-		H = H2; bHit = true; End = H2.ImpactPoint;
-	}
-	Tracer(Muzzle, End, true);
-	if (PlayerGun) PlayerGun->Bang(1.f);
-
-	if (bHit)
-	{
-		if (FSunsetCop* C = CopOf(H.GetActor()))
-		{
-			if (!C->bWrecked && --C->Health <= 0) WreckCop(*C);
-			if (Wanted < 2) SetWanted(2, TEXT("You shot at the police"));
-		}
-		if (UPrimitiveComponent* Prim = H.GetComponent())
-		{
-			if (Prim->IsSimulatingPhysics()) Prim->AddImpulseAtLocation(Dir * 40000.f, H.ImpactPoint);
-		}
-	}
-	++ShotsHeard;
-	ShotsDecay = 0.f;
-	if (Wanted == 0 && bAnySees) SetWanted(1, TEXT("The police saw you shoot"));
-	else if (Wanted == 0 && ShotsHeard >= 3 && CallDelay < 0.f) CallDelay = 5.f;
 }
 
 void ASunsetCityDirector::StartHoldUp(APlayerController* PC)
@@ -434,8 +395,7 @@ void ASunsetCityDirector::EndOfChase(const FString& Text, int64 Fine)
 	Hud.BigTime = 4.f;
 	SetWanted(0);
 	Health = 100.f;
-	Ammo = 12;
-	Reload = 0.f;
+	ResetCombat();
 	HoldUp = -1.f;
 	BustTime = 0.f;
 	SlowMo = 2.5f;
@@ -559,7 +519,7 @@ void ASunsetCityDirector::UpdateWanted(float Dt)
 		return;
 	}
 	// standing still next to a police car that has stopped by you: arrested
-	if (bNearArrest && bOnFoot && PlayerVel.Size2D() < 250.f) BustTime += Dt;
+	if (bNearArrest && bOnFoot && PlayerVel.Size2D() < 250.f && !Hostage.IsValid()) BustTime += Dt;
 	else BustTime = FMath::Max(0.f, BustTime - Dt * 0.7f);
 	if (BustTime > BustSeconds) Busted();
 }
@@ -843,6 +803,7 @@ void ASunsetCityDirector::CopShoots(FSunsetCop& Cop)
 	const FVector From = L + FVector(0, 0, 135) + (PlayerEye - L).GetSafeNormal2D() * 140.f;
 	const FVector Aim = PlayerEye - FVector(0, 0, 25);
 	if (!Clear(From, Aim, Cop.Car.Get(), PlayerPawn.Get())) return;               // never through a wall
+	if (Hostage.IsValid()) { if (FMath::FRand() < 0.2f) Note(TEXT("Police: \"Let them go! Nobody has to get hurt!\"")); return; }      // (they hold fire while you have a hostage)
 	const float Dist = FVector::Dist(From, Aim);
 	float Chance = 0.18f + 0.42f * (1.f - FMath::Clamp(Dist / 4500.f, 0.f, 1.f));
 	if (bInCar) Chance *= 0.6f;
@@ -865,7 +826,7 @@ void ASunsetCityDirector::CopShoots(FSunsetCop& Cop)
 	}
 	Tracer(From, End, false);
 	if (Cop.Gun) Cop.Gun->Bang(0.9f);
-	if (bHits) Hurt(bInCar ? 4.f : 7.f);
+	if (bHits) Hurt((bInCar ? 4.f : 7.f) * (bDucking ? 0.5f : 1.f));
 }
 
 void ASunsetCityDirector::WreckCop(FSunsetCop& Cop)

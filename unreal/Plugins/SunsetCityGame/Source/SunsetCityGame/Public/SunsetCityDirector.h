@@ -1,13 +1,14 @@
 // Sunset City's game, on top of City Sample: one of these is put in the world when a city is played (see SunsetCitySubsystem).
 //
-//   Money and a pistol. Left mouse (or the right trigger) fires, right mouse (left trigger) aims, R reloads. Only on foot.
+//   Money and weapons (SunsetCityCombat.cpp): fists, pistol, submachine gun, shotgun, rocket launcher, knife, grenades; kicks, ducking and
+//   hostages. People in the street can be hurt, and a few carry a pistol and fight back. Left mouse fires, right mouse aims. Only on foot.
 //   Hold-ups: face a shop front or a cash machine (any street-level wall) and press E; stay close for seven seconds. Each place can be
 //   held up once every few minutes.
 //   A wanted level of one to five stars: gunfire that is heard, shooting at the police and hold-ups raise it. Police cars (City Sample's
 //   own cars with a light bar, flashing red and blue lights and a siren) come for you, following the way you went. At one star they try to
 //   arrest you (stay still next to one and you are busted); from two stars they shoot, but only when they can see you: never through a wall.
 //   Get out of their sight long enough and they lose you.
-//   F10 changes the graphics preset (Fast, Ultra, Cinematic); F1 shows the keys.
+//   9 or F10 changes the graphics preset (Fast, Ultra, Cinematic); H or F1 shows the keys.
 #pragma once
 
 #include "CoreMinimal.h"
@@ -54,6 +55,48 @@ struct FSunsetTracer
 	float Life = 0.f;
 };
 
+// Someone in the street the player has hurt, or who has a gun and fights back (City Sample's crowd: the people near the camera are actors).
+USTRUCT()
+struct FSunsetPerson
+{
+	GENERATED_BODY()
+
+	UPROPERTY() TWeakObjectPtr<AActor> Actor;
+	float Health = 100.f;
+	bool bDown = false;          // dead or knocked out: lying in the street
+	bool bArmed = false;         // has a pistol (about one in nine)
+	bool bFighting = false;      // shooting back at the player
+	float ShotTimer = 1.f;
+	float Since = 0.f;           // seconds since anything happened to them
+};
+
+// A rocket in flight or a thrown grenade.
+USTRUCT()
+struct FSunsetProjectile
+{
+	GENERATED_BODY()
+
+	UPROPERTY() TObjectPtr<UStaticMeshComponent> Mesh = nullptr;
+	UPROPERTY() TObjectPtr<UPointLightComponent> Light = nullptr;
+	FVector Pos = FVector::ZeroVector, Vel = FVector::ZeroVector;
+	float Fuse = 0.f;
+	bool bRocket = false;
+	bool bLive = false;
+};
+
+// The fireball of an explosion, growing and fading.
+USTRUCT()
+struct FSunsetBlast
+{
+	GENERATED_BODY()
+
+	UPROPERTY() TObjectPtr<UStaticMeshComponent> Mesh = nullptr;
+	UPROPERTY() TObjectPtr<UPointLightComponent> Light = nullptr;
+	FVector Pos = FVector::ZeroVector;
+	float Radius = 500.f;
+	float Life = 0.f;
+};
+
 // What the HUD shows (filled in every frame).
 struct FSunsetHudState
 {
@@ -62,6 +105,13 @@ struct FSunsetHudState
 	bool bSeen = false;
 	float Health = 100.f;
 	int32 Ammo = 12;
+	int32 Spare = 0;             // rounds left to reload with (-1: no limit)
+	bool bShowAmmo = true;       // (not for the fists and the knife)
+	FString Weapon;
+	int32 Grenades = 0;
+	bool bHostage = false;
+	bool bDucking = false;
+	bool bCrosshair = true;
 	bool bReloading = false;
 	bool bOnFoot = true;
 	bool bAiming = false;
@@ -94,7 +144,6 @@ private:
 	void ReadPlayer(APlayerController* PC);
 	void UpdateTrail();
 	void HandleKeys(APlayerController* PC, float Dt);
-	void Fire(APlayerController* PC);
 	void StartHoldUp(APlayerController* PC);
 	void UpdateHoldUp(float Dt);
 	void UpdateHealth(float Dt);
@@ -114,6 +163,35 @@ private:
 	void WreckCop(FSunsetCop& Cop);
 	void RemoveCop(int32 Index);
 	FSunsetCop* CopOf(const AActor* Actor);
+
+	// combat (SunsetCityCombat.cpp): the guns, the knife, fists and kicks, grenades and rockets, people who are hurt or fight back, hostages
+	void CombatKeys(APlayerController* PC, float Real);
+	void SelectWeapon(int32 Slot);
+	void PullTrigger(APlayerController* PC, bool bHeld);
+	void FireGun(APlayerController* PC);
+	void Melee(bool bKick);
+	void StartReload();
+	void UpdateReload(float Real);
+	void ThrowGrenade();
+	void LaunchRocket();
+	void UpdateProjectiles(float Dt);
+	void Explode(const FVector& At, float Radius, float Damage);
+	void UpdateBlasts(float Real);
+	void UpdatePeople(float Dt);
+	void UpdateHostage(float Dt);
+	void ToggleHostage();
+	void ReleaseHostage(bool bQuiet);
+	void UpdateDuck(APlayerController* PC);
+	void UpdateGunModel();
+	void ResetCombat();
+	bool IsPerson(const AActor* A) const;
+	FSunsetPerson& PersonOf(AActor* A);
+	void HurtPerson(AActor* A, float Damage, const FVector& Push, const FVector& At, bool bKnockOutOnly);
+	void FallDown(AActor* A, const FVector& Push, const FVector& At);
+	void Alarm(const FVector& Where, int32 Stars, const TCHAR* Why);
+	bool AimTrace(FVector& OutStart, FVector& OutDir, float Spread) const;
+	bool ShotTrace(const FVector& From, const FVector& To, FHitResult& Out) const;
+	FVector Muzzle(const FVector& Toward) const;
 
 	// effects
 	void Tracer(const FVector& From, const FVector& To, bool bPlayer);
@@ -135,6 +213,12 @@ private:
 	UPROPERTY() TObjectPtr<UMaterialInterface> GlowAdd = nullptr;       // unlit, added on top: tracers
 	UPROPERTY() TObjectPtr<USunsetCitySynth> PlayerGun = nullptr;
 	UPROPERTY() TObjectPtr<APawn> PlayerPawn = nullptr;
+	UPROPERTY() TArray<FSunsetPerson> People;
+	UPROPERTY() TArray<FSunsetProjectile> Projectiles;
+	UPROPERTY() TArray<FSunsetBlast> Blasts;
+	UPROPERTY() TObjectPtr<UStaticMesh> Sphere = nullptr;
+	UPROPERTY() TObjectPtr<UStaticMeshComponent> GunModel = nullptr;
+	UPROPERTY() TWeakObjectPtr<AActor> Hostage;
 
 	TSharedPtr<SSunsetCityHud> HudWidget;
 	FSunsetHudState Hud;
@@ -155,6 +239,16 @@ private:
 	float Health = 100.f, SinceHurt = 100.f;
 	int32 Ammo = 12;
 	float Reload = 0.f, Cooldown = 0.f;
+	// combat: the weapon in hand (0 fists, 1 pistol, 2 submachine gun, 3 shotgun, 4 rocket launcher, 5 knife), each gun's magazine and spare rounds
+	int32 Weapon = 1;
+	int32 Mag[6] = { 0, 12, 30, 6, 1, 0 };
+	int32 Spare[6] = { 0, -1, 180, 36, 4, 0 };
+	int32 Grenades = 4;
+	float MeleeCooldown = 0.f;
+	bool bDucking = false;
+	float FightNear = -100.f;                    // (when the last fight or shot was, for people with guns to join in)
+	FVector FightAt = FVector::ZeroVector;
+	int32 GunModelFor = -1;
 	bool bAiming = false;
 	float DefaultFov = 0.f, Zoom = 0.f;
 	int32 ShotsHeard = 0;

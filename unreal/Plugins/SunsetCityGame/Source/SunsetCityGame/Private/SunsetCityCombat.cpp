@@ -1,0 +1,819 @@
+// Combat: the guns (pistol, submachine gun, shotgun, rocket launcher), the knife, fists and kicks, grenades, ducking, hostages, and the people in
+// the street who are hurt by it or (about one in nine, who carry a pistol) fight back.
+//
+// City Sample's crowd are drawn as cheap copies far away and become real actors (characters) near the camera: those are the people who can be hit.
+// Someone killed or knocked out falls as a ragdoll (their own physics body); a few people far off are not actors and cannot be hit.
+// There are no animations for punching or holding a gun yet (they come from the Lyra and Game Animation samples, later): the hits, tracers,
+// flashes, explosions and ragdolls are all there, the character does not swing.
+#include "SunsetCityDirector.h"
+#include "SunsetCitySynth.h"
+
+#include "Camera/PlayerCameraManager.h"
+#include "ChaosVehicleMovementComponent.h"
+#include "Components/CapsuleComponent.h"
+#include "Components/PointLightComponent.h"
+#include "Components/SkeletalMeshComponent.h"
+#include "Components/StaticMeshComponent.h"
+#include "Engine/OverlapResult.h"
+#include "Engine/StaticMesh.h"
+#include "Engine/World.h"
+#include "GameFramework/Character.h"
+#include "GameFramework/CharacterMovementComponent.h"
+#include "GameFramework/PlayerController.h"
+#include "HAL/IConsoleManager.h"
+#include "InputCoreTypes.h"
+#include "Materials/MaterialInstanceDynamic.h"
+#include "Misc/ConfigCacheIni.h"
+
+static TAutoConsoleVariable<int32> CVarScGunModel(TEXT("sc.GunModel"), 1, TEXT("Show a simple gun or knife in the player's right hand (1) or not (0)."));
+
+namespace SunsetCombat
+{
+	struct FGunDef
+	{
+		int32 MagSize;
+		float Rate;          // seconds between shots
+		bool bAuto;          // keeps firing while the button is held
+		int32 Pellets;
+		float Damage;        // to a person (100 is dead)
+		float SpreadHip, SpreadAim;
+		float ReloadTime;
+		float Loud;          // how loud the shot is
+		float Push;          // how hard a hit person or thing is pushed (cm/s)
+	};
+	//                          mag   rate   auto  pel  dmg   hip    aim    reload loud  push
+	static const FGunDef Guns[6] = {
+		{ 0,  0.40f, false, 0,  0.f,  0.f,   0.f,   0.f,  0.f,  0.f },     // fists (Melee)
+		{ 12, 0.16f, false, 1,  34.f, 0.02f, 0.004f, 1.4f, 1.0f, 350.f },   // pistol
+		{ 30, 0.075f, true, 1,  20.f, 0.035f, 0.012f, 1.9f, 0.8f, 250.f },  // submachine gun
+		{ 6,  0.85f, false, 8,  16.f, 0.07f, 0.05f,  2.6f, 1.6f, 300.f },   // shotgun
+		{ 1,  1.0f,  false, 1,  0.f,  0.f,   0.f,   2.2f, 0.6f, 0.f },     // rocket launcher (LaunchRocket)
+		{ 0,  0.45f, false, 0,  0.f,  0.f,   0.f,   0.f,  0.f,  0.f },     // knife (Melee)
+	};
+	static const int32 StartSpare[6] = { 0, -1, 180, 36, 4, 0 };          // (-1: no limit)
+	static const int32 StartGrenades = 4;
+
+	UMaterialInstanceDynamic* Paint(UMaterialInterface* Base, UObject* Outer, const FLinearColor& Color)
+	{
+		if (!Base) return nullptr;
+		UMaterialInstanceDynamic* D = UMaterialInstanceDynamic::Create(Base, Outer);
+		if (D) D->SetVectorParameterValue(TEXT("Color"), Color);
+		return D;
+	}
+
+	// The skeletal mesh that carries the physics body (a MetaHuman is several meshes following one body).
+	USkeletalMeshComponent* BodyOf(const AActor* A)
+	{
+		if (!A) return nullptr;
+		TArray<USkeletalMeshComponent*> Meshes;
+		A->GetComponents<USkeletalMeshComponent>(Meshes);
+		USkeletalMeshComponent* Any = nullptr;
+		for (USkeletalMeshComponent* M : Meshes)
+		{
+			if (!M) continue;
+			if (M->GetPhysicsAsset()) return M;
+			if (!Any) Any = M;
+		}
+		return Any;
+	}
+
+	FVector HandOf(const AActor* A, const FVector& Fallback)
+	{
+		TArray<USkeletalMeshComponent*> Meshes;
+		if (A) A->GetComponents<USkeletalMeshComponent>(Meshes);
+		for (USkeletalMeshComponent* M : Meshes)
+		{
+			if (M && M->DoesSocketExist(TEXT("hand_r"))) return M->GetSocketLocation(TEXT("hand_r"));
+		}
+		return Fallback;
+	}
+}
+using namespace SunsetCombat;
+
+// ------------------------------------------------------------------------------------------------------------------------ keys
+
+void ASunsetCityDirector::CombatKeys(APlayerController* PC, float Real)
+{
+	auto Pressed = [PC](const FKey& K) { return PC->WasInputKeyJustPressed(K); };
+	auto Down = [PC](const FKey& K) { return PC->IsInputKeyDown(K); };
+
+	Cooldown = FMath::Max(0.f, Cooldown - Real);
+	MeleeCooldown = FMath::Max(0.f, MeleeCooldown - Real);
+	UpdateReload(Real);
+
+	// choosing a weapon: 1 to 5, 0 or ` for the fists, the mouse wheel or the d-pad to go through them
+	static const FKey Slots[6] = { EKeys::Zero, EKeys::One, EKeys::Two, EKeys::Three, EKeys::Four, EKeys::Five };
+	for (int32 i = 0; i < 6; ++i) if (Pressed(Slots[i])) SelectWeapon(i);
+	if (Pressed(EKeys::Tilde)) SelectWeapon(0);
+	if (Pressed(EKeys::MouseScrollUp) || Pressed(EKeys::Gamepad_DPad_Right)) SelectWeapon((Weapon + 1) % 6);
+	if (Pressed(EKeys::MouseScrollDown) || Pressed(EKeys::Gamepad_DPad_Left)) SelectWeapon((Weapon + 5) % 6);
+
+	if (!bOnFoot || !PlayerPawn.Get()) return;
+
+	const bool bPress = Pressed(EKeys::LeftMouseButton) || Pressed(EKeys::Gamepad_RightTrigger);
+	const bool bHeld = Down(EKeys::LeftMouseButton) || PC->GetInputAnalogKeyState(EKeys::Gamepad_RightTriggerAxis) > 0.5f;
+	if (bPress) PullTrigger(PC, false);
+	else if (bHeld) PullTrigger(PC, true);
+
+	if (Pressed(EKeys::Q) || Pressed(EKeys::Gamepad_FaceButton_Right)) Melee(true);
+	if (Pressed(EKeys::R) || Pressed(EKeys::Gamepad_FaceButton_Left)) StartReload();
+	if (Pressed(EKeys::G) || Pressed(EKeys::Gamepad_RightShoulder)) ThrowGrenade();
+	if (Pressed(EKeys::T) || Pressed(EKeys::Gamepad_DPad_Down)) ToggleHostage();
+}
+
+void ASunsetCityDirector::SelectWeapon(int32 Slot)
+{
+	Slot = FMath::Clamp(Slot, 0, 5);
+	if (Slot == Weapon) return;
+	if (Hostage.IsValid() && Slot >= 2 && Slot <= 4) { Note(TEXT("With a hostage you can only use the pistol or the knife.")); return; }
+	Weapon = Slot;
+	Reload = 0.f;
+	Cooldown = 0.25f;
+	static const TCHAR* Names[6] = { TEXT("Fists"), TEXT("Pistol"), TEXT("Submachine gun"), TEXT("Shotgun"), TEXT("Rocket launcher"), TEXT("Knife") };
+	Note(Names[Slot]);
+	if (GConfig) GConfig->SetInt(TEXT("SunsetCity"), TEXT("Weapon"), Weapon, GGameUserSettingsIni);
+}
+
+void ASunsetCityDirector::PullTrigger(APlayerController* PC, bool bHeld)
+{
+	switch (Weapon)
+	{
+	case 0: if (!bHeld) Melee(false); break;
+	case 5: if (!bHeld) Melee(false); break;
+	case 4: if (!bHeld) LaunchRocket(); break;
+	default:
+		if (bHeld && !Guns[Weapon].bAuto) break;
+		FireGun(PC);
+		break;
+	}
+}
+
+// ------------------------------------------------------------------------------------------------------------------------ guns
+
+void ASunsetCityDirector::StartReload()
+{
+	if (Weapon < 1 || Weapon > 4 || Reload > 0.f) return;
+	const FGunDef& G = Guns[Weapon];
+	if (Mag[Weapon] >= G.MagSize) return;
+	if (Spare[Weapon] == 0) { Note(TEXT("No ammunition left for this one.")); return; }
+	Reload = G.ReloadTime;
+}
+
+void ASunsetCityDirector::UpdateReload(float Real)
+{
+	if (Reload <= 0.f) return;
+	Reload -= Real;
+	if (Reload > 0.f) return;
+	Reload = 0.f;
+	if (Weapon < 1 || Weapon > 4) return;
+	const int32 Need = Guns[Weapon].MagSize - Mag[Weapon];
+	const int32 Take = Spare[Weapon] < 0 ? Need : FMath::Min(Need, Spare[Weapon]);
+	Mag[Weapon] += Take;
+	if (Spare[Weapon] > 0) Spare[Weapon] -= Take;
+}
+
+bool ASunsetCityDirector::AimTrace(FVector& OutStart, FVector& OutDir, float Spread) const
+{
+	OutDir = Spread > 0.f ? FMath::VRandCone(CamRot.Vector(), Spread) : CamRot.Vector();
+	OutStart = CamLoc + OutDir * FMath::Max(0.f, float(FVector::DotProduct(PlayerEye - CamLoc, OutDir)));
+	return true;
+}
+
+// What a bullet from From to To hits first: a wall, or a person or a car (people are found by their bodies as well as by what blocks sight).
+bool ASunsetCityDirector::ShotTrace(const FVector& From, const FVector& To, FHitResult& Out) const
+{
+	FCollisionQueryParams Q(SCENE_QUERY_STAT(SunsetShot), true, PlayerPawn.Get());
+	Q.AddIgnoredActor(this);
+	if (Hostage.IsValid()) Q.AddIgnoredActor(Hostage.Get());
+	FHitResult Wall, Body;
+	const bool bWall = GetWorld()->LineTraceSingleByChannel(Wall, From, To, ECC_Visibility, Q);
+	FCollisionObjectQueryParams O;
+	O.AddObjectTypesToQuery(ECC_Pawn);
+	O.AddObjectTypesToQuery(ECC_PhysicsBody);
+	O.AddObjectTypesToQuery(ECC_Vehicle);
+	const bool bBody = GetWorld()->LineTraceSingleByObjectType(Body, From, bWall ? FVector(Wall.ImpactPoint) : To, O, Q);
+	if (bBody) { Out = Body; return true; }
+	if (bWall) { Out = Wall; return true; }
+	return false;
+}
+
+FVector ASunsetCityDirector::Muzzle(const FVector& Toward) const
+{
+	const APawn* P = PlayerPawn.Get();
+	if (!P) return PlayerEye;
+	const FVector Chest = PlayerEye - FVector(0, 0, 40) + P->GetActorForwardVector() * 40.f + P->GetActorRightVector() * 20.f;
+	const FVector Hand = HandOf(P, Chest);
+	return Hand + (Toward - Hand).GetSafeNormal() * 25.f;
+}
+
+void ASunsetCityDirector::FireGun(APlayerController* PC)
+{
+	if (Reload > 0.f || Cooldown > 0.f || !PlayerPawn.Get()) return;
+	const FGunDef& G = Guns[Weapon];
+	if (Mag[Weapon] <= 0) { StartReload(); return; }
+	--Mag[Weapon];
+	Cooldown = G.Rate;
+
+	const float Moving = FMath::Min(PlayerVel.Size() / 600.f, 1.f);
+	const float Spread = (bAiming ? G.SpreadAim : G.SpreadHip) + (G.Pellets > 1 ? 0.f : Moving * 0.02f);
+	for (int32 p = 0; p < G.Pellets; ++p)
+	{
+		FVector Start, Dir;
+		AimTrace(Start, Dir, Spread);
+		const FVector Far = Start + Dir * 40000.f;
+		FHitResult H;
+		bool bHit = ShotTrace(Start, Far, H);
+		FVector End = bHit ? FVector(H.ImpactPoint) : Far;
+		// a wall between the gun and what the camera aims at (shooting round a corner) takes the bullet
+		const FVector From = Muzzle(End);
+		FHitResult H2;
+		if (ShotTrace(From, End, H2) && FVector::Dist(H2.ImpactPoint, End) > 30.f) { H = H2; bHit = true; End = H2.ImpactPoint; }
+		if (p < 3) Tracer(From, End, true);
+		if (!bHit) continue;
+		AActor* A = H.GetActor();
+		if (FSunsetCop* C = CopOf(A))
+		{
+			if (!C->bWrecked && FMath::FRand() < G.Damage / 34.f && --C->Health <= 0) WreckCop(*C);
+			if (Wanted < 2) SetWanted(2, TEXT("You shot at the police"));
+		}
+		else if (IsPerson(A))
+		{
+			HurtPerson(A, G.Damage * (H.BoneName.ToString().Contains(TEXT("head")) ? 3.f : 1.f), Dir * G.Push, H.ImpactPoint, false);
+		}
+		else if (UPrimitiveComponent* Prim = H.GetComponent())
+		{
+			if (Prim->IsSimulatingPhysics()) Prim->AddImpulseAtLocation(Dir * G.Push * 100.f, H.ImpactPoint);
+		}
+	}
+	if (PlayerGun) PlayerGun->Bang(G.Loud);
+	if (Mag[Weapon] == 0) StartReload();
+
+	FightNear = GetWorld()->GetTimeSeconds();
+	FightAt = PlayerLoc;
+	++ShotsHeard;
+	ShotsDecay = 0.f;
+	if (Wanted == 0 && bAnySees) SetWanted(1, TEXT("The police saw you shoot"));
+	else if (Wanted == 0 && ShotsHeard >= 3 && CallDelay < 0.f) CallDelay = 5.f;
+}
+
+// ------------------------------------------------------------------------------------------------------------------------ fists, kicks, the knife
+
+void ASunsetCityDirector::Melee(bool bKick)
+{
+	if (MeleeCooldown > 0.f || !bOnFoot || !PlayerPawn.Get()) return;
+	const bool bKnife = !bKick && Weapon == 5;
+	MeleeCooldown = bKick ? 0.7f : bKnife ? 0.45f : 0.35f;
+
+	// the knife on a hostage
+	if (bKnife && Hostage.IsValid())
+	{
+		AActor* H = Hostage.Get();
+		HurtPerson(H, 200.f, PlayerPawn->GetActorForwardVector() * 150.f, H->GetActorLocation(), false);
+		return;
+	}
+
+	FVector F = CamRot.Vector();
+	F.Z = 0.f;
+	F = F.GetSafeNormal();
+	if (F.IsNearlyZero()) F = PlayerPawn->GetActorForwardVector();
+	const float Reach = bKnife ? 180.f : bKick ? 175.f : 150.f;
+	const FVector A = PlayerEye - FVector(0, 0, bKick ? 110.f : 45.f);
+	TArray<FHitResult> Hits;
+	FCollisionQueryParams Q(SCENE_QUERY_STAT(SunsetMelee), false, PlayerPawn.Get());
+	Q.AddIgnoredActor(this);
+	if (Hostage.IsValid()) Q.AddIgnoredActor(Hostage.Get());
+	FCollisionObjectQueryParams O;
+	O.AddObjectTypesToQuery(ECC_Pawn);
+	O.AddObjectTypesToQuery(ECC_PhysicsBody);
+	O.AddObjectTypesToQuery(ECC_WorldDynamic);
+	GetWorld()->SweepMultiByObjectType(Hits, A, A + F * Reach, FQuat::Identity, O, FCollisionShape::MakeSphere(38.f), Q);
+	for (const FHitResult& H : Hits)
+	{
+		AActor* Who = H.GetActor();
+		if (IsPerson(Who))
+		{
+			const float Dmg = bKnife ? 70.f : bKick ? 40.f : 26.f;
+			const FVector Push = F * (bKick ? 420.f : 220.f) + FVector(0, 0, bKick ? 120.f : 40.f);
+			HurtPerson(Who, Dmg, Push, H.ImpactPoint, !bKnife);
+			if (PlayerGun) PlayerGun->Bang(0.15f);
+			FightNear = GetWorld()->GetTimeSeconds();
+			FightAt = PlayerLoc;
+			return;
+		}
+		if (UPrimitiveComponent* Prim = H.GetComponent())
+		{
+			if (Prim->IsSimulatingPhysics()) { Prim->AddImpulseAtLocation(F * (bKick ? 60000.f : 25000.f), H.ImpactPoint); return; }
+		}
+	}
+}
+
+// ------------------------------------------------------------------------------------------------------------------------ people
+
+bool ASunsetCityDirector::IsPerson(const AActor* A) const
+{
+	if (!A || A == PlayerPawn.Get() || A == this) return false;
+	if (!A->IsA(ACharacter::StaticClass())) return false;
+	if (A->FindComponentByClass<UChaosVehicleMovementComponent>()) return false;
+	for (const FSunsetCop& C : Cops) if (C.Car.Get() == A) return false;
+	return true;
+}
+
+FSunsetPerson& ASunsetCityDirector::PersonOf(AActor* A)
+{
+	for (FSunsetPerson& P : People) if (P.Actor.Get() == A) return P;
+	FSunsetPerson& P = People.AddDefaulted_GetRef();
+	P.Actor = A;
+	P.bArmed = (GetTypeHash(A->GetFName()) % 9u) == 0u;          // (about one in nine carries a pistol: always the same people)
+	P.ShotTimer = FMath::FRandRange(0.6f, 1.4f);
+	return P;
+}
+
+void ASunsetCityDirector::HurtPerson(AActor* A, float Damage, const FVector& Push, const FVector& At, bool bKnockOutOnly)
+{
+	if (!A) return;
+	FSunsetPerson& P = PersonOf(A);
+	if (P.bDown) { FallDown(A, Push, At); return; }          // (a body still moves when it is hit)
+	P.Health -= Damage;
+	P.Since = 0.f;
+	if (P.bArmed) P.bFighting = true;
+	if (P.Health > 0.f)
+	{
+		Alarm(A->GetActorLocation(), 1, TEXT("Assault: the police were watching"));
+		return;
+	}
+	P.bDown = true;
+	P.bFighting = false;
+	FallDown(A, Push, At);
+	if (bKnockOutOnly) { Note(TEXT("Knocked out")); Alarm(A->GetActorLocation(), 1, TEXT("Assault: the police were watching")); }
+	else Alarm(A->GetActorLocation(), 2, TEXT("Murder: the police saw it"));
+}
+
+// Down in the street: the body goes limp (its physics body takes over), or, for a person with no physics body, lies down.
+void ASunsetCityDirector::FallDown(AActor* A, const FVector& Push, const FVector& At)
+{
+	if (!A) return;
+	if (Hostage.Get() == A) { A->DetachFromActor(FDetachmentTransformRules::KeepWorldTransform); Hostage.Reset(); }
+	if (ACharacter* C = Cast<ACharacter>(A))
+	{
+		if (UCharacterMovementComponent* M = C->GetCharacterMovement()) { M->StopMovementImmediately(); M->DisableMovement(); }
+		if (UCapsuleComponent* Cap = C->GetCapsuleComponent()) Cap->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+	}
+	USkeletalMeshComponent* Body = BodyOf(A);
+	if (!Body) return;
+	if (Body->GetPhysicsAsset())
+	{
+		if (!Body->IsSimulatingPhysics())
+		{
+			Body->SetCollisionProfileName(TEXT("Ragdoll"));
+			Body->SetCollisionEnabled(ECollisionEnabled::QueryAndPhysics);
+			Body->SetAllBodiesSimulatePhysics(true);
+			Body->SetSimulatePhysics(true);
+			Body->WakeAllRigidBodies();
+		}
+		Body->AddImpulse(Push, NAME_None, true);
+	}
+	else if (!A->Tags.Contains(TEXT("SunsetDown")))
+	{
+		A->Tags.Add(TEXT("SunsetDown"));
+		Body->AddLocalRotation(FRotator(0.f, 0.f, 90.f));
+		Body->AddWorldOffset(FVector(0, 0, -60.f));
+	}
+}
+
+// Something the police care about happened: if they can see it, the wanted level goes up at once; if not, someone may call them.
+void ASunsetCityDirector::Alarm(const FVector& Where, int32 Stars, const TCHAR* Why)
+{
+	FightNear = GetWorld()->GetTimeSeconds();
+	FightAt = Where;
+	if (bAnySees) { if (Wanted < Stars) SetWanted(Stars, Why); }
+	else if (Wanted == 0 && CallDelay < 0.f) CallDelay = Stars >= 2 ? 3.f : 6.f;
+}
+
+void ASunsetCityDirector::UpdatePeople(float Dt)
+{
+	UWorld* W = GetWorld();
+	const double Now = W->GetTimeSeconds();
+	for (int32 i = People.Num() - 1; i >= 0; --i)
+	{
+		if (!People[i].Actor.IsValid()) People.RemoveAt(i);
+	}
+
+	// a fight or shooting nearby: people with a gun close by join in
+	static float Scan = 0.f;
+	Scan -= Dt;
+	if (Now - FightNear < 12.0 && Scan <= 0.f && bOnFoot)
+	{
+		Scan = 0.5f;
+		TArray<FOverlapResult> Near;
+		FCollisionObjectQueryParams O;
+		O.AddObjectTypesToQuery(ECC_Pawn);
+		FCollisionQueryParams Q(SCENE_QUERY_STAT(SunsetCrowd), false, PlayerPawn.Get());
+		W->OverlapMultiByObjectType(Near, FightAt, FQuat::Identity, O, FCollisionShape::MakeSphere(3000.f), Q);
+		for (const FOverlapResult& R : Near)
+		{
+			AActor* A = R.GetActor();
+			if (!IsPerson(A) || A == Hostage.Get()) continue;
+			if ((GetTypeHash(A->GetFName()) % 9u) != 0u) continue;
+			FSunsetPerson& P = PersonOf(A);
+			if (!P.bDown && !P.bFighting && Clear(A->GetActorLocation() + FVector(0, 0, 60), PlayerEye, A, PlayerPawn.Get()))
+			{
+				P.bFighting = true;
+				Note(TEXT("Someone in the street has a gun!"));
+			}
+		}
+	}
+
+	// the ones fighting stand, turn to you and shoot when they can see you
+	for (FSunsetPerson& P : People)
+	{
+		AActor* A = P.Actor.Get();
+		P.Since += Dt;
+		if (!A || P.bDown || !P.bFighting) continue;
+		if (P.Since > 40.f || Wanted >= 4) { P.bFighting = false; continue; }          // (they give up, or leave it to the police)
+		const FVector L = A->GetActorLocation();
+		const float Dist = FVector::Dist(L, PlayerLoc);
+		if (Dist > 4500.f || bOtherPawn || SlowMo > 0.f) continue;
+		if (ACharacter* C = Cast<ACharacter>(A)) if (UCharacterMovementComponent* M = C->GetCharacterMovement()) M->DisableMovement();
+		FRotator Face = (PlayerLoc - L).GetSafeNormal2D().Rotation();
+		A->SetActorRotation(FRotator(0.f, Face.Yaw, 0.f));
+		P.ShotTimer -= Dt;
+		if (P.ShotTimer > 0.f) continue;
+		P.ShotTimer = FMath::FRandRange(0.9f, 1.7f);
+		const FVector From = HandOf(A, L + FVector(0, 0, 50)) + (PlayerEye - L).GetSafeNormal() * 30.f;
+		if (!Clear(From, PlayerEye, A, PlayerPawn.Get())) continue;          // (never through a wall)
+		float Chance = 0.32f * (1.f - FMath::Clamp(Dist / 4500.f, 0.f, 0.8f));
+		if (bDucking) Chance *= 0.5f;
+		if (PlayerVel.Size() > 400.f) Chance *= 0.7f;
+		const bool bHits = FMath::FRand() < Chance;
+		FVector End = PlayerEye - FVector(0, 0, 30);
+		if (!bHits) End += FMath::VRand() * FMath::FRandRange(80.f, 200.f);
+		Tracer(From, End, false);
+		if (PlayerGun) PlayerGun->Bang(FMath::Clamp(0.7f - Dist / 7000.f, 0.15f, 0.7f));
+		if (bHits) Hurt(bInCar ? 3.f : 6.f);
+	}
+
+	// keep the list short: the oldest bodies are forgotten (they stay where they are)
+	if (People.Num() > 60) People.RemoveAt(0, People.Num() - 60);
+}
+
+// ------------------------------------------------------------------------------------------------------------------------ grenades and rockets
+
+void ASunsetCityDirector::ThrowGrenade()
+{
+	if (!bOnFoot || Grenades <= 0 || MeleeCooldown > 0.f || !PlayerPawn.Get()) { if (Grenades <= 0) Note(TEXT("No grenades left.")); return; }
+	--Grenades;
+	MeleeCooldown = 0.8f;
+	FSunsetProjectile* G = nullptr;
+	for (FSunsetProjectile& P : Projectiles) if (!P.bLive) { G = &P; break; }
+	if (!G) G = &Projectiles.AddDefaulted_GetRef();
+	FVector Aim = CamRot.Vector();
+	G->Pos = Muzzle(PlayerEye + Aim * 1000.f);
+	G->Vel = Aim * 1500.f + FVector(0, 0, 380.f) + PlayerVel * 0.5f;
+	G->Fuse = 2.4f;
+	G->bRocket = false;
+	G->bLive = true;
+	if (!G->Mesh)
+	{
+		G->Mesh = NewObject<UStaticMeshComponent>(this);
+		G->Mesh->SetMobility(EComponentMobility::Movable);
+		G->Mesh->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+		G->Mesh->SetupAttachment(GetRootComponent());
+		G->Mesh->SetUsingAbsoluteLocation(true);
+		G->Mesh->SetUsingAbsoluteRotation(true);
+		G->Mesh->SetUsingAbsoluteScale(true);
+		G->Mesh->RegisterComponent();
+		G->Light = NewObject<UPointLightComponent>(this);
+		G->Light->SetMobility(EComponentMobility::Movable);
+		G->Light->SetupAttachment(GetRootComponent());
+		G->Light->SetUsingAbsoluteLocation(true);
+		G->Light->SetIntensityUnits(ELightUnits::Candelas);
+		G->Light->SetAttenuationRadius(400.f);
+		G->Light->SetCastShadows(false);
+		G->Light->RegisterComponent();
+	}
+	G->Mesh->SetStaticMesh(Sphere ? Sphere.Get() : Cube.Get());
+	G->Mesh->SetWorldScale3D(FVector(0.09f));
+	G->Mesh->SetMaterial(0, Paint(Glow, this, FLinearColor(0.02f, 0.025f, 0.015f)));
+	G->Mesh->SetVisibility(true);
+	G->Light->SetLightColor(FLinearColor(1.f, 0.05f, 0.02f));
+	G->Light->SetIntensity(30.f);
+}
+
+void ASunsetCityDirector::LaunchRocket()
+{
+	if (Reload > 0.f || Cooldown > 0.f || !PlayerPawn.Get()) return;
+	if (Mag[4] <= 0) { StartReload(); return; }
+	--Mag[4];
+	Cooldown = Guns[4].Rate;
+	FVector Start, Dir;
+	AimTrace(Start, Dir, bAiming ? 0.f : 0.01f);
+	FHitResult H;
+	const FVector Target = ShotTrace(Start, Start + Dir * 40000.f, H) ? FVector(H.ImpactPoint) : Start + Dir * 40000.f;
+	FSunsetProjectile* R = nullptr;
+	for (FSunsetProjectile& P : Projectiles) if (!P.bLive) { R = &P; break; }
+	if (!R) R = &Projectiles.AddDefaulted_GetRef();
+	R->Pos = Muzzle(Target);
+	R->Vel = (Target - R->Pos).GetSafeNormal() * 6000.f;
+	R->Fuse = 5.f;
+	R->bRocket = true;
+	R->bLive = true;
+	if (!R->Mesh)
+	{
+		R->Mesh = NewObject<UStaticMeshComponent>(this);
+		R->Mesh->SetMobility(EComponentMobility::Movable);
+		R->Mesh->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+		R->Mesh->SetupAttachment(GetRootComponent());
+		R->Mesh->SetUsingAbsoluteLocation(true);
+		R->Mesh->SetUsingAbsoluteRotation(true);
+		R->Mesh->SetUsingAbsoluteScale(true);
+		R->Mesh->RegisterComponent();
+		R->Light = NewObject<UPointLightComponent>(this);
+		R->Light->SetMobility(EComponentMobility::Movable);
+		R->Light->SetupAttachment(GetRootComponent());
+		R->Light->SetUsingAbsoluteLocation(true);
+		R->Light->SetIntensityUnits(ELightUnits::Candelas);
+		R->Light->SetAttenuationRadius(1500.f);
+		R->Light->SetCastShadows(false);
+		R->Light->RegisterComponent();
+	}
+	R->Mesh->SetStaticMesh(Cube);
+	R->Mesh->SetWorldScale3D(FVector(0.5f, 0.06f, 0.06f));
+	R->Mesh->SetMaterial(0, Paint(GlowAdd, this, FLinearColor(40.f, 14.f, 3.f)));
+	R->Mesh->SetVisibility(true);
+	R->Light->SetLightColor(FLinearColor(1.f, 0.55f, 0.2f));
+	R->Light->SetIntensity(3000.f);
+	if (PlayerGun) PlayerGun->Bang(Guns[4].Loud);
+	FightNear = GetWorld()->GetTimeSeconds();
+	FightAt = PlayerLoc;
+	if (Mag[4] == 0) StartReload();
+}
+
+void ASunsetCityDirector::UpdateProjectiles(float Dt)
+{
+	for (FSunsetProjectile& P : Projectiles)
+	{
+		if (!P.bLive) continue;
+		P.Fuse -= Dt;
+		if (!P.bRocket) P.Vel.Z -= 980.f * Dt;
+		const FVector Next = P.Pos + P.Vel * Dt;
+		FHitResult H;
+		const bool bHit = ShotTrace(P.Pos, Next, H);
+		if (P.bRocket)
+		{
+			if (bHit || P.Fuse <= 0.f)
+			{
+				P.bLive = false;
+				Explode(bHit ? FVector(H.ImpactPoint) + H.ImpactNormal * 20.f : P.Pos, 650.f, 220.f);
+			}
+			else P.Pos = Next;
+		}
+		else
+		{
+			if (bHit)
+			{
+				// a bounce, losing most of its speed
+				P.Pos = FVector(H.ImpactPoint) + H.ImpactNormal * 6.f;
+				P.Vel = P.Vel.MirrorByVector(H.ImpactNormal) * 0.4f;
+				if (P.Vel.Size() < 80.f) P.Vel = FVector::ZeroVector;
+			}
+			else P.Pos = Next;
+			if (P.Fuse <= 0.f) { P.bLive = false; Explode(P.Pos + FVector(0, 0, 20), 560.f, 190.f); }
+		}
+		if (P.Mesh)
+		{
+			P.Mesh->SetVisibility(P.bLive);
+			if (P.bLive) P.Mesh->SetWorldLocationAndRotation(P.Pos, P.Vel.IsNearlyZero() ? FRotator::ZeroRotator : P.Vel.Rotation());
+		}
+		if (P.Light)
+		{
+			P.Light->SetWorldLocation(P.Pos);
+			// (a grenade's light blinks faster as the fuse runs down)
+			if (!P.bLive) P.Light->SetIntensity(0.f);
+			else if (!P.bRocket) P.Light->SetIntensity(FMath::Frac(P.Fuse * (P.Fuse < 1.f ? 6.f : 2.f)) < 0.5f ? 40.f : 0.f);
+		}
+	}
+}
+
+void ASunsetCityDirector::Explode(const FVector& At, float Radius, float Damage)
+{
+	UWorld* W = GetWorld();
+	// the fireball and its light
+	FSunsetBlast* B = nullptr;
+	for (FSunsetBlast& X : Blasts) if (X.Life <= 0.f) { B = &X; break; }
+	if (!B) B = &Blasts.AddDefaulted_GetRef();
+	if (!B->Mesh)
+	{
+		B->Mesh = NewObject<UStaticMeshComponent>(this);
+		B->Mesh->SetStaticMesh(Sphere ? Sphere.Get() : Cube.Get());
+		B->Mesh->SetMobility(EComponentMobility::Movable);
+		B->Mesh->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+		B->Mesh->SetCastShadow(false);
+		B->Mesh->SetupAttachment(GetRootComponent());
+		B->Mesh->SetUsingAbsoluteLocation(true);
+		B->Mesh->SetUsingAbsoluteScale(true);
+		B->Mesh->SetMaterial(0, Paint(GlowAdd, this, FLinearColor(60.f, 18.f, 3.f)));
+		B->Mesh->RegisterComponent();
+		B->Light = NewObject<UPointLightComponent>(this);
+		B->Light->SetMobility(EComponentMobility::Movable);
+		B->Light->SetupAttachment(GetRootComponent());
+		B->Light->SetUsingAbsoluteLocation(true);
+		B->Light->SetIntensityUnits(ELightUnits::Candelas);
+		B->Light->SetLightColor(FLinearColor(1.f, 0.55f, 0.22f));
+		B->Light->SetCastShadows(false);
+		B->Light->RegisterComponent();
+	}
+	B->Pos = At;
+	B->Radius = Radius;
+	B->Life = 0.7f;
+	B->Mesh->SetWorldLocation(At);
+	B->Mesh->SetVisibility(true);
+	B->Light->SetWorldLocation(At + FVector(0, 0, 80));
+	B->Light->SetAttenuationRadius(Radius * 7.f);
+	if (PlayerGun) PlayerGun->Bang(FMath::Clamp(2.5f - FVector::Dist(At, PlayerLoc) / 3000.f, 0.4f, 2.5f));
+
+	// what it hits: people, police cars, anything loose, and you
+	TArray<FOverlapResult> Hit;
+	FCollisionObjectQueryParams O;
+	O.AddObjectTypesToQuery(ECC_Pawn);
+	O.AddObjectTypesToQuery(ECC_PhysicsBody);
+	O.AddObjectTypesToQuery(ECC_Vehicle);
+	O.AddObjectTypesToQuery(ECC_WorldDynamic);
+	FCollisionQueryParams Q(SCENE_QUERY_STAT(SunsetBlast), false, this);
+	W->OverlapMultiByObjectType(Hit, At, FQuat::Identity, O, FCollisionShape::MakeSphere(Radius), Q);
+	TSet<AActor*> Done;
+	for (const FOverlapResult& R : Hit)
+	{
+		AActor* A = R.GetActor();
+		if (!A || Done.Contains(A)) continue;
+		Done.Add(A);
+		const FVector L = A->GetActorLocation();
+		const float K = 1.f - FMath::Clamp(float(FVector::Dist(L, At)) / Radius, 0.f, 1.f);
+		const FVector Out = ((L - At).GetSafeNormal() + FVector(0, 0, 0.6f)).GetSafeNormal();
+		if (A == PlayerPawn.Get()) { Hurt(Damage * (0.25f + 0.75f * K) * (bInCar ? 0.5f : 1.f)); continue; }
+		if (FSunsetCop* C = CopOf(A))
+		{
+			if (!C->bWrecked) WreckCop(*C);
+			if (UPrimitiveComponent* Root = Cast<UPrimitiveComponent>(A->GetRootComponent()))
+			{
+				Root->AddRadialImpulse(At, Radius * 1.6f, 900.f, ERadialImpulseFalloff::RIF_Linear, true);
+				Root->AddImpulse(FVector(0, 0, 450.f * (0.4f + K)), NAME_None, true);
+			}
+			continue;
+		}
+		if (IsPerson(A)) { HurtPerson(A, Damage * (0.4f + 0.6f * K), Out * (700.f + 900.f * K), At, false); continue; }
+		if (UPrimitiveComponent* Prim = R.GetComponent())
+		{
+			if (Prim->IsSimulatingPhysics()) Prim->AddRadialImpulse(At, Radius * 1.6f, 1200.f, ERadialImpulseFalloff::RIF_Linear, true);
+		}
+	}
+	Alarm(At, 3, TEXT("An explosion: the police are on their way"));
+}
+
+void ASunsetCityDirector::UpdateBlasts(float Real)
+{
+	for (FSunsetBlast& B : Blasts)
+	{
+		if (B.Life <= 0.f) continue;
+		B.Life -= Real;
+		const float T = 1.f - FMath::Clamp(B.Life / 0.7f, 0.f, 1.f);          // 0 at the bang, 1 when it is gone
+		if (B.Life <= 0.f)
+		{
+			if (B.Mesh) B.Mesh->SetVisibility(false);
+			if (B.Light) B.Light->SetIntensity(0.f);
+			continue;
+		}
+		const float Grow = FMath::Sqrt(FMath::Clamp(T * 3.f, 0.f, 1.f));
+		const float Shrink = 1.f - FMath::Clamp((T - 0.35f) / 0.65f, 0.f, 1.f);
+		if (B.Mesh) B.Mesh->SetWorldScale3D(FVector(FMath::Max(0.01f, B.Radius / 50.f * 0.55f * Grow * (0.4f + 0.6f * Shrink))));
+		if (B.Light) B.Light->SetIntensity(120000.f * Shrink * Shrink);
+	}
+}
+
+// ------------------------------------------------------------------------------------------------------------------------ hostages
+
+void ASunsetCityDirector::ToggleHostage()
+{
+	if (Hostage.IsValid()) { ReleaseHostage(false); return; }
+	if (!bOnFoot || !PlayerPawn.Get()) return;
+	FVector F = CamRot.Vector();
+	F.Z = 0.f;
+	F = F.GetSafeNormal();
+	TArray<FOverlapResult> Near;
+	FCollisionObjectQueryParams O;
+	O.AddObjectTypesToQuery(ECC_Pawn);
+	FCollisionQueryParams Q(SCENE_QUERY_STAT(SunsetGrab), false, PlayerPawn.Get());
+	GetWorld()->OverlapMultiByObjectType(Near, PlayerLoc, FQuat::Identity, O, FCollisionShape::MakeSphere(230.f), Q);
+	AActor* Best = nullptr;
+	float BestD = 1e9f;
+	for (const FOverlapResult& R : Near)
+	{
+		AActor* A = R.GetActor();
+		if (!IsPerson(A)) continue;
+		FSunsetPerson* P = nullptr;
+		for (FSunsetPerson& X : People) if (X.Actor.Get() == A) P = &X;
+		if (P && P->bDown) continue;
+		const FVector D = A->GetActorLocation() - PlayerLoc;
+		if (FVector::DotProduct(D.GetSafeNormal2D(), F) < 0.2f) continue;
+		const float Dist = float(D.Size2D());
+		if (Dist < BestD) { BestD = Dist; Best = A; }
+	}
+	if (!Best) { Note(TEXT("Walk up behind someone, face them and press T to grab them.")); return; }
+	FSunsetPerson& P = PersonOf(Best);
+	P.bFighting = false;
+	P.Since = 0.f;
+	if (ACharacter* C = Cast<ACharacter>(Best))
+	{
+		if (UCharacterMovementComponent* M = C->GetCharacterMovement()) { M->StopMovementImmediately(); M->DisableMovement(); }
+		if (UCapsuleComponent* Cap = C->GetCapsuleComponent()) Cap->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+	}
+	Best->AttachToActor(PlayerPawn.Get(), FAttachmentTransformRules::KeepWorldTransform);
+	Hostage = Best;
+	if (Weapon >= 2 && Weapon <= 4) { Weapon = 1; Reload = 0.f; }
+	Say(TEXT("HOSTAGE"), TEXT("The police will not shoot while you hold them.  T: let go"));
+	Alarm(PlayerLoc, 2, TEXT("Hostage taken: the police saw it"));
+}
+
+void ASunsetCityDirector::ReleaseHostage(bool bQuiet)
+{
+	AActor* A = Hostage.Get();
+	Hostage.Reset();
+	if (!A) return;
+	A->DetachFromActor(FDetachmentTransformRules::KeepWorldTransform);
+	bool bDown = false;
+	for (const FSunsetPerson& P : People) if (P.Actor.Get() == A) bDown = P.bDown;
+	if (!bDown)
+	{
+		if (ACharacter* C = Cast<ACharacter>(A))
+		{
+			if (UCapsuleComponent* Cap = C->GetCapsuleComponent()) Cap->SetCollisionEnabled(ECollisionEnabled::QueryAndPhysics);
+			if (UCharacterMovementComponent* M = C->GetCharacterMovement()) M->SetMovementMode(MOVE_Walking);
+		}
+	}
+	if (!bQuiet) Note(TEXT("You let them go."));
+}
+
+void ASunsetCityDirector::UpdateHostage(float Dt)
+{
+	AActor* A = Hostage.Get();
+	if (!A) return;
+	if (!bOnFoot || !PlayerPawn.Get() || A->GetAttachParentActor() != PlayerPawn.Get()) { ReleaseHostage(false); return; }
+	// held in front of you, facing the same way
+	A->SetActorRelativeLocation(FVector(65.f, 12.f, 0.f));
+	A->SetActorRelativeRotation(FRotator::ZeroRotator);
+}
+
+// ------------------------------------------------------------------------------------------------------------------------ ducking, the gun in hand, starting again
+
+void ASunsetCityDirector::UpdateDuck(APlayerController* PC)
+{
+	const bool bWant = bOnFoot && (PC->IsInputKeyDown(EKeys::LeftControl) || PC->IsInputKeyDown(EKeys::Gamepad_RightThumbstick));
+	if (bWant == bDucking) return;
+	bDucking = bWant;
+	if (ACharacter* C = Cast<ACharacter>(PlayerPawn.Get()))
+	{
+		if (UCharacterMovementComponent* M = C->GetCharacterMovement()) M->GetNavAgentPropertiesRef().bCanCrouch = true;
+		if (bWant) C->Crouch(); else C->UnCrouch();
+	}
+}
+
+void ASunsetCityDirector::UpdateGunModel()
+{
+	const bool bShow = bOnFoot && Weapon != 0 && CVarScGunModel.GetValueOnGameThread() != 0;
+	USkeletalMeshComponent* Hand = nullptr;
+	if (bShow && PlayerPawn.Get())
+	{
+		TArray<USkeletalMeshComponent*> Meshes;
+		PlayerPawn->GetComponents<USkeletalMeshComponent>(Meshes);
+		for (USkeletalMeshComponent* M : Meshes) if (M && M->DoesSocketExist(TEXT("hand_r"))) { Hand = M; break; }
+	}
+	if (!Hand) { if (GunModel) GunModel->SetVisibility(false); return; }
+	if (!GunModel)
+	{
+		GunModel = NewObject<UStaticMeshComponent>(this);
+		GunModel->SetStaticMesh(Cube);
+		GunModel->SetMobility(EComponentMobility::Movable);
+		GunModel->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+		GunModel->RegisterComponent();
+	}
+	if (GunModel->GetAttachParent() != Hand || GunModelFor != Weapon)
+	{
+		GunModelFor = Weapon;
+		GunModel->AttachToComponent(Hand, FAttachmentTransformRules::SnapToTargetNotIncludingScale, TEXT("hand_r"));
+		// (sizes in metres / 1: a cube is 1 m; length along the hand's forward axis)
+		static const FVector Sizes[6] = { FVector(0.01f), FVector(0.19f, 0.03f, 0.11f), FVector(0.38f, 0.05f, 0.13f), FVector(0.85f, 0.05f, 0.08f), FVector(1.1f, 0.12f, 0.12f), FVector(0.24f, 0.008f, 0.03f) };
+		GunModel->SetRelativeScale3D(Sizes[Weapon]);
+		GunModel->SetRelativeLocation(FVector(Sizes[Weapon].X * 30.f, 0.f, 0.f));
+		GunModel->SetMaterial(0, Paint(Glow, this, Weapon == 5 ? FLinearColor(0.35f, 0.36f, 0.38f) : FLinearColor(0.015f, 0.015f, 0.017f)));
+	}
+	GunModel->SetVisibility(true);
+}
+
+void ASunsetCityDirector::ResetCombat()
+{
+	for (int32 i = 0; i < 6; ++i) { Mag[i] = Guns[i].MagSize; Spare[i] = StartSpare[i]; }
+	Grenades = StartGrenades;
+	Reload = 0.f;
+	Cooldown = 0.f;
+	ReleaseHostage(true);
+	for (FSunsetPerson& P : People) P.bFighting = false;
+}

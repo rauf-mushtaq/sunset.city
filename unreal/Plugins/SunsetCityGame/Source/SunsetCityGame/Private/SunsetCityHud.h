@@ -1,4 +1,4 @@
-// The HUD, drawn with Slate over the game: money and wanted stars at the top right, health at the bottom left, the pistol's rounds and a
+// The HUD, drawn with Slate over the game: money and wanted stars at the top right, health at the bottom left, the weapon, its rounds and a
 // crosshair on foot, a bar while a hold-up or an arrest is under way, and big words (BUSTED, WASTED) in the middle.
 #pragma once
 

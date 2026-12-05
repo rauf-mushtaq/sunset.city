@@ -90,17 +90,28 @@ int32 SSunsetCityHud::OnPaint(const FPaintArgs& Args, const FGeometry& G, const 
 	Box(HX - 2.f * K, HY - 2.f * K, HW + 4.f * K, HH + 4.f * K, FLinearColor(0.f, 0.f, 0.f, 0.5f), L1);
 	Box(HX, HY, HW * FMath::Clamp(S.Health / 100.f, 0.f, 1.f), HH, S.Health < 30.f ? FLinearColor(0.9f, 0.2f, 0.15f) : FLinearColor(0.4f, 0.85f, 0.4f), L1 + 1);
 
-	// on foot: the pistol's rounds and the crosshair
+	// on foot: the weapon, its rounds, grenades, and the crosshair
 	if (S.bOnFoot)
 	{
-		const FString A = S.bReloading ? FString(TEXT("RELOADING")) : FString::Printf(TEXT("%d / 12"), S.Ammo);
-		Text(A, Right, float(Size.Y) - 72.f * K, Font("Bold", S.bReloading ? 20.f : 28.f), FLinearColor(1.f, 1.f, 1.f, 0.9f), 1.f, L1);
-		const float Cx = float(Size.X) * 0.5f, Cy = float(Size.Y) * 0.5f, Gap = (S.bAiming ? 5.f : 13.f) * K, Ln = 8.f * K, Th = 2.f * K;
-		const FLinearColor C(1.f, 1.f, 1.f, S.bAiming ? 0.95f : 0.6f);
-		Box(Cx - Th * 0.5f, Cy - Gap - Ln, Th, Ln, C, L1);
-		Box(Cx - Th * 0.5f, Cy + Gap, Th, Ln, C, L1);
-		Box(Cx - Gap - Ln, Cy - Th * 0.5f, Ln, Th, C, L1);
-		Box(Cx + Gap, Cy - Th * 0.5f, Ln, Th, C, L1);
+		const float BY = float(Size.Y) - 72.f * K;
+		Text(S.Weapon, Right, BY - 34.f * K, Font("Bold", 16.f), FLinearColor(1.f, 0.85f, 0.45f, 0.95f), 1.f, L1);
+		if (S.bShowAmmo)
+		{
+			const FString A = S.bReloading ? FString(TEXT("RELOADING")) : S.Spare < 0 ? FString::Printf(TEXT("%d"), S.Ammo) : FString::Printf(TEXT("%d / %d"), S.Ammo, S.Spare);
+			Text(A, Right, BY, Font("Bold", S.bReloading ? 20.f : 28.f), FLinearColor(1.f, 1.f, 1.f, 0.9f), 1.f, L1);
+		}
+		Text(FString::Printf(TEXT("GRENADES %d"), S.Grenades), Right, BY + 36.f * K, Font("Regular", 14.f), FLinearColor(1.f, 1.f, 1.f, S.Grenades > 0 ? 0.8f : 0.35f), 1.f, L1);
+		if (S.bHostage) Text(TEXT("HOSTAGE: the police hold their fire   T: let go"), float(Size.X) * 0.5f, float(Size.Y) - 120.f * K, Font("Bold", 18.f), FLinearColor(1.f, 0.6f, 0.3f), 0.5f, L1);
+		if (S.bDucking) Text(TEXT("DUCKING"), HX, HY - 30.f * K, Font("Bold", 14.f), FLinearColor(1.f, 1.f, 1.f, 0.8f), 0.f, L1);
+		if (S.bCrosshair)
+		{
+			const float Cx = float(Size.X) * 0.5f, Cy = float(Size.Y) * 0.5f, Gap = (S.bAiming ? 5.f : 13.f) * K, Ln = 8.f * K, Th = 2.f * K;
+			const FLinearColor C(1.f, 1.f, 1.f, S.bAiming ? 0.95f : 0.6f);
+			Box(Cx - Th * 0.5f, Cy - Gap - Ln, Th, Ln, C, L1);
+			Box(Cx - Th * 0.5f, Cy + Gap, Th, Ln, C, L1);
+			Box(Cx - Gap - Ln, Cy - Th * 0.5f, Ln, Th, C, L1);
+			Box(Cx + Gap, Cy - Th * 0.5f, Ln, Th, C, L1);
+		}
 	}
 
 	// a hold-up or an arrest under way
@@ -128,14 +139,17 @@ int32 SSunsetCityHud::OnPaint(const FPaintArgs& Args, const FGeometry& G, const 
 	if (S.bHelp)
 	{
 		static const TCHAR* Lines[] = {
-			TEXT("Sunset City keys (City Sample's own: WASD, mouse, C car in and out, X drone)"),
-			TEXT("Left mouse / right trigger: shoot          Right mouse / left trigger: aim"),
-			TEXT("R / X button: reload                         E / D-pad up: hold up the shop or cash machine you face"),
-			TEXT("F10: graphics preset                          F1: hide this"),
+			TEXT("Sunset City keys (City Sample's own: WASD, mouse, Shift sprint, C car in and out, X drone)"),
+			TEXT("1 pistol   2 submachine gun   3 shotgun   4 rocket launcher   5 knife   0 or ` fists   (mouse wheel: next)"),
+			TEXT("Left mouse: shoot, punch or stab        Right mouse: aim        R: reload        Q: kick"),
+			TEXT("G: throw a grenade        Left Ctrl: duck        T: grab someone as a hostage, or let go"),
+			TEXT("E: hold up the shop or cash machine you face        9 or F10: graphics        H or F1: hide this"),
+			TEXT("Pad: RT shoot, LT aim, X reload, B kick, RB grenade, d-pad left/right weapon, d-pad down hostage, R3 duck"),
 		};
+		const int32 NLines = UE_ARRAY_COUNT(Lines);
 		const FSlateFontInfo F = Font("Regular", 18.f);
-		float Y = float(Size.Y) - 100.f * K - 4.f * 28.f * K;
-		Box(30.f * K, Y - 12.f * K, 900.f * K, 4.f * 28.f * K + 20.f * K, FLinearColor(0.f, 0.f, 0.f, 0.45f), L1);
+		float Y = float(Size.Y) - 100.f * K - float(NLines) * 28.f * K;
+		Box(30.f * K, Y - 12.f * K, 1060.f * K, float(NLines) * 28.f * K + 20.f * K, FLinearColor(0.f, 0.f, 0.f, 0.45f), L1);
 		for (const TCHAR* Line : Lines) { Text(Line, 44.f * K, Y, F, FLinearColor(1.f, 1.f, 1.f, 0.95f), 0.f, L1 + 1); Y += 28.f * K; }
 		Text(TEXT("Graphics: ") + S.Preset, Right, 130.f * K, Font("Regular", 16.f), FLinearColor(1.f, 1.f, 1.f, 0.8f), 1.f, L1);
 	}
