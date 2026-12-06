@@ -100,6 +100,24 @@ function Get-File([string]$Url, [string]$OutFile) {
     Move-Item -LiteralPath $part -Destination $OutFile -Force
 }
 
+function Resolve-Ref([string]$Name) {
+    # The newest commit on a branch, by its id: files fetched by commit id are never an old copy (GitHub keeps serving a branch's files
+    # from its cache for a few minutes after a change). Falls back to the branch name.
+    if ($env:SC_SOURCE_DIR -or $Name -match '^[0-9a-f]{40}$') { return $Name }
+    try {
+        $curl = Join-Path $env:SystemRoot 'System32\curl.exe'
+        $sha = ''
+        if (Test-Path -LiteralPath $curl) { $sha = (& $curl -sSfL --connect-timeout 15 -H 'Accept: application/vnd.github.sha' ('https://api.github.com/repos/' + $Repo + '/commits/' + $Name)) }
+        else {
+            $c = (Invoke-WebRequest -UseBasicParsing -Headers @{ Accept = 'application/vnd.github.sha' } -Uri ('https://api.github.com/repos/' + $Repo + '/commits/' + $Name) -ErrorAction Stop).Content
+            $sha = $(if ($c -is [byte[]]) { [Text.Encoding]::ASCII.GetString($c) } else { $c })
+        }
+        $sha = ([string]$sha).Trim()
+        if ($sha -match '^[0-9a-f]{40}$') { return $sha }
+    } catch { }
+    return $Name
+}
+
 function Get-StringHash([string]$Text) {
     $sha = [Security.Cryptography.SHA256]::Create()
     try { $b = $sha.ComputeHash([Text.Encoding]::UTF8.GetBytes($Text)) } finally { $sha.Dispose() }
@@ -817,6 +835,7 @@ function Invoke-Main {
     $info = [ordered]@{}
     try {
         Title 'Sunset City on Unreal Engine 5 (City Sample)'
+        $script:Ref = Resolve-Ref $Ref
 
         $step = 'Visual Studio Build Tools'
         $vs = Find-VCTools
