@@ -230,8 +230,10 @@ function Set-ProjectRendering([string]$ProjectDir) {
     return $changed
 }
 
-function Add-PluginToProject([string]$UProject) {
+function Add-PluginToProject([string]$UProject, [string]$Name = '') {
     # Names the plugin in the .uproject as enabled (it would load anyway from the Plugins folder; this makes it certain). Returns $true if changed.
+    # (With -Name, another plugin: the engine's Python scripting, for importing your own moves.)
+    $PluginName = $(if ($Name) { $Name } else { $PluginName })
     $j = Get-Content -Raw -LiteralPath $UProject | ConvertFrom-Json
     $list = @()
     if ($j.PSObject.Properties.Name -contains 'Plugins' -and $j.Plugins) { $list = @($j.Plugins) }
@@ -617,6 +619,141 @@ function Install-LyraAssets([string]$CityUProject, $State, [string]$ScHome) {
     Save-State $ScHome $State
 }
 
+# ------------------------------------------------------------------ your own moves (motion capture)
+
+# FBX files in <Sunset City's folder>\MyMoves (C:\SunsetCity\MyMoves), from a motion-capture app, exported for the "UE5 Mannequin" skeleton:
+# each is imported into City Sample (Content\SunsetCity\MyMoves) by the editor, without opening it, and listed in Saved\SunsetCityMoves.txt
+# by its file name. The game uses a move in place of Lyra's when the name says what it is (Punch, Kick, PistolFire, Reload, ...: see the
+# README in that folder). Only when the folder's files change.
+$MovesReadme = @'
+Your own moves for Sunset City
+==============================
+Put FBX files from a motion-capture app here (Move.ai, Rokoko Video, DeepMotion, ...), exported for the
+"UE5 Mannequin" (UE5 Manny) skeleton, then double-click Sunset City: it imports them into the game.
+
+Name each file after what it is. The game uses these names:
+  Punch  Kick  Stab  Throw  Equip
+  PistolFire  RifleFire  ShotgunFire       (or Fire: all three)
+  PistolReload  RifleReload  ShotgunReload  (or Reload: all three)
+  PistolIdle  RifleIdle                     (standing, gun ready)
+  PistolAim  RifleAim                       (aiming down the sights)
+  PistolWalk  PistolBack  PistolLeft  PistolRight   (moving with a pistol: forward, backwards, sideways)
+  RifleWalk  RifleBack  RifleLeft  RifleRight
+  Hit  Death  HandsUp  CarEnter  CarExit  Idle      (kept for what comes next)
+Other names are imported too, for later.
+
+Tips: trim the T-pose at the start; export walks "in place" (the app has a setting for it);
+one move per file; a few seconds each.
+'@
+
+function Install-MyMoves([string]$UProject, [string]$Engine, $State, [string]$ScHome) {
+    $dir = Join-Path $ScHome 'MyMoves'
+    New-Item -ItemType Directory -Force -Path $dir | Out-Null
+    $readme = Join-Path $dir 'README.txt'
+    if (-not (Test-Path -LiteralPath $readme)) { Set-Content -LiteralPath $readme -Value $MovesReadme -Encoding ASCII }
+    $files = @(Get-ChildItem -LiteralPath $dir -Filter '*.fbx' -File -ErrorAction SilentlyContinue | Sort-Object Name)
+    $cityDir = Split-Path -Parent $UProject
+    $list = Join-Path $cityDir 'Saved\SunsetCityMoves.txt'
+    if ($files.Count -eq 0) {
+        Say ('Your own moves: none yet. Put FBX files from a motion-capture app in ' + $dir + ' (see README.txt there).')
+        if (Test-Path -LiteralPath $list) { Remove-Item -LiteralPath $list -Force }
+        return
+    }
+    # the skeleton to put them on: Lyra's mannequin, if Lyra's animations were copied in (else each file brings its own)
+    $skel = ''
+    $content = Join-Path $cityDir 'Content'
+    $sk = @(Get-ChildItem -LiteralPath (Join-Path $content 'Characters') -Filter 'SK_Mannequin.uasset' -File -Recurse -ErrorAction SilentlyContinue | Select-Object -First 1)
+    if ($sk.Count -gt 0) { $skel = '/Game/' + ($sk[0].FullName.Substring($content.Length).TrimStart('\', '/') -replace '\\', '/' -replace '\.uasset$', '') + '.SK_Mannequin' }
+    $fp = Get-StringHash ((($files | ForEach-Object { $_.Name + ':' + $_.Length + ':' + $_.LastWriteTimeUtc.Ticks }) -join '|') + '|' + $skel + '|1')
+    if ($State['Moves'] -eq $fp -and (Test-Path -LiteralPath $list)) { Say ('Your own moves: ' + $files.Count + ', already imported.') Green; return }
+
+    Title ('Importing your own moves (' + $files.Count + ' files: a few minutes, the editor works without a window)')
+    $py = Join-Path $ScHome 'import_moves.py'
+    $script = @'
+import os, unreal
+SRC = r"__SRC__"
+OUT = r"__OUT__"
+SKEL = "__SKEL__"
+DEST = "/Game/SunsetCity/MyMoves"
+skel = unreal.load_asset(SKEL) if SKEL else None
+
+def task(path, name, with_mesh):
+    ui = unreal.FbxImportUI()
+    ui.set_editor_property("import_as_skeletal", True)
+    ui.set_editor_property("import_materials", False)
+    ui.set_editor_property("import_textures", False)
+    ui.set_editor_property("import_animations", True)
+    ui.set_editor_property("automated_import_should_detect_type", False)
+    if with_mesh:
+        ui.set_editor_property("import_mesh", True)
+        ui.set_editor_property("mesh_type_to_import", unreal.FBXImportType.FBXIT_SKELETAL_MESH)
+    else:
+        ui.set_editor_property("import_mesh", False)
+        ui.set_editor_property("mesh_type_to_import", unreal.FBXImportType.FBXIT_ANIMATION)
+        ui.set_editor_property("skeleton", skel)
+    t = unreal.AssetImportTask()
+    t.set_editor_property("filename", path)
+    t.set_editor_property("destination_path", DEST + ("/" + name if with_mesh else ""))
+    t.set_editor_property("destination_name", name)
+    t.set_editor_property("replace_existing", True)
+    t.set_editor_property("automated", True)
+    t.set_editor_property("save", True)
+    t.set_editor_property("options", ui)
+    return t
+
+def anims(t):
+    found = []
+    for p in (t.get_editor_property("imported_object_paths") or []):
+        a = unreal.load_asset(p)
+        if isinstance(a, unreal.AnimSequence):
+            found.append(a.get_path_name())
+    return found
+
+tools = unreal.AssetToolsHelpers.get_asset_tools()
+lines = ["# Your own moves, imported by Sunset City's one-click script (the game reads this)."]
+for f in sorted(os.listdir(SRC)):
+    if not f.lower().endswith(".fbx"):
+        continue
+    name = "".join(c for c in os.path.splitext(f)[0] if c.isalnum() or c == "_") or "Move"
+    path = os.path.join(SRC, f)
+    got = []
+    if skel:
+        t = task(path, name, False)
+        tools.import_asset_tasks([t])
+        got = anims(t)
+    if not got:
+        t = task(path, name, True)
+        tools.import_asset_tasks([t])
+        got = anims(t)
+    if got:
+        lines.append(name + "=" + got[0])
+        unreal.log("Sunset City: imported " + f + " as " + got[0])
+    else:
+        unreal.log_warning("Sunset City: " + f + " had no animation that could be imported")
+with open(OUT, "w") as o:
+    o.write("\n".join(lines) + "\n")
+'@
+    $script = $script.Replace('__SRC__', $dir).Replace('__OUT__', $list).Replace('__SKEL__', $skel)
+    Set-Content -LiteralPath $py -Value $script -Encoding ASCII
+    New-Item -ItemType Directory -Force -Path (Split-Path -Parent $list) | Out-Null
+    if (Test-Path -LiteralPath $list) { Remove-Item -LiteralPath $list -Force }
+    $cmd = Join-Path $Engine 'Engine\Binaries\Win64\UnrealEditor-Cmd.exe'
+    $log = Join-Path $ScHome 'moves.log'
+    $args2 = '"' + $UProject + '" -run=pythonscript -script="' + $py + '" -unattended -nop4 -nosplash -nullrhi -stdout -FullStdOutLogOutput'
+    $p = Start-Process -FilePath $cmd -ArgumentList $args2 -NoNewWindow -PassThru -RedirectStandardOutput $log -RedirectStandardError ($log + '.err')
+    $null = $p.Handle
+    $t0 = Get-Date
+    while (-not $p.WaitForExit(3000)) { Show-Status ('  [' + [int]((Get-Date) - $t0).TotalMinutes + ' min] importing ...') }
+    End-Status
+    if (-not (Test-Path -LiteralPath $list)) { throw ('the editor finished (code ' + $p.ExitCode + ') without listing what it imported.') }
+    $got = @(Get-Content -LiteralPath $list | Where-Object { $_ -and -not $_.StartsWith('#') })
+    $names = @($got | ForEach-Object { ($_ -split '=', 2)[0] })
+    Say ('Your own moves: ' + $got.Count + ' of ' + $files.Count + ' imported (' + ($names -join ', ') + ').') Green
+    if ($got.Count -lt $files.Count) { Say ('(The rest had no animation that could be read: see ' + $log + '.)') Yellow }
+    $State['Moves'] = $fp
+    Save-State $ScHome $State
+}
+
 # ------------------------------------------------------------------ building and starting
 
 function Invoke-Build([string]$Engine, [string]$Target, [string]$UProject, [string]$Log) {
@@ -716,6 +853,7 @@ function Invoke-Main {
         $pdir = Install-Plugin $dl $files $dir
         $info['Plugin'] = $pdir
         if (Add-PluginToProject $up) { Say 'The plugin is switched on in the project.' }
+        if (Add-PluginToProject $up 'PythonScriptPlugin') { Say 'The engine''s Python scripting is switched on in the project (for importing your own moves).' }
         $changed = @(Set-ProjectRendering $dir)
         if ($changed.Count -gt 0) {
             Say ('Ray-traced settings switched on in the project: ' + ($changed -join ', ') + '.') Green
@@ -726,7 +864,7 @@ function Invoke-Main {
         $target = Get-EditorTarget $dir
         if (-not $target) { throw ('City Sample''s Source folder has no editor target (*Editor.Target.cs) in ' + $dir) }
         $dll = Join-Path $pdir ('Binaries\Win64\UnrealEditor-' + $PluginName + '.dll')
-        $fp = Get-StringHash ($hash + '|' + $eng.Root + '|' + $eng.Version + '|' + $up)
+        $fp = Get-StringHash ($hash + '|' + $eng.Root + '|' + $eng.Version + '|' + $up + '|py')
         if ($Rebuild -or $State['Built'] -ne $fp -or -not (Test-Path -LiteralPath $dll)) {
             Title ('Building ' + $target + ' with the plugin (the first time takes 10 to 40 minutes)')
             $log = Join-Path $ScHome 'build.log'
@@ -740,6 +878,9 @@ function Invoke-Main {
 
         $step = 'gun models from Lyra'
         try { Install-LyraAssets $up $State $ScHome } catch { End-Status; Say ('(Gun models and animations from Lyra could not be copied: ' + $_.Exception.Message + ' The game carries on with simple shapes.)') Yellow }
+
+        $step = 'your own moves'
+        try { Install-MyMoves $up $eng.Root $State $ScHome } catch { End-Status; Say ('(Your own moves could not be imported: ' + $_.Exception.Message + ' Details in ' + (Join-Path $ScHome 'moves.log') + '. The game carries on without them.)') Yellow }
 
         $step = 'the desktop icon'
         $bat = Join-Path $ScHome 'SunsetCity.bat'

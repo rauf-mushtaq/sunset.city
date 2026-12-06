@@ -41,6 +41,7 @@ void ASunsetCityDirector::LoadLyra()
 	if (!FFileHelper::LoadFileToStringArray(Lines, *File))
 	{
 		UE_LOG(LogTemp, Log, TEXT("Sunset City: no %s, so no gun models or arm animations from Lyra."), *File);
+		LoadMyMoves();
 		return;
 	}
 	for (const FString& Raw : Lines)
@@ -51,6 +52,63 @@ void ASunsetCityDirector::LoadLyra()
 		UObject* O = LoadObject<UObject>(nullptr, *Path.TrimStartAndEnd());
 		if (O) Lyra.Add(Key.TrimStartAndEnd(), O);
 		UE_LOG(LogTemp, Log, TEXT("Sunset City: Lyra %s = %s%s"), *Key, *Path, O ? TEXT("") : TEXT(" (could not be loaded)"));
+	}
+	LoadMyMoves();
+}
+
+// The player's own motion capture (the one-click script imports C:\SunsetCity\MyMoves and lists it in Saved\SunsetCityMoves.txt as
+// FileName=/Game/SunsetCity/MyMoves/...): each takes the place of Lyra's animation for what its name says.
+void ASunsetCityDirector::LoadMyMoves()
+{
+	const FString File = FPaths::Combine(FPaths::ProjectSavedDir(), TEXT("SunsetCityMoves.txt"));
+	TArray<FString> Lines;
+	if (!FFileHelper::LoadFileToStringArray(Lines, *File)) return;
+	// what a file name means: the game's names for it (the general names first, so that PistolFire wins over Fire)
+	static const TPair<const TCHAR*, const TCHAR*> Means[] = {
+		{ TEXT("fire"), TEXT("FirePistol FireRifle FireShotgun") }, { TEXT("shoot"), TEXT("FirePistol FireRifle FireShotgun") },
+		{ TEXT("reload"), TEXT("ReloadPistol ReloadRifle ReloadShotgun") }, { TEXT("aim"), TEXT("AimPistol AimRifle") },
+		{ TEXT("equip"), TEXT("EquipPistol EquipRifle") }, { TEXT("draw"), TEXT("EquipPistol EquipRifle") },
+		{ TEXT("pistolfire"), TEXT("FirePistol") }, { TEXT("riflefire"), TEXT("FireRifle") }, { TEXT("shotgunfire"), TEXT("FireShotgun") },
+		{ TEXT("pistolshoot"), TEXT("FirePistol") }, { TEXT("rifleshoot"), TEXT("FireRifle") }, { TEXT("shotgunshoot"), TEXT("FireShotgun") },
+		{ TEXT("pistolreload"), TEXT("ReloadPistol") }, { TEXT("riflereload"), TEXT("ReloadRifle") }, { TEXT("shotgunreload"), TEXT("ReloadShotgun") },
+		{ TEXT("pistolidle"), TEXT("HoldPistol") }, { TEXT("rifleidle"), TEXT("HoldRifle") },
+		{ TEXT("pistolaim"), TEXT("AimPistol") }, { TEXT("rifleaim"), TEXT("AimRifle") },
+		{ TEXT("pistolwalk"), TEXT("FwdPistol") }, { TEXT("pistoljog"), TEXT("FwdPistol") }, { TEXT("pistolrun"), TEXT("FwdPistol") },
+		{ TEXT("pistolback"), TEXT("BwdPistol") }, { TEXT("pistolleft"), TEXT("LeftPistol") }, { TEXT("pistolright"), TEXT("RightPistol") },
+		{ TEXT("riflewalk"), TEXT("FwdRifle") }, { TEXT("riflejog"), TEXT("FwdRifle") }, { TEXT("riflerun"), TEXT("FwdRifle") },
+		{ TEXT("rifleback"), TEXT("BwdRifle") }, { TEXT("rifleleft"), TEXT("LeftRifle") }, { TEXT("rifleright"), TEXT("RightRifle") },
+		{ TEXT("knife"), TEXT("Stab") }, { TEXT("grenade"), TEXT("Throw") },
+	};
+	TMap<FString, UObject*> Mine;
+	for (const FString& Raw : Lines)
+	{
+		FString Name, Path;
+		const FString Line = Raw.TrimStartAndEnd();
+		if (Line.IsEmpty() || Line.StartsWith(TEXT("#")) || !Line.Split(TEXT("="), &Name, &Path)) continue;
+		UObject* O = LoadObject<UObject>(nullptr, *Path.TrimStartAndEnd());
+		UE_LOG(LogTemp, Log, TEXT("Sunset City: your move %s = %s%s"), *Name, *Path, O ? TEXT("") : TEXT(" (could not be loaded)"));
+		if (O) Mine.Add(Name.TrimStartAndEnd().ToLower(), O);
+	}
+	TSet<FString> Used;
+	for (const TPair<const TCHAR*, const TCHAR*>& M : Means)
+	{
+		UObject** O = Mine.Find(FString(M.Key));
+		if (!O) continue;
+		Used.Add(FString(M.Key));
+		TArray<FString> Keys;
+		FString(M.Value).ParseIntoArray(Keys, TEXT(" "));
+		for (const FString& K : Keys) Lyra.Add(K, *O);
+	}
+	// any other name is used as it is (Punch, Kick, Stab, Throw, Hit, Death, HandsUp, CarEnter, ..., or one of the game's own: FirePistol)
+	static const TCHAR* Known[] = { TEXT("Punch"), TEXT("Kick"), TEXT("Stab"), TEXT("Throw"), TEXT("Melee"), TEXT("Hit"), TEXT("Death"), TEXT("HandsUp"),
+		TEXT("CarEnter"), TEXT("CarExit"), TEXT("Idle") };
+	for (const TPair<FString, UObject*>& P : Mine)
+	{
+		if (Used.Contains(P.Key)) continue;
+		FString Key = P.Key;
+		for (const TCHAR* K : Known) if (Key.Equals(K, ESearchCase::IgnoreCase)) Key = K;
+		for (const TPair<FString, TObjectPtr<UObject>>& L : Lyra) if (Key.Equals(L.Key, ESearchCase::IgnoreCase)) { Key = L.Key; break; }
+		Lyra.Add(Key, P.Value);
 	}
 }
 
@@ -100,24 +158,36 @@ namespace SunsetLyra
 	}
 }
 
-void ASunsetCityDirector::PlayAction(const TCHAR* Key)
+void ASunsetCityDirector::PlayAction(const TCHAR* Key, const TCHAR* Fallback)
 {
+	UAnimSequenceBase* Anim = Cast<UAnimSequenceBase>(LyraAsset(Key));
+	if (!Anim && Fallback) Anim = Cast<UAnimSequenceBase>(LyraAsset(Fallback));
+	if (!Anim) return;
 	if (USunsetArmedAnim* Armed = ArmedAnim())
 	{
-		Armed->PlayAction(Cast<UAnimSequenceBase>(LyraAsset(Key)));
+		SunsetLyra::MakeCompatible(Armed, Anim);
+		Armed->PlayAction(Anim);
 		return;
 	}
 	if (bNoSlot || !bOnFoot) return;
-	UAnimMontage* Montage = Cast<UAnimMontage>(LyraAsset(Key));
 	UAnimInstance* AI = PlayerAnim();
-	if (!Montage || !AI) return;
-	if (Montage->IsValidAdditive()) return;          // (an added-on recoil needs a slot made for that: not used)
-	SunsetLyra::MakeCompatible(AI, Montage);
+	if (!AI || Anim->IsValidAdditive()) return;          // (an added-on recoil needs a slot made for that: not used)
+	SunsetLyra::MakeCompatible(AI, Anim);
 	const FName Slot = SunsetLyra::Slots[FMath::Clamp(SlotTry, 0, SunsetLyra::FullBodySlot)];
-	SunsetLyra::SetSlot(Montage, Slot);
-	if (AI->Montage_Play(Montage, 1.f) > 0.f && SlotProbe < 0.f && !HoldMontage)
+	UAnimMontage* Playing = nullptr;
+	if (UAnimMontage* Montage = Cast<UAnimMontage>(Anim))
 	{
-		ProbeMontage = Montage;
+		SunsetLyra::SetSlot(Montage, Slot);
+		if (AI->Montage_Play(Montage, 1.f) > 0.f) Playing = Montage;
+	}
+	else
+	{
+		// (your own moves come as plain animations: played as a one-off in the same slot)
+		Playing = AI->PlaySlotAnimationAsDynamicMontage(Anim, Slot, 0.08f, 0.15f, 1.f, 1);
+	}
+	if (Playing && SlotProbe < 0.f && !HoldMontage)
+	{
+		ProbeMontage = Playing;
 		SlotProbe = 0.15f;
 	}
 }

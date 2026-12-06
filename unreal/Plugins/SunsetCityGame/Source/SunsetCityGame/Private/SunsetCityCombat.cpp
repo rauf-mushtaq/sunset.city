@@ -273,7 +273,7 @@ void ASunsetCityDirector::Melee(bool bKick)
 	if (MeleeCooldown > 0.f || !bOnFoot || !PlayerPawn.Get()) return;
 	const bool bKnife = !bKick && Weapon == 5;
 	MeleeCooldown = bKick ? 0.7f : bKnife ? 0.45f : 0.35f;
-	PlayAction(TEXT("Melee"));
+	PlayAction(bKick ? TEXT("Kick") : bKnife ? TEXT("Stab") : TEXT("Punch"), TEXT("Melee"));
 
 	// the knife on a hostage
 	if (bKnife && Hostage.IsValid())

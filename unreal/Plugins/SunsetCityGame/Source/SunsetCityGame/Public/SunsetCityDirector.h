@@ -202,7 +202,8 @@ private:
 	void LoadLyra();
 	UObject* LyraAsset(const TCHAR* Key) const;
 	UAnimInstance* PlayerAnim() const;
-	void PlayAction(const TCHAR* Key);
+	void LoadMyMoves();
+	void PlayAction(const TCHAR* Key, const TCHAR* Fallback = nullptr);
 	void UpdateAnims(float Dt);
 	bool LyraGunModel(USkeletalMeshComponent* Hand);
 	USunsetArmedAnim* ArmedAnim() const;

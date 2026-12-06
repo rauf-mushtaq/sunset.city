@@ -376,6 +376,7 @@ void ASunsetCityDirector::Hurt(float Amount)
 {
 	if (SlowMo > 0.f) return;
 	Health -= Amount;
+	if (SinceHurt > 0.6f && Amount >= 4.f && Health > 0.f) PlayAction(TEXT("Hit"));          // (only your own move: Lyra's is not copied)
 	SinceHurt = 0.f;
 	Hud.Hurt = 1.f;
 	if (Health <= 0.f) Wasted();
