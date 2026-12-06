@@ -55,7 +55,7 @@ namespace SunsetArmed
 	{
 		if (!A) { Out.ResetToRefPose(); return; }
 		FAnimationPoseData Data(Out);
-		const FAnimExtractContext Ctx(double(Time));
+		const FAnimExtractContext Ctx(static_cast<double>(Time));          // (not Ctx(double(Time)): C++ would read that as a function)
 		if (const UAnimMontage* M = Cast<UAnimMontage>(A))
 		{
 			if (M->SlotAnimTracks.Num() > 0) M->SlotAnimTracks[0].AnimTrack.GetAnimationPose(Data, Ctx);
