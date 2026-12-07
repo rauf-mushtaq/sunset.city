@@ -8,11 +8,12 @@
 //   own cars with a light bar, flashing red and blue lights and a siren) come for you, following the way you went. At one star they try to
 //   arrest you (stay still next to one and you are busted); from two stars they shoot, but only when they can see you: never through a wall.
 //   Get out of their sight long enough and they lose you.
-//   9 or F10 changes the graphics preset (Fast, Ultra, Cinematic); H or F1 shows the keys.
+//   9 or F10 changes the graphics preset (Fast, Ultra, Cinematic); H or F1 shows the keys; F2 (or holding Create on the controller) changes them.
 #pragma once
 
 #include "CoreMinimal.h"
 #include "GameFramework/Actor.h"
+#include "SunsetCityBinds.h"
 #include "SunsetCityDirector.generated.h"
 
 class APawn;
@@ -143,6 +144,7 @@ public:
 	void SetWanted(int32 Stars, const TCHAR* Why = nullptr);
 	void AddMoney(int64 Amount);
 	const FSunsetHudState& HudState() const { return Hud; }
+	const FSunsetControls& GetControls() const { return Controls; }
 
 private:
 	// the player
@@ -245,6 +247,7 @@ private:
 
 	TSharedPtr<SSunsetCityHud> HudWidget;
 	FSunsetHudState Hud;
+	FSunsetControls Controls;          // the keys and controller buttons, changeable in game (F2): SunsetCityBinds.cpp
 
 	// the player, this frame
 	FVector PlayerLoc = FVector::ZeroVector, PlayerEye = FVector::ZeroVector, PlayerVel = FVector::ZeroVector, PlayerGround = FVector::ZeroVector;

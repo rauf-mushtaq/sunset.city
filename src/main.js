@@ -52,6 +52,7 @@ import { Traffic } from './traffic.js';
 import { FX } from './fx.js';
 import { HUD } from './hud.js';
 import { Input } from './input.js';
+import { modalOpen } from './padnav.js';
 import { Driver } from './driver.js';
 import { AudioEngine } from './audio.js';
 import { ChaseMusic } from './chasemusic.js';
@@ -288,6 +289,7 @@ const extraMats = [];
 let story = null, life = null, radio = null, ambience = null, rides = null, gym, visit = null, dealer = null, stop = null, jail = null, brawl = null, motes = null, birds = null, heist = null, interior = null, melee = null, bigmap = null, heli = null, seated = null, grass = null, river = null, landmarks = null, buskers = null, structures, towns, sky, city, terrain, traffic, carMesh, heroMesh, gtMesh, police, fx, gates, hud, csm = null, probe = null, walker = null, arsenal = null, officers = null, footCam = null, debris = null, worldFx = null, peds = null, beams = null, rain = null;
 const car = new Vehicle();
 const input = new Input();
+input.isUi = () => !['free', 'race', 'countdown'].includes(game.state) || !!modalOpen();          // (a controller moves through the menus and shops: padnav.js)
 const driver = new Driver();
 const audio = new AudioEngine();
 const chaseMusic = new ChaseMusic(audio); chaseMusic.load();   // the player's own song for the chase, if they have chosen one (see chasemusic.js)
@@ -1327,7 +1329,7 @@ function pauseStory() {
 }
 $('p-abandon') && $('p-abandon').addEventListener('click', () => { if (story) story.abandon(); togglePause(); });
 input.on('pause', togglePause);
-input.on('back', () => { if (game.state === 'paused' || game.state === 'map') togglePause(); else if (armedNow()) melee.kick(); });
+input.on('back', () => { if (game.state === 'paused' || game.state === 'map') togglePause(); });
 input.on('kick', () => { if (armedNow()) melee.kick(); });
 const CAMS = ['WIDE CHASE', 'CLOSE CHASE', 'DRIVER VIEW', 'HOOD CAMERA', 'BUMPER CAMERA'];
 function nextCamera() {
@@ -1343,6 +1345,8 @@ input.on('reset', () => { if ((game.state === 'free' || game.state === 'race') &
 const armedNow = () => game.onFoot && game.state === 'free' && walker.active;
 input.on('weapon', n => { if (armedNow()) arsenal.select(n - 1); });
 input.on('weaponNext', () => { if (armedNow()) arsenal.cycle(1); });
+input.on('weaponPrev', () => { if (armedNow()) arsenal.cycle(-1); });
+input.on('padButton', (b, ui) => { if (!ui && (b === 0 || b === 3) && story && (story.cut || story.say)) story.next(); });          // (Cross or Triangle moves a cutscene on, like Space / F)
 input.on('reload', () => { if (armedNow()) arsenal.reload(); });
 input.on('grenade', () => { if (armedNow()) arsenal.throwGrenade(walker); });
 input.on('aim', () => { if (armedNow()) arsenal.toggleAim(); });
@@ -1625,6 +1629,7 @@ function heistTargets() { return heist && heist.active ? heist.targets() : null;
 // Hurt: in a chase it is the armour of the chase (police.health, and nothing left means the chase is lost); in a fight in the street (or a hold-up) it is your own health, which comes
 // back slowly when nobody is hitting you. With none left you are knocked out.
 function hurtPlayer(d) {
+  input.rumble(Math.min(1, 0.3 + d / 40), Math.min(1, 0.2 + d / 60), 160);
   if (story && story.perk('tough')) d *= 0.66;                                                     // (a Viper: hard as nails)
   if (!game.chaseOn && life) d = life.absorb(d);                                                     // (body armour from a gun shop; in a chase, police.hurtFilter)
   if (game.chaseOn) { police.health -= police.hurtK(d); police.damageFlash = Math.min(1, police.damageFlash + 0.22); police.shake = Math.min(1, police.shake + 0.1); return; }
@@ -1748,7 +1753,7 @@ function updateCamera(dt, pose) {
   }
   const spd = car.speed;
   const f = [Math.sin(pose.h), Math.cos(pose.h)];
-  const lookBack = input.keys.has('KeyB');
+  const lookBack = input.lookBehind;
   let fov = 58;
   if (game.state === 'menu') {
     game.menuT += dt;
@@ -1975,7 +1980,7 @@ function frame(now) {
   const st = game.state;
   if (st === 'free' || st === 'race' || st === 'countdown') applyGuard(guard.sample(dt * 1000, performance.now() - t0, resScale <= resFloor() + 0.04));
 }
-const lastInfo = { calls: 0, tris: 0, geo: 0, tex: 0 };
+const lastInfo = { calls: 0, tris: 0, geo: 0, tex: 0 }; let shakeSeen = 0;
 function tick(dt) { prof.begin(); tickBody(dt); prof.end(); }
 function tickBody(dt) {
   { const I = renderer.info; lastInfo.calls = I.render.calls; lastInfo.tris = I.render.triangles; lastInfo.geo = I.memory.geometries; lastInfo.tex = I.memory.textures; }       // (last frame's, for the FPS counter)
@@ -1983,6 +1988,8 @@ function tickBody(dt) {
   frameAvg = lerp(frameAvg, dt * 1000, 0.05);
 
   WIND.value = (performance.now() / 1000) % 3600;
+  if (game.shake > shakeSeen + 0.03) input.rumble(Math.min(1, game.shake * 1.2), Math.min(1, game.shake), 80 + Math.min(1, game.shake) * 220);   // (a controller buzzes with a crash, a blast or a shot)
+  shakeSeen = game.shake;
   let raw = driver.shape(bench.on ? bench.read(dt) : input.read(dt), dt, car.speed);
   if (story && story.cut) raw = { ...raw, steer: 0, gas: 0, brake: 1, handbrake: true, nitro: false, foot: { ...(raw.foot || {}), mx: 0, my: 0, dyaw: 0, dpitch: 0, sprint: false, jump: false, crouch: false }, arms: { ...(raw.arms || {}), fire: false, aim: false } };
   const st = game.state;

@@ -17,7 +17,7 @@ City Sample supplies the graphics: about 4 km² of Nanite buildings down to the 
   - Shots have a tracer, a muzzle flash that lights the street, a gunshot with an echo off the buildings, and they push physics objects.
 - **Hold-ups.** Face any shop front or cash machine and press E, then stay close for seven seconds. The alarm goes off after two. Each place can be held up once every five minutes.
 - **Money** is kept between games. Being busted or wasted costs some of it.
-- **A HUD**: money, wanted stars (they blink while the police cannot see you), health, rounds, a crosshair, the hold-up and arrest bars, BUSTED and WASTED. F1 shows the keys.
+- **A HUD**: money, wanted stars (they blink while the police cannot see you), health, rounds, a crosshair, the hold-up and arrest bars, BUSTED and WASTED. F1 shows the keys; F2 changes them (and City Sample's own).
 - **Graphics presets for an RTX 40 or 50 series card.** F10 switches between them, and the choice is remembered.
 
   | Preset | What it does |
@@ -87,14 +87,21 @@ Everything of the script's own goes in `C:\SunsetCity`: `state.json`, `build.log
 
 ## In the game
 
-| | Keys |
+| | Keys (the defaults) |
 |---|---|
-| Walk, look, drive | City Sample's own: WASD, the mouse, **C** in and out of a car, **X** the drone |
-| Shoot / aim | **Left mouse** / **right mouse** (a pad's right / left trigger) |
-| Reload | **R** (X on a pad) |
-| Hold up a shop or a cash machine | **E** facing it (D-pad up) |
-| Graphics preset | **F10** |
-| The keys | **F1** |
+| Walk, look, drive | City Sample's own: WASD or the left stick, the mouse or the right stick, **C** in and out of a car, **X** the drone |
+| Shoot / aim | **Left mouse** / **right mouse** (R2 / L2) |
+| Reload, kick, grenade | **R**, **Q**, **G** (Square, Circle, R1) |
+| Weapons | **1**-**5**, **0**; mouse wheel (d-pad left / right) |
+| Duck, hostage | **Left Ctrl**, **T** (R3, d-pad down) |
+| Hold up a shop or a cash machine | **E** facing it (d-pad up) |
+| Graphics preset | **F10** or **9** |
+| The keys | **F1** or **H** |
+| **Change the controls** | **F2**, or hold **Create** on the controller for a second |
+
+**CONTROLS (F2)** pauses the game and has two pages (Tab, or L1 / R1): **Sunset City**'s actions, each with two keys and a controller button, and **City Sample**'s own (walking, driving, the car door, the drone), read from its input mapping contexts. Pick one with the arrows or the d-pad, press Enter or Cross, then press the new key or button (F2 leaves it as it was). Backspace or Square clears one of Sunset City's, Triangle puts it back as it came, and the last line of each page puts them all back. Everything is saved in `Saved\Config\Windows\GameUserSettings.ini` (section `[SunsetCity.Controls]`). City Sample's own are changed in memory while the game runs, made again each time it starts, and taken back out when it stops, so City Sample's files are never changed. The first line of the page picks PlayStation or Xbox names for the buttons.
+
+**A PS5 controller on Windows:** Unreal reads controllers through XInput, which sees Xbox controllers only. To use a PS5 (DualSense) controller, let something present it as an Xbox one: **Steam** (Settings → Controller → enable PlayStation controller support, then add `UnrealEditor.exe` or the packaged game as a non-Steam game and start it from Steam) or **DS4Windows** (free; it supports the DualSense). Then every button works, and CONTROLS shows them by their PlayStation names. (Not tested here: there is no Windows machine or controller in the build server.)
 
 Console commands (open the console with `` ` ``):
 

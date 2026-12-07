@@ -28,6 +28,8 @@ const defaults = {
   bests: {},
   found: [],            // secret places you've discovered (shown on the map)
   wheel: null,          // learned steering wheel / pedal mapping
+  binds: {},           // the controls you changed (CONTROLS): { action: { keys: [codes], pad: [button] } }, see binds.js
+  rumble: true,         // controller vibration
   cash: 0,              // money from robberies that got away (see heist.js)
   heists: 0,            // how many places have been robbed
   chaseBest: null,      // fastest escape from the police, in seconds

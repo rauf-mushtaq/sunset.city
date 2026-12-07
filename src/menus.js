@@ -11,6 +11,7 @@ import { SPEC } from './vehicle.js';
 import { CAR_BY_ID, MPAINTS, STARTER } from './marque-specs.js';
 import { setMarquePaint, specFor, paintsFor } from './marques.js';
 import { toText } from './bench.js';
+import { ACTIONS, GROUPS, bindOf, setBind, resetBinds, keyName, padName, padStyle } from './binds.js';
 
 export function initMenus(C) {
   const { bench, startBench, game, chaseMusic, car, input, START, quality, startEvent, startChase, setState, resumeFreeRoam, togglePause, toggleFullscreen, startFree, respawnOnRoad, resetCar, medalFor, exitSpot, endChase, applyWeather, applyVolume, applyAids } = C;
@@ -24,6 +25,7 @@ export function initMenus(C) {
   for (const b of document.querySelectorAll('[data-m]')) b.addEventListener('click', () => {
     document.querySelectorAll('[data-m]').forEach(x => x.classList.toggle('sel', x === b));
     game.garage = false; if (game.state === 'menu' && C.walker) C.walker.show(false);
+    input.capture = null;                                                       // (a control left waiting for a key on the CONTROLS screen)
     const m = b.dataset.m;
     if (m === 'free') { hidePanel(); startFree(); }
     else if (m === 'events') eventsPanel();
@@ -135,6 +137,7 @@ export function initMenus(C) {
     { key: 'sens', label: 'Wheel / stick sensitivity', opts: [[0.6, '60%'], [0.8, '80%'], [1, '100%'], [1.25, '125%'], [1.5, '150%']] },
     { key: 'traffic', label: 'Traffic', opts: [['off', 'Off'], ['light', 'Light'], ['normal', 'Normal'], ['heavy', 'Heavy']] },
     { key: 'touchSteer', label: 'Touch steering', opts: [['buttons', 'Buttons'], ['tilt', 'Tilt']] },
+    { key: 'rumble', label: 'Controller vibration', opts: [[true, 'On'], [false, 'Off']] },
     { key: 'rain', label: 'Rain', opts: [[false, 'Off'], [true, 'On']] },
     { key: 'crowd', label: 'People on the streets', opts: [[0, 'None'], [0.5, 'Few'], [1, 'Normal']] },
     { key: 'sound', label: 'Sound', opts: [[true, 'On'], [false, 'Off']] },
@@ -212,26 +215,39 @@ export function initMenus(C) {
     };
     next();
   }
-  function controlsPanel() {
+  // CONTROLS: every action with its two keys and its controller button. Click one (or pick it with the controller and press Cross), then press the new
+  // key or button: Esc cancels, Backspace clears it. Saved at once (in this browser).
+  function controlsPanel(msg = '') {
+    const style = padStyle();
+    const slot = (id, kind, i, code) => `<button class="bind${code == null ? ' none' : ''}" data-bind="${id}" data-kind="${kind}" data-slot="${i}">${code == null ? '—' : kind === 'pad' ? padName(code, style) : keyName(code)}</button>`;
+    const rows = ctx => ACTIONS.filter(a => a.ctx === ctx).map(a => { const b = bindOf(a.id); return `<div class="brow"><span>${a.name}</span>${slot(a.id, 'key', 0, b.keys[0])}${slot(a.id, 'key', 1, b.keys[1])}${slot(a.id, 'pad', 0, b.pad[0])}</div>`; }).join('');
     showPanel(`<h2>CONTROLS</h2>
-    <div class="keys">
-      <kbd>F</kbd><span>Get in or out of the car (beside it, or when stopped)</span>
-      <kbd>W A S D</kbd><span>On foot: walk. <kbd>Shift</kbd> sprint, <kbd>Space</kbd> jump, <kbd>Z</kbd> or <kbd>Ctrl</kbd> crouch (harder to spot)</span>
-      <kbd>Mouse</kbd><span>On foot: click the game to capture the mouse and look around with it (Esc lets go), or <kbd>J</kbd> <kbd>L</kbd> <kbd>I</kbd> <kbd>K</kbd> turn the camera</span>
-      <kbd>Cursor</kbd><span>Where the mouse cannot be captured (an iPad with a trackpad or mouse): with a gun out, the cursor is the crosshair; moving it to the edge of the screen turns the camera, and so does a two-finger swipe</span>
-      <kbd>1 2 3 4</kbd><span>On foot: pistol, submachine gun, shotgun, rocket launcher (again, or <kbd>0</kbd>, puts it away; <kbd>Q</kbd> goes back one)</span>
-      <kbd>Click / X</kbd><span>On foot: fire (on a PC the first click captures the mouse). <kbd>Right click / V</kbd> aim, <kbd>R</kbd> reload, <kbd>G</kbd> grenade</span>
-      <kbd>J K L O I H</kbd><span>In the car while the police are after you: guns, missile, bomb, oil, smoke, armour (<kbd>1</kbd> to <kbd>6</kbd> too)</span>
-      <kbd>W / ↑</kbd><span>Throttle</span><kbd>S / ↓</kbd><span>Brake, and reverse when stopped</span>
-      <kbd>A D / ← →</kbd><span>Steer</span><kbd>Space</kbd><span>Handbrake (drift)</span>
-      <kbd>Shift / N</kbd><span>Nitro (refills as you drive)</span><kbd>Q / E</kbd><span>Shift down / up (manual gearbox)</span>
-      <kbd>C</kbd><span>Change camera</span><kbd>R</kbd><span>Back on the road</span><kbd>Esc / P</kbd><span>Pause</span><kbd>U</kbd><span>Sound on/off</span>
-      <kbd>Tab / M</kbd><span>City map (click it to set a waypoint)</span><kbd>Shift+F</kbd><span>Fullscreen</span>
-      <kbd>Mouse drag</kbd><span>Look around the car (right or left button)</span><kbd>Mouse wheel</kbd><span>Zoom the chase camera</span><kbd>B</kbd><span>Look behind</span>
-    </div>
-    <p class="hint" style="margin-top:14px"><b>Gamepad:</b> left stick steers, RT throttle, LT brake, A handbrake, X nitro, LB/RB shift, Y camera, Start pause. On foot: RT fires, LB aims, X reloads, Y changes gun, R3 throws a grenade.</p>
+    <p class="hint">Click a key or button, then press the new one (<b>Esc</b> cancels, <b>Backspace</b> clears it). With a controller: pick it with the d-pad, press ${style === 'xbox' ? 'A' : '✕'}, then press the new button. Saved straight away.</p>
+    <p class="hint" id="bind-msg" style="color:#ffb27a;min-height:1em">${msg}</p>
+    <div class="bhead"><span></span><b>KEY</b><b>KEY 2</b><b>${style === 'xbox' ? 'CONTROLLER' : 'PS5 CONTROLLER'}</b></div>
+    ${GROUPS.map(([ctx, title]) => `<h3 class="bgroup">${title}</h3>${rows(ctx)}`).join('')}
+    <div class="row" style="margin-top:14px"><label>Back to how they came<br><span class="hint">Every key and button goes back to the default.</span></label><div class="seg"><button id="bind-reset">Reset controls</button></div></div>
+    <p class="hint" style="margin-top:12px"><b>Always:</b> the left stick steers and walks, the right stick turns the camera (in the car it looks around). The mouse looks and aims on foot (left button fires, right aims), <kbd>1</kbd>–<kbd>8</kbd> choose a gun on foot, <kbd>Shift+F</kbd> fullscreen. A PS5 controller works in Chrome, Edge, Firefox and Safari: plug it in with a USB cable or pair it over Bluetooth, then press any button.</p>
     <p class="hint"><b>Steering wheel:</b> plug it in, press a pedal, then go to Settings → Set up, and follow the prompts (turn right, throttle, brake, paddles). Turn the steering assist off for the purest feel.</p>
     <p class="hint"><b>Touch:</b> ◀ ▶ steer (or tilt, in Settings), GAS and BRAKE on the right, DRIFT and NOS above them. On foot: drag on the left half of the screen to walk, drag on the right half to look, and use JUMP, RUN, CROUCH and GET IN / GET OUT. FIRE (it draws a gun if you have none out), AIM, GUN (next gun), RELOAD and NADE are beside them.</p>`);
+    panel.querySelectorAll('[data-bind]').forEach(b => b.addEventListener('click', () => {
+      if (input.capture) return;
+      const { bind: id, kind } = b.dataset, i = +b.dataset.slot;
+      panel.querySelectorAll('.bind.wait').forEach(x => x.classList.remove('wait'));
+      b.classList.add('wait'); b.textContent = kind === 'pad' ? 'press a button…' : 'press a key…';
+      input.captureNext(kind, r => {
+        let note = '';
+        if (r !== 'cancel') {
+          const code = r === 'clear' ? null : kind === 'pad' ? r.pad : r.key;
+          const took = setBind(id, kind, i, code);
+          if (took.length) note = `${kind === 'pad' ? padName(code, style) : keyName(code)} was taken from: ${took.join(', ')}`;
+        }
+        controlsPanel(note);
+        const again = panel.querySelector(`[data-bind="${id}"][data-kind="${kind}"][data-slot="${i}"]`);
+        if (again && input.lastDevice === 'pad') { again.classList.add('padfocus'); again.focus({ preventScroll: true }); }
+      });
+    }));
+    $('bind-reset').addEventListener('click', () => { resetBinds(); controlsPanel('Controls reset to the defaults.'); });
   }
 
   document.querySelectorAll('[data-p]').forEach(b => b.addEventListener('click', () => {

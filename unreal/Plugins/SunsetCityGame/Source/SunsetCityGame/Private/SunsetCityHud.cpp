@@ -135,23 +135,77 @@ int32 SSunsetCityHud::OnPaint(const FPaintArgs& Args, const FGeometry& G, const 
 		Text(S.Small, float(Size.X) * 0.5f, float(Size.Y) * 0.34f + 120.f * K, Font("Regular", 24.f), FLinearColor(1.f, 1.f, 1.f, FMath::Clamp(S.SmallTime, 0.f, 1.f)), 0.5f, L2);
 	}
 
-	// the keys (F1)
-	if (S.bHelp)
+	// the keys (F1), as they are now
+	const FSunsetControls& C = D->GetControls();
+	if (S.bHelp && !C.bOpen)
 	{
-		static const TCHAR* Lines[] = {
-			TEXT("Sunset City keys (City Sample's own: WASD, mouse, Shift sprint, C car in and out, X drone)"),
-			TEXT("1 pistol   2 submachine gun   3 shotgun   4 rocket launcher   5 knife   0 or ` fists   (mouse wheel: next)"),
-			TEXT("Left mouse: shoot, punch or stab        Right mouse: aim        R: reload        Q: kick"),
-			TEXT("G: throw a grenade        Left Ctrl: duck        T: grab someone as a hostage, or let go"),
-			TEXT("E: hold up the shop or cash machine you face        9 or F10: graphics        H or F1: hide this"),
-			TEXT("Pad: RT shoot, LT aim, X reload, B kick, RB grenade, d-pad left/right weapon, d-pad down hostage, R3 duck"),
+		auto L = [&C](ESunsetAct A) { return C.Label(A); };
+		const TArray<FString> Lines = {
+			TEXT("Sunset City's controls (City Sample's own: WASD or the left stick to move, the mouse or the right stick to look, its car door and drone keys)"),
+			TEXT("1 pistol   2 submachine gun   3 shotgun   4 rocket launcher   5 knife   0 or ` fists        Next / previous weapon: ") + L(ESunsetAct::NextWeapon) + TEXT("  /  ") + L(ESunsetAct::PrevWeapon),
+			TEXT("Shoot: ") + L(ESunsetAct::Fire) + TEXT("        Aim: ") + L(ESunsetAct::Aim) + TEXT("        Reload: ") + L(ESunsetAct::Reload) + TEXT("        Kick: ") + L(ESunsetAct::Kick),
+			TEXT("Grenade: ") + L(ESunsetAct::Grenade) + TEXT("        Duck: ") + L(ESunsetAct::Duck) + TEXT("        Hostage: ") + L(ESunsetAct::Hostage),
+			TEXT("Hold-up (face a shop or cash machine): ") + L(ESunsetAct::HoldUp) + TEXT("        Graphics: ") + L(ESunsetAct::Graphics) + TEXT("        This: ") + L(ESunsetAct::Help),
+			TEXT("F2, or hold ") + C.KeyName(EKeys::Gamepad_Special_Left) + TEXT(" on the controller: change any of these, and City Sample's own"),
 		};
-		const int32 NLines = UE_ARRAY_COUNT(Lines);
+		const int32 NLines = Lines.Num();
 		const FSlateFontInfo F = Font("Regular", 18.f);
 		float Y = float(Size.Y) - 100.f * K - float(NLines) * 28.f * K;
-		Box(30.f * K, Y - 12.f * K, 1060.f * K, float(NLines) * 28.f * K + 20.f * K, FLinearColor(0.f, 0.f, 0.f, 0.45f), L1);
-		for (const TCHAR* Line : Lines) { Text(Line, 44.f * K, Y, F, FLinearColor(1.f, 1.f, 1.f, 0.95f), 0.f, L1 + 1); Y += 28.f * K; }
+		Box(30.f * K, Y - 12.f * K, 1240.f * K, float(NLines) * 28.f * K + 20.f * K, FLinearColor(0.f, 0.f, 0.f, 0.45f), L1);
+		for (const FString& Line : Lines) { Text(Line, 44.f * K, Y, F, FLinearColor(1.f, 1.f, 1.f, 0.95f), 0.f, L1 + 1); Y += 28.f * K; }
 		Text(TEXT("Graphics: ") + S.Preset, Right, 130.f * K, Font("Regular", 16.f), FLinearColor(1.f, 1.f, 1.f, 0.8f), 1.f, L1);
+	}
+
+	// CONTROLS (F2): a list over a darkened, paused game
+	if (C.bOpen)
+	{
+		const int32 L3 = L2 + 4;
+		const FLinearColor Orange(1.f, 0.7f, 0.48f, 1.f), Dim(1.f, 1.f, 1.f, 0.55f), Bright(1.f, 1.f, 1.f, 0.95f);
+		Box(0.f, 0.f, float(Size.X), float(Size.Y), FLinearColor(0.02f, 0.01f, 0.05f, 0.78f), L3);
+		const float W = FMath::Min(float(Size.X) - 80.f * K, 1500.f * K), X0 = (float(Size.X) - W) * 0.5f;
+		float Y = 60.f * K;
+		Text(TEXT("CONTROLS"), X0, Y, Font("Bold", 40.f), Bright, 0.f, L3 + 1);
+		Text(C.Page == 0 ? TEXT("[ SUNSET CITY ]      City Sample") : TEXT("Sunset City      [ CITY SAMPLE ]"), X0 + W, Y + 14.f * K, Font("Bold", 20.f), Orange, 1.f, L3 + 1);
+		Y += 64.f * K;
+		const bool bPs = C.bPs;
+		const FString Help = C.bWaiting ? TEXT("Press the new key or button now (F2: leave it as it is)")
+			: FString::Printf(TEXT("Up / down: pick    Left / right: column    Enter or %s: change    Backspace or %s: clear    %s: as it came    Tab or %s / %s: other page    F2 or %s: done"),
+				bPs ? TEXT("Cross") : TEXT("A"), bPs ? TEXT("Square") : TEXT("X"), bPs ? TEXT("Triangle") : TEXT("Y"), bPs ? TEXT("L1") : TEXT("LB"), bPs ? TEXT("R1") : TEXT("RB"), bPs ? TEXT("Circle") : TEXT("B"));
+		Text(Help, X0, Y, Font("Regular", 16.f), Dim, 0.f, L3 + 1);
+		Y += 30.f * K;
+		if (!C.Message.IsEmpty()) { Text(C.Message, X0, Y, Font("Regular", 17.f), Orange, 0.f, L3 + 1); }
+		Y += 34.f * K;
+
+		const float RowH = 34.f * K, Bottom = float(Size.Y) - 60.f * K;
+		const int32 Fit = FMath::Max(4, int32((Bottom - Y) / RowH));
+		const int32 First = FMath::Clamp(C.Cursor - Fit / 2, 0, FMath::Max(0, C.Lines.Num() - Fit));
+		const float CellW = C.Page == 0 ? 250.f * K : 330.f * K;
+		const float CellX = X0 + W - CellW * (C.Page == 0 ? 3.f : 2.f);
+		const FSlateFontInfo F = Font("Regular", 19.f), FB = Font("Bold", 16.f);
+		for (int32 i = First; i < C.Lines.Num() && i < First + Fit; ++i)
+		{
+			const FSunsetControlsLine& Ln = C.Lines[i];
+			const bool bHere = i == C.Cursor;
+			if (bHere) Box(X0 - 10.f * K, Y - 4.f * K, W + 20.f * K, RowH, FLinearColor(1.f, 1.f, 1.f, 0.08f), L3 + 1);
+			if (Ln.bHeading)
+			{
+				Text(Ln.Label, X0, Y + 6.f * K, Font("Bold", 20.f), Orange, 0.f, L3 + 2);
+				for (int32 c = 0; c < Ln.NumCells; ++c) Text(Ln.Cells[c], CellX + CellW * (float(c) + 0.5f), Y + 10.f * K, FB, Dim, 0.5f, L3 + 2);
+			}
+			else
+			{
+				Text(Ln.Label, X0, Y, F, Ln.bSelectable ? Bright : Dim, 0.f, L3 + 2);
+				for (int32 c = 0; c < Ln.NumCells; ++c)
+				{
+					const bool bCell = bHere && c == (C.Page == 0 && Ln.NumCells == 3 ? C.Col : 0);
+					const float Cx = CellX + CellW * float(c);
+					if (bCell) Box(Cx + 6.f * K, Y - 2.f * K, CellW - 12.f * K, RowH - 4.f * K, C.bWaiting ? Orange : FLinearColor(1.f, 0.7f, 0.48f, 0.35f), L3 + 2);
+					Text(Ln.Cells[c], Cx + CellW * 0.5f, Y, F, bCell && C.bWaiting ? FLinearColor(0.1f, 0.05f, 0.1f, 1.f) : (Ln.bDim && c == 1 ? Dim : Bright), 0.5f, L3 + 3);
+				}
+			}
+			Y += RowH;
+		}
+		return L3 + 5;
 	}
 	return L2 + 2;
 }

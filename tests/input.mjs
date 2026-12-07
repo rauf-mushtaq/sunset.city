@@ -133,39 +133,101 @@ try {
     await ctx.close();
   }
 
-  // ---------------------------------------------------------------- gamepad (a fake standard controller, the way the browser reports one)
-  console.log('gamepad');
+  // ---------------------------------------------------------------- gamepad (a fake PS5 controller, the way Chrome reports one)
+  console.log('gamepad (a PS5 controller)');
+  const padInit = (mapping = 'standard', id = 'DualSense Wireless Controller (STANDARD GAMEPAD Vendor: 054c Product: 0ce6)') => `(() => {
+    const pad = { index: 0, id: ${JSON.stringify(id)}, connected: true, mapping: ${JSON.stringify(mapping)}, timestamp: 0, axes: [0, 0, 0, 0, 0, 0, 0, 0, 0, 1.2857], buttons: Array.from({ length: 18 }, () => ({ pressed: false, touched: false, value: 0 })), vibrationActuator: { playEffect: (t, o) => { (window.__rumble ||= []).push(o.strongMagnitude); return Promise.resolve('complete'); } } };
+    window.__pad = pad; navigator.getGamepads = () => [pad, null, null, null];
+    window.__press = (i, v = true) => { pad.buttons[i].pressed = !!v; pad.buttons[i].value = v ? 1 : 0; };
+  })()`;
   {
-    const init = () => {
-      const pad = { index: 0, id: 'Xbox Wireless Controller (STANDARD GAMEPAD Vendor: 045e Product: 0b13)', connected: true, mapping: 'standard', timestamp: 0, axes: [0, 0, 0, 0], buttons: Array.from({ length: 17 }, () => ({ pressed: false, touched: false, value: 0 })), vibrationActuator: null };
-      window.__pad = pad; navigator.getGamepads = () => [pad, null, null, null];
-      window.__press = (i, v = true) => { pad.buttons[i].pressed = !!v; pad.buttons[i].value = v ? 1 : 0; };
-    };
-    const { page, ctx, logs } = await open({ init });
-    await toFoot(page);
-    await step(page, 3);
+    const { page, ctx, logs } = await open({ init: padInit() });
     const tap = async i => { await page.evaluate(i => window.__press(i, true), i); await step(page, 3); await page.evaluate(i => window.__press(i, false), i); await step(page, 3); };
-    await tap(3);       // Y: next gun
+    // the main menu with the controller: the d-pad picks a button, Cross presses it
+    await step(page, 3);
+    for (let n = 0; n < 12; n++) { if (await page.evaluate(() => document.activeElement && document.activeElement.dataset.m === 'controls')) break; await tap(13); }
+    check('the d-pad moves through the main menu', await page.evaluate(() => document.activeElement.dataset.m === 'controls' && document.activeElement.classList.contains('padfocus')));
+    await tap(0);
+    check('Cross presses the button picked (CONTROLS opens)', await page.evaluate(() => /CONTROLS/.test(document.getElementById('panel').textContent) && !!document.querySelector('[data-bind="fire"][data-kind="pad"]')));
+    check('CONTROLS shows the PS5 names', await page.evaluate(() => document.querySelector('[data-bind="fire"][data-kind="pad"]').textContent === 'R2' && document.querySelector('[data-bind="use"][data-kind="pad"]').textContent.includes('Triangle')));
+    // change Fire to R1 with the controller (R1 was Kick: Kick loses it)
+    await page.evaluate(() => document.querySelector('[data-bind="fire"][data-kind="pad"]').click()); await page.waitForTimeout(260);
+    await tap(5);
+    const fb = await page.evaluate(() => ({ fire: document.querySelector('[data-bind="fire"][data-kind="pad"]').textContent, kick: document.querySelector('[data-bind="kick"][data-kind="pad"]').textContent, msg: document.getElementById('bind-msg').textContent, saved: JSON.parse(localStorage.getItem('sunsetcity.v1')).binds }));
+    check('a new button for Fire is taken and shown', fb.fire === 'R1', JSON.stringify(fb));
+    check('the action that had it loses it, and it says so', fb.kick === '—' && /Kick/.test(fb.msg), JSON.stringify(fb));
+    check('and it is saved', fb.saved && fb.saved.fire && fb.saved.fire.pad[0] === 5 && fb.saved.kick && fb.saved.kick.pad.length === 0, JSON.stringify(fb.saved));
+    // a key too: Reload on H (Esc cancels a change first)
+    await page.evaluate(() => document.querySelector('[data-bind="reload"][data-kind="key"][data-slot="0"]').click());
+    await page.keyboard.press('Escape'); await step(page, 2);
+    check('Esc cancels a change', await page.evaluate(() => document.querySelector('[data-bind="reload"][data-kind="key"][data-slot="0"]').textContent === 'R' && window.__game.game.state === 'menu'));
+    await page.evaluate(() => document.querySelector('[data-bind="reload"][data-kind="key"][data-slot="0"]').click());
+    await page.keyboard.press('KeyH'); await step(page, 2);
+    check('a key for Reload is taken', await page.evaluate(() => document.querySelector('[data-bind="reload"][data-kind="key"][data-slot="0"]').textContent === 'H'));
+
+    // the same controls after reopening the game (from this browser's storage), on foot
+    // (the test set-up writes fresh settings into storage on every load: carry the controls over, the way they stay in a real browser)
+    await page.evaluate(() => sessionStorage.setItem('__binds', JSON.stringify(JSON.parse(localStorage.getItem('sunsetcity.v1')).binds)));
+    await ctx.addInitScript(() => { const b = sessionStorage.getItem('__binds'); if (b) { const d = JSON.parse(localStorage.getItem('sunsetcity.v1') || '{}'); d.binds = JSON.parse(b); localStorage.setItem('sunsetcity.v1', JSON.stringify(d)); } });
+    await page.reload(); await page.waitForSelector('button[data-m="free"]', { state: 'visible', timeout: 240000 });
+    await toFoot(page); await step(page, 3);
+    await tap(15);       // d-pad right: next gun
     await step(page, 40);
-    check('Y draws a gun', (await hud(page)).drawn);
-    const m0 = (await hud(page)).mag;
+    check('d-pad right draws a gun', (await hud(page)).drawn);
+    let m0 = (await hud(page)).mag;
     await page.evaluate(() => window.__press(7, true)); await step(page, 8); await page.evaluate(() => window.__press(7, false)); await step(page, 3);
-    check('right trigger fires', (await hud(page)).mag < m0);
-    await page.evaluate(() => window.__press(4, true)); await step(page, 40);
-    check('left bumper aims', (await hud(page)).aimK > 0.8);
-    await page.evaluate(() => window.__press(4, false)); await step(page, 40);
-    await tap(2);
-    check('X reloads', (await hud(page)).reloading);
+    check('R2 no longer fires (it was moved to R1)', (await hud(page)).mag === m0);
+    await page.evaluate(() => { window.__rumble = []; window.__press(5, true); }); await step(page, 8); await page.evaluate(() => window.__press(5, false)); await step(page, 3);
+    check('R1 fires, as chosen, after reopening the game', (await hud(page)).mag < m0);
+    check('the controller buzzes with the shot', await page.evaluate(() => (window.__rumble || []).length > 0));
+    await page.evaluate(() => window.__press(6, true)); await step(page, 40);
+    check('L2 aims', (await hud(page)).aimK > 0.8);
+    await page.evaluate(() => window.__press(6, false)); await step(page, 40);
+    await page.keyboard.press('KeyH'); await step(page, 3);
+    check('H reloads, as chosen', (await hud(page)).reloading);
     await step(page, 200);
-    const g0 = (await hud(page)).gren; await tap(11);
-    check('right stick click throws a grenade', (await hud(page)).gren === g0 - 1);
+    m0 = (await hud(page)).mag; await page.evaluate(() => window.__press(5, true)); await step(page, 8); await page.evaluate(() => window.__press(5, false)); await step(page, 3);
+    await tap(1);
+    check('Circle reloads', (await hud(page)).reloading);
+    await step(page, 200);
+    const g0 = (await hud(page)).gren; await tap(4);
+    check('L1 throws a grenade', (await hud(page)).gren === g0 - 1);
     const p0 = await hud(page);
     await page.evaluate(() => { window.__pad.axes[1] = -1; }); await step(page, 60); await page.evaluate(() => { window.__pad.axes[1] = 0; });
     const p1 = await hud(page);
     check('left stick walks', Math.hypot(p1.x - p0.x, p1.z - p0.z) > 1.5, `moved ${Math.hypot(p1.x - p0.x, p1.z - p0.z).toFixed(1)} m`);
     const yaw0 = (await hud(page)).yaw; await page.evaluate(() => { window.__pad.axes[2] = 1; }); await step(page, 30); await page.evaluate(() => { window.__pad.axes[2] = 0; });
     check('right stick turns the camera', Math.abs((await hud(page)).yaw - yaw0) > 0.3);
-    check('no script errors with the gamepad', logs.length === 0, logs.slice(0, 3).join(' | '));
+    // Options pauses; in the pause menu the d-pad and Cross work, Circle goes back to the game
+    await tap(9);
+    check('Options pauses', await page.evaluate(() => window.__game.game.state === 'paused'));
+    await tap(13);
+    check('the d-pad picks a button on the pause screen', await page.evaluate(() => !!document.activeElement.closest('#pause') && document.activeElement.classList.contains('padfocus')));
+    await tap(1);
+    check('Circle goes back to the game', await page.evaluate(() => window.__game.game.state === 'free'));
+    // Triangle gets in the car (it is beside you)
+    await page.evaluate(() => { const g = window.__game, c = g.car; g.arsenal.holster(); g.walker.place(c.x + Math.cos(c.h) * 2.2, c.z - Math.sin(c.h) * 2.2, c.h); }); await step(page, 5);
+    await tap(3); await step(page, 300);          // (getting in is a walk up to the door, the door, sitting down: up to 4 s)
+    check('Triangle gets in the car', await page.evaluate(() => !window.__game.game.onFoot));
+    // driving: R2 throttle (analog), Square nitro
+    await page.evaluate(() => { window.__pad.buttons[7].pressed = true; window.__pad.buttons[7].value = 0.5; });
+    const r = await page.evaluate(() => window.__game.input.read(1 / 60));
+    check('R2 is the throttle, as far as it is pressed', Math.abs(r.gas - 0.5) < 0.01, JSON.stringify(r.gas));
+    await page.evaluate(() => window.__press(7, false));
+    check('no script errors with the controller', logs.length === 0, logs.slice(0, 3).join(' | '));
+    await ctx.close();
+  }
+  // A PS5 controller in Firefox on Windows (not in the standard layout: Square, Cross, Circle, Triangle come first and the d-pad is one axis)
+  {
+    const { page, ctx, logs } = await open({ init: padInit('', '054c-0ce6-Wireless Controller') });
+    const tap = async i => { await page.evaluate(i => window.__press(i, true), i); await step(page, 3); await page.evaluate(i => window.__press(i, false), i); await step(page, 3); };
+    await step(page, 3);
+    const dpad = async v => { await page.evaluate(v => { window.__pad.axes[9] = v; }, v); await step(page, 3); await page.evaluate(() => { window.__pad.axes[9] = 1.2857; }); await step(page, 3); };
+    for (let n = 0; n < 12; n++) { if (await page.evaluate(() => document.activeElement && document.activeElement.dataset.m === 'controls')) break; await dpad(0.1428); }
+    check('Firefox layout: the d-pad (one axis) moves through the menu', await page.evaluate(() => document.activeElement.dataset.m === 'controls'));
+    await tap(1);         // (Cross is button 1 in this layout)
+    check('Firefox layout: Cross presses the button', await page.evaluate(() => /CONTROLS/.test(document.getElementById('panel').textContent)));
+    check('no script errors (Firefox layout)', logs.length === 0, logs.slice(0, 3).join(' | '));
     await ctx.close();
   }
 } catch (e) {

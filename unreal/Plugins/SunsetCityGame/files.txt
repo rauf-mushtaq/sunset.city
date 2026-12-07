@@ -1,6 +1,7 @@
 # The plugin's files, which the one-click script downloads (tests/unrealplugin check this list against the folder).
 Source/SunsetCityGame/Private/SunsetCityArmedAnim.cpp
 Source/SunsetCityGame/Private/SunsetCityArmedAnim.h
+Source/SunsetCityGame/Private/SunsetCityBinds.cpp
 Source/SunsetCityGame/Private/SunsetCityCombat.cpp
 Source/SunsetCityGame/Private/SunsetCityDirector.cpp
 Source/SunsetCityGame/Private/SunsetCityGameModule.cpp
@@ -10,6 +11,7 @@ Source/SunsetCityGame/Private/SunsetCityHud.h
 Source/SunsetCityGame/Private/SunsetCityLyra.cpp
 Source/SunsetCityGame/Private/SunsetCitySubsystem.cpp
 Source/SunsetCityGame/Private/SunsetCitySynth.cpp
+Source/SunsetCityGame/Public/SunsetCityBinds.h
 Source/SunsetCityGame/Public/SunsetCityDirector.h
 Source/SunsetCityGame/Public/SunsetCityGraphics.h
 Source/SunsetCityGame/Public/SunsetCitySubsystem.h

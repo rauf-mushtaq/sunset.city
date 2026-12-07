@@ -2,6 +2,21 @@
 // that learns which axis is which), on-screen touch controls and tilt steering.
 import { clamp } from './util.js';
 import { settings, save } from './store.js';
+import { ACTIONS, bindOf, PS_RE } from './binds.js';
+import * as nav from './padnav.js';
+
+// A controller as a standard one. Chrome, Edge and Safari give a PS5 or PS4 controller in the standard layout already; Firefox on Windows does not
+// (Square, Cross, Circle, Triangle come first and the d-pad is one axis), so that one is put into the standard layout here.
+function standardPad(p) {
+  if (p.mapping === 'standard' || !PS_RE.test(p.id) || p.buttons.length < 14) return p;
+  const B = p.buttons, A = p.axes, off = { pressed: false, value: 0 }, on = { pressed: true, value: 1 };
+  const trig = (btn, ax) => { const v = A[ax] != null ? (A[ax] + 1) / 2 : 0; return btn && btn.pressed ? { pressed: true, value: Math.max(v, 0.99) } : { pressed: v > 0.5, value: v > 0.04 ? v : 0 }; };
+  const hat = A[9], d = hat != null && hat >= -1.05 && hat <= 1.05 ? Math.round((hat + 1) * 3.5) % 8 : -1;   // 0 up, 2 right, 4 down, 6 left (and between)
+  const dir = (...w) => (w.includes(d) ? on : off);
+  return { index: p.index, id: p.id, mapping: 'standard', vibrationActuator: p.vibrationActuator,
+    axes: [A[0] || 0, A[1] || 0, A[2] || 0, A[5] || 0],
+    buttons: [B[1], B[2], B[0], B[3], B[4], B[5], trig(B[6], 3), trig(B[7], 4), B[8], B[9], B[10], B[11], dir(7, 0, 1), dir(3, 4, 5), dir(5, 6, 7), dir(1, 2, 3), B[12] || off, B[13] || off].map(b => b || off) };
+}
 
 const WHEEL_RE = /wheel|racing|g29|g920|g923|g27|g25|t300|t150|t248|t128|tmx|t500|t-gt|thrustmaster|fanatec|moza|simagic|driving force|dfgt/i;
 
@@ -44,7 +59,8 @@ export class Input {
       if (onGame(e.target)) this.footZoom = Math.max(0.55, Math.min(2.2, this.footZoom * Math.exp(e.deltaY * 0.001))); if (onGame(e.target)) this.look.zoom = Math.max(0.6, Math.min(1.9, this.look.zoom * Math.exp(e.deltaY * 0.001))); }, { passive: true });
     addEventListener('contextmenu', e => { if (onGame(e.target)) e.preventDefault(); });
     addEventListener('keydown', e => {
-      if (e.target && /input|textarea/i.test(e.target.tagName)) return;
+      if (this.capture) { e.preventDefault(); e.stopImmediatePropagation(); if (!e.repeat) this.captured(e.code === 'Escape' ? 'cancel' : e.code === 'Backspace' || e.code === 'Delete' ? 'clear' : { key: e.code }); return; }
+      if (e.target && /input|textarea/i.test(e.target.tagName) && !/range|checkbox|radio/i.test(e.target.type || '')) return;
       if (!this.keys.has(e.code)) this.edgeKey(e.code, e);
       this.keys.add(e.code); this.lastDevice = 'keyboard';
       if (['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Space', 'Tab'].includes(e.code)) e.preventDefault();
@@ -52,15 +68,43 @@ export class Input {
     });
     addEventListener('keyup', e => this.keys.delete(e.code));
     addEventListener('blur', () => { this.keys.clear(); this.mouse.left = this.mouse.right = false; });
+    this.capture = null; this.padNow = []; this.navRep = { dir: null, t: 0 }; this.isUi = () => false; this.lookBehind = false; this.padLookT = 0;
   }
   on(name, fn) { (this.handlers[name] ||= []).push(fn); }
   emit(name, ...a) { for (const f of this.handlers[name] || []) f(...a); }
+  // An action works in the car, on foot or anywhere (see binds.js).
+  active(a) { return a.ctx === 'any' || (a.ctx === 'foot') === !!this.footMode; }
+  fireAction(a) {
+    if (a.ev === 'holster') this.emit('weapon', 0); else this.emit(a.ev);
+  }
   edgeKey(code, e) {
-    // F gets in and out of the car (Shift+F is the fullscreen toggle now).
-    const map = { KeyT: 'shout', KeyN: 'radio', KeyC: 'camera', KeyR: 'reset', Escape: 'pause', KeyP: 'pause', KeyE: 'shiftUp', KeyQ: 'shiftDown', Enter: 'confirm', KeyU: 'mute', KeyY: 'buy', KeyM: 'map', Tab: 'map', KeyF: e && e.shiftKey ? 'fullscreen' : 'use' };
-    if (map[code]) this.emit(map[code]);
-    // The weapons on foot (the game ignores these in the car): R reloads, G throws a grenade, 1 to 4 choose a gun, 0 puts it away.
-    if (code === 'KeyR') this.emit('reload'); else if (code === 'KeyG') this.emit('grenade'); else if (code === 'KeyZ' || code === 'KeyB') this.emit('kick'); else if (/^Digit[0-8]$/.test(code)) this.emit('weapon', +code.slice(5));          // (6 to 8: the guns bought at a gun shop)
+    if (code === 'KeyF' && e && e.shiftKey) { this.emit('fullscreen'); return; }       // (Shift+F: fullscreen, always)
+    if (code === 'Enter') this.emit('confirm');
+    let used = false;
+    for (const a of ACTIONS) if (this.active(a) && bindOf(a.id).keys.includes(code)) { used = true; if (a.ev) this.fireAction(a); }
+    // On foot 1 to 8 choose a gun (6 to 8: the ones bought at a gun shop), unless you gave the key to something else; in the car 1 to 6 are the chase gadgets.
+    if (!used && this.footMode && /^Digit[1-8]$/.test(code)) this.emit('weapon', +code.slice(5));
+  }
+  // Is the action held now: by a key (src 'key'), a controller button (src 'pad') or either?
+  held(id, src) {
+    const b = bindOf(id);
+    if (src !== 'pad' && b.keys.some(k => this.keys.has(k))) return true;
+    if (src !== 'key') for (const p of this.padNow) if (b.pad.some(i => p.buttons[i] && p.buttons[i].pressed)) return true;
+    return false;
+  }
+  padValue(p, id) { let v = 0; for (const i of bindOf(id).pad) { const B = p.buttons[i]; if (B) v = Math.max(v, B.value || (B.pressed ? 1 : 0)); } return v; }
+  // Changing a control (CONTROLS): the next key or controller button pressed is the new one; Esc (or the PS / Guide button) cancels, Backspace clears.
+  captureNext(kind, done) { this.capture = { kind, done, t0: performance.now() }; }
+  captured(r) {
+    const C = this.capture; if (!C) return;
+    if (r && r.key && C.kind === 'pad') return;                 // (waiting for a button: a key does nothing but Esc / Backspace)
+    if (r && r.pad != null && C.kind !== 'pad') return;
+    this.capture = null; C.done(r);
+  }
+  // A short buzz in the controller's handles (Settings: Controller vibration). strong / weak 0..1.
+  rumble(strong, weak = strong, ms = 120) {
+    if (settings.rumble === false || this.lastDevice !== 'pad') return;
+    for (const p of this.pads()) { const v = p.vibrationActuator; if (v && v.playEffect) { try { const r = v.playEffect('dual-rumble', { duration: ms, strongMagnitude: clamp(strong, 0, 1), weakMagnitude: clamp(weak, 0, 1) }); if (r && r.catch) r.catch(() => {}); } catch (e) { /* not supported */ } } }
   }
 
   // --- Touch ----------------------------------------------------------------
@@ -171,31 +215,72 @@ export class Input {
     return clamp((v - m.rest) / (m.full - m.rest || 1), 0, 1);
   }
 
+  // The controllers this frame (not the wheels), in the standard layout; buttons pressed since the last frame go to the game, to the menus (when
+  // one is on screen) or to the CONTROLS screen when it is waiting for a button.
+  pollPads(dt) {
+    const W = settings.wheel || {}, ui = this.isUi();
+    this.padNow = [];
+    for (const raw of this.pads()) {
+      if (WHEEL_RE.test(raw.id) || (W.gas && W.gas.id === raw.id)) continue;
+      const p = standardPad(raw); this.padNow.push(p);
+      const prev = this.padPrev[p.index] || [], now = p.buttons.map(b => !!(b && b.pressed));
+      this.padPrev[p.index] = now;
+      for (let b = 0; b < now.length; b++) {
+        if (!now[b] || prev[b]) continue;
+        this.lastDevice = 'pad'; this.emit('any');
+        if (this.capture) { if (performance.now() - this.capture.t0 > 200) this.captured(b === 16 ? 'cancel' : { pad: b }); continue; }
+        const acts = ACTIONS.filter(a => a.ev && bindOf(a.id).pad.includes(b));
+        this.emit('padButton', b, ui);
+        if (ui) {
+          const sys = acts.find(a => a.id === 'pause' || a.id === 'map');
+          if (sys) this.fireAction(sys);
+          else if (b === 0) nav.press();
+          else if (b === 1) nav.back(() => this.emit('back'));
+          continue;
+        }
+        for (const a of acts) if (this.active(a)) this.fireAction(a);
+      }
+      // the left stick or a held d-pad moves through a menu, repeating while held
+      if (ui && !this.capture) {
+        const x = p.axes[0] || 0, y = p.axes[1] || 0, bt = i => !!(p.buttons[i] && p.buttons[i].pressed);
+        const dir = bt(12) || y < -0.6 ? 'up' : bt(13) || y > 0.6 ? 'down' : bt(14) || x < -0.6 ? 'left' : bt(15) || x > 0.6 ? 'right' : null;
+        if (!dir) { if (this.navRep.pad === p.index) this.navRep = { dir: null, t: 0 }; }
+        else if (dir !== this.navRep.dir) { this.navMove(dir); this.navRep = { dir, t: -0.35, pad: p.index }; }
+        else if ((this.navRep.t += dt) > 0.12) { this.navRep.t = 0; this.navMove(dir); }
+      }
+    }
+    if (!ui && this.wasUi) nav.clearFocus();
+    this.wasUi = ui;
+  }
+  navMove(dir) { nav.focusNext(dir); }
+
   read(dt) {
-    const k = c => this.keys.has(c);
+    const k = c => this.keys.has(c), K = id => this.held(id, 'key');
     if (!this.dragging) { this.look.idle += dt; if (this.look.idle > 1.2) { const f = Math.exp(-dt * 3); this.look.yaw *= f; this.look.pitch *= f; } }
-    let steer = (k('KeyD') || k('ArrowRight') || this.touch.right ? 1 : 0) - (k('KeyA') || k('ArrowLeft') || this.touch.left ? 1 : 0);
-    let gas = k('KeyW') || k('ArrowUp') || this.touch.gas ? 1 : 0;
-    let brake = k('KeyS') || k('ArrowDown') || this.touch.brake ? 1 : 0;
-    let handbrake = k('Space') || this.touch.hand;
-    let nitro = k('ShiftLeft') || k('ShiftRight') || k('KeyN') || this.touch.nitro;
+    this.pollPads(dt);
+    const ui = this.isUi();
+    let steer = (K('right') || this.touch.right ? 1 : 0) - (K('left') || this.touch.left ? 1 : 0);
+    let gas = K('gas') || this.touch.gas ? 1 : 0;
+    let brake = K('brake') || this.touch.brake ? 1 : 0;
+    let handbrake = K('handbrake') || this.touch.hand;
+    let nitro = K('nitro') || this.touch.nitro;
     // The gadgets of the police chase: held states (the chase itself takes the edges).
     const gadgets = {
-      fire: k('KeyJ') || k('Digit1') || this.touch.fire, missile: k('KeyK') || k('Digit2') || this.touch.missile, bomb: k('KeyL') || k('Digit3') || this.touch.bomb,
-      oil: k('KeyO') || k('Digit4') || this.touch.oil, smoke: k('KeyI') || k('Digit5') || this.touch.smoke, shield: k('KeyH') || k('Digit6') || this.touch.shield,
+      fire: K('gFire') || this.touch.fire, missile: K('gMissile') || this.touch.missile, bomb: K('gBomb') || this.touch.bomb,
+      oil: K('gOil') || this.touch.oil, smoke: K('gSmoke') || this.touch.smoke, shield: K('gShield') || this.touch.shield,
     };
     let analog = false; const digital = { steer: true, gas: true, brake: true };
     if (this.tilt.on && settings.touchSteer === 'tilt' && this.lastDevice === 'touch') {
       steer = clamp((this.tilt.angle - this.tilt.zero) / 0.45, -1, 1); analog = true; digital.steer = false;
     }
-    // On foot: walk with WASD, the arrows, the left stick or the on-screen stick; Shift sprints, Space jumps, Z or Ctrl crouches.
+    // On foot: walk with WASD, the arrows, the left stick or the on-screen stick; Shift sprints, Space jumps, Z or Ctrl crouches (or whatever was chosen).
     const foot = {
-      mx: (k('KeyD') || k('ArrowRight') ? 1 : 0) - (k('KeyA') || k('ArrowLeft') ? 1 : 0), my: (k('KeyW') || k('ArrowUp') ? 1 : 0) - (k('KeyS') || k('ArrowDown') ? 1 : 0),
-      sprint: k('ShiftLeft') || k('ShiftRight') || this.touch.sprint, jump: k('Space') || this.touch.jump, crouch: k('KeyZ') || k('ControlLeft') || k('ControlRight') || this.touch.crouch,
+      mx: (K('wRight') ? 1 : 0) - (K('wLeft') ? 1 : 0), my: (K('fwd') ? 1 : 0) - (K('back') ? 1 : 0),
+      sprint: K('sprint') || this.touch.sprint, jump: K('jump') || this.touch.jump, crouch: K('crouch') || this.touch.crouch,
     };
     if (Math.hypot(this.stick.x, this.stick.y) > 0.05) { foot.mx = this.stick.x; foot.my = this.stick.y; }
     const dyaw = this.orbit.dyaw, dpitch = this.orbit.dpitch; this.orbit.dyaw = this.orbit.dpitch = 0; let kyaw = 0, kpitch = 0;
-    if (k('KeyJ') && this.footMode) kyaw -= 1.7 * dt; if (k('KeyL') && this.footMode) kyaw += 1.7 * dt; if (k('KeyI') && this.footMode) kpitch -= 1.2 * dt; if (k('KeyK') && this.footMode) kpitch += 1.2 * dt;
+    if (this.footMode) { if (K('lookL')) kyaw -= 1.7 * dt; if (K('lookR')) kyaw += 1.7 * dt; if (K('lookU')) kpitch -= 1.2 * dt; if (K('lookD')) kpitch += 1.2 * dt; }
     foot.dyaw = dyaw - kyaw; foot.dpitch = dpitch + kpitch; foot.zoom = this.footZoom;
     // On foot with a gun: X or the left mouse button fires (the mouse needs the pointer captured, which the first click does); V or the right mouse button aims.
     const locked = !!document.pointerLockElement;
@@ -206,50 +291,55 @@ export class Input {
       if (ex > 0.78) foot.dyaw += Math.sign(this.cursor.x) * (ex - 0.78) / 0.22 * 1.9 * dt;
       if (ey > 0.82) foot.dpitch -= Math.sign(this.cursor.y) * (ey - 0.82) / 0.18 * 1.1 * dt;
     }
-    const arms = { fire: k('KeyX') || (this.mouse.left && (locked || cursorAim)) || this.touch.afire, aim: k('KeyV') || (this.mouse.right && (locked || cursorAim)), sprint: foot.sprint, cursor: cursorAim ? this.cursor : null };
+    const arms = { fire: K('fire') || (this.mouse.left && (locked || cursorAim)) || this.touch.afire, aim: K('aimHold') || (this.mouse.right && (locked || cursorAim)), sprint: foot.sprint, cursor: cursorAim ? this.cursor : null };
+    let behind = K('lookBehind');
     this.pollLearn();
     const W = settings.wheel || {};
     for (const p of this.pads()) {
       const isWheel = WHEEL_RE.test(p.id) || (W.gas && W.gas.id === p.id);
       if (isWheel && !this.wheelSeen) { this.wheelSeen = true; this.emit('wheel', p.id); }
-      if (this.learn) continue;
+      if (this.learn || !isWheel) continue;
       let used = false;
-      if (isWheel) {
-        const sm = W.steer && W.steer.id === p.id ? W.steer : { index: 0, full: 1 };
-        const sv = p.axes[sm.index] || 0;
-        if (Math.abs(sv) > 0.01) { steer = clamp(sv * (sm.full || 1), -1, 1); analog = true; used = true; digital.steer = false; }
-        if (W.gas && W.gas.id === p.id) { const g = this.axisVal(p, W.gas); if (g > 0.03) { gas = Math.max(gas, g); used = true; digital.gas = false; } }
-        if (W.brake && W.brake.id === p.id) { const b = this.axisVal(p, W.brake); if (b > 0.03) { brake = Math.max(brake, b); used = true; digital.brake = false; } }
-        if (W.shiftUp && W.shiftUp.id === p.id) this.padEdge(p, W.shiftUp.index, 'shiftUp'); else this.padEdge(p, 5, 'shiftUp');
-        if (W.shiftDown && W.shiftDown.id === p.id) this.padEdge(p, W.shiftDown.index, 'shiftDown'); else this.padEdge(p, 4, 'shiftDown');
-        if (W.hand && W.hand.id === p.id && p.buttons[W.hand.index] && p.buttons[W.hand.index].pressed) handbrake = true;
-        if (W.nitro && W.nitro.id === p.id && p.buttons[W.nitro.index] && p.buttons[W.nitro.index].pressed) nitro = true;
-        this.padEdge(p, 9, 'pause'); this.padEdge(p, 8, 'camera');
-      } else {
-        const ax = p.axes[0] || 0;
-        if (Math.abs(ax) > 0.12) { steer = clamp((ax - Math.sign(ax) * 0.12) / 0.88, -1, 1); analog = true; used = true; digital.steer = false; }
-        const rt = p.buttons[7] ? p.buttons[7].value : 0, lt = p.buttons[6] ? p.buttons[6].value : 0;
-        if (rt > 0.04) { gas = Math.max(gas, rt); used = true; digital.gas = false; }
-        if (lt > 0.04) { brake = Math.max(brake, lt); used = true; digital.brake = false; }
-        if (p.buttons[0] && p.buttons[0].pressed) { handbrake = true; used = true; }
-        if (p.buttons[2] && p.buttons[2].pressed) { nitro = true; used = true; }
-        const pb = i => !!(p.buttons[i] && p.buttons[i].pressed);
-        const dz = v => (Math.abs(v) > 0.16 ? (v - Math.sign(v) * 0.16) / 0.84 : 0), lx = dz(p.axes[0] || 0), ly = dz(p.axes[1] || 0), rx = dz(p.axes[2] || 0), ry = dz(p.axes[3] || 0);
-        if (lx || ly) { foot.mx = lx; foot.my = -ly; }
-        foot.dyaw += rx * 2.6 * dt; foot.dpitch += ry * 1.8 * dt;
-        if (pb(0)) foot.jump = true; if (pb(1)) foot.crouch = true; if (pb(6) || pb(10)) foot.sprint = true;
-        if (this.footMode) { if (pb(7)) { arms.fire = true; used = true; } if (pb(4)) arms.aim = true; this.padEdge(p, 2, 'reload'); this.padEdge(p, 11, 'grenade'); }
-        this.padEdge(p, 10, 'use');
-        if (pb(1)) { gadgets.fire = true; used = true; } if (pb(5)) gadgets.missile = true; if (pb(4)) gadgets.bomb = true;
-        if (pb(12)) gadgets.oil = true; if (pb(13)) gadgets.smoke = true; if (pb(11)) gadgets.shield = true;
-        if (p.buttons[14] && p.buttons[14].pressed) steer = -1;
-        if (p.buttons[15] && p.buttons[15].pressed) steer = 1;
-        this.padEdge(p, 3, this.footMode ? 'weaponNext' : 'camera'); this.padEdge(p, 5, 'shiftUp'); if (!this.footMode) this.padEdge(p, 4, 'shiftDown');
-        this.padEdge(p, 9, 'pause'); this.padEdge(p, 8, 'reset'); this.padEdge(p, 1, 'back');
-        this.padEdge(p, 12, 'navUp'); this.padEdge(p, 13, 'navDown');
-      }
-      if (used) { this.lastDevice = isWheel ? 'wheel' : 'pad'; this.emit('any'); }
+      const sm = W.steer && W.steer.id === p.id ? W.steer : { index: 0, full: 1 };
+      const sv = p.axes[sm.index] || 0;
+      if (Math.abs(sv) > 0.01) { steer = clamp(sv * (sm.full || 1), -1, 1); analog = true; used = true; digital.steer = false; }
+      if (W.gas && W.gas.id === p.id) { const g = this.axisVal(p, W.gas); if (g > 0.03) { gas = Math.max(gas, g); used = true; digital.gas = false; } }
+      if (W.brake && W.brake.id === p.id) { const b = this.axisVal(p, W.brake); if (b > 0.03) { brake = Math.max(brake, b); used = true; digital.brake = false; } }
+      if (W.shiftUp && W.shiftUp.id === p.id) this.padEdge(p, W.shiftUp.index, 'shiftUp'); else this.padEdge(p, 5, 'shiftUp');
+      if (W.shiftDown && W.shiftDown.id === p.id) this.padEdge(p, W.shiftDown.index, 'shiftDown'); else this.padEdge(p, 4, 'shiftDown');
+      if (W.hand && W.hand.id === p.id && p.buttons[W.hand.index] && p.buttons[W.hand.index].pressed) handbrake = true;
+      if (W.nitro && W.nitro.id === p.id && p.buttons[W.nitro.index] && p.buttons[W.nitro.index].pressed) nitro = true;
+      this.padEdge(p, 9, 'pause'); this.padEdge(p, 8, 'camera');
+      if (used) { this.lastDevice = 'wheel'; this.emit('any'); }
     }
+    // Controllers (a PS5 controller, or any other): the sticks are fixed, the buttons are the ones in CONTROLS.
+    if (!this.learn && !ui && !this.capture) for (const p of this.padNow) {
+      let used = false;
+      const pb = id => bindOf(id).pad.some(i => p.buttons[i] && p.buttons[i].pressed), pv = id => this.padValue(p, id);
+      const ax = p.axes[0] || 0;
+      if (Math.abs(ax) > 0.12) { steer = clamp((ax - Math.sign(ax) * 0.12) / 0.88, -1, 1); analog = true; used = true; digital.steer = false; }
+      if (pb('left')) { steer = -1; used = true; } if (pb('right')) { steer = 1; used = true; }
+      const g = pv('gas'), b = pv('brake');
+      if (g > 0.04) { gas = Math.max(gas, g); used = true; digital.gas = false; }
+      if (b > 0.04) { brake = Math.max(brake, b); used = true; digital.brake = false; }
+      if (pb('handbrake')) { handbrake = true; used = true; }
+      if (pb('nitro')) { nitro = true; used = true; }
+      const dz = v => (Math.abs(v) > 0.16 ? (v - Math.sign(v) * 0.16) / 0.84 : 0), lx = dz(p.axes[0] || 0), ly = dz(p.axes[1] || 0), rx = dz(p.axes[2] || 0), ry = dz(p.axes[3] || 0);
+      if (lx || ly) { foot.mx = lx; foot.my = -ly; used = true; }
+      if (pb('wRight')) foot.mx = 1; if (pb('wLeft')) foot.mx = -1; if (pb('fwd')) foot.my = 1; if (pb('back')) foot.my = -1;
+      foot.dyaw += rx * 2.6 * dt; foot.dpitch += ry * 1.8 * dt;
+      if (this.footMode) { if (pb('lookL')) foot.dyaw -= 1.7 * dt; if (pb('lookR')) foot.dyaw += 1.7 * dt; if (pb('lookU')) foot.dpitch -= 1.2 * dt; if (pb('lookD')) foot.dpitch += 1.2 * dt; }
+      if (pb('jump')) foot.jump = true; if (pb('crouch')) foot.crouch = true; if (pb('sprint')) { foot.sprint = true; arms.sprint = true; }
+      if (this.footMode) { if (pb('fire')) { arms.fire = true; used = true; } if (pb('aimHold')) arms.aim = true; }
+      if (pb('gFire')) { gadgets.fire = true; used = true; } if (pb('gMissile')) gadgets.missile = true; if (pb('gBomb')) gadgets.bomb = true;
+      if (pb('gOil')) gadgets.oil = true; if (pb('gSmoke')) gadgets.smoke = true; if (pb('gShield')) gadgets.shield = true;
+      if (pb('lookBehind')) behind = true;
+      // in the car the right stick looks around (let go and the view comes back behind the car)
+      if (!this.footMode && (rx || ry)) { this.look.yaw += (clamp(-rx * 3.1, -3.1, 3.1) - this.look.yaw) * Math.min(1, dt * 12); this.look.pitch += (clamp(ry * 0.6, -0.4, 0.9) - this.look.pitch) * Math.min(1, dt * 12); this.look.idle = 0; this.padLookT = 0.4; used = true; }
+      else if (!this.footMode && this.padLookT > 0) { this.padLookT -= dt; const f = Math.min(1, dt * 10); this.look.yaw -= this.look.yaw * f; this.look.pitch -= this.look.pitch * f; }
+      if (used) { this.lastDevice = 'pad'; this.emit('any'); }
+    }
+    this.lookBehind = behind;
     return { steer, gas, brake, handbrake, nitro, analog, sens: settings.sens, digital, gadgets, foot, arms, device: this.lastDevice === 'touch' && !(digital.steer === false) ? 'touch' : this.lastDevice };
   }
 }

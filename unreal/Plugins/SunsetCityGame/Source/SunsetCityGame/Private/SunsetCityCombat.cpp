@@ -95,7 +95,6 @@ using namespace SunsetCombat;
 void ASunsetCityDirector::CombatKeys(APlayerController* PC, float Real)
 {
 	auto Pressed = [PC](const FKey& K) { return PC->WasInputKeyJustPressed(K); };
-	auto Down = [PC](const FKey& K) { return PC->IsInputKeyDown(K); };
 
 	Cooldown = FMath::Max(0.f, Cooldown - Real);
 	MeleeCooldown = FMath::Max(0.f, MeleeCooldown - Real);
@@ -105,20 +104,20 @@ void ASunsetCityDirector::CombatKeys(APlayerController* PC, float Real)
 	static const FKey Slots[6] = { EKeys::Zero, EKeys::One, EKeys::Two, EKeys::Three, EKeys::Four, EKeys::Five };
 	for (int32 i = 0; i < 6; ++i) if (Pressed(Slots[i])) SelectWeapon(i);
 	if (Pressed(EKeys::Tilde)) SelectWeapon(0);
-	if (Pressed(EKeys::MouseScrollUp) || Pressed(EKeys::Gamepad_DPad_Right)) SelectWeapon((Weapon + 1) % 6);
-	if (Pressed(EKeys::MouseScrollDown) || Pressed(EKeys::Gamepad_DPad_Left)) SelectWeapon((Weapon + 5) % 6);
+	if (Controls.Pressed(PC, ESunsetAct::NextWeapon)) SelectWeapon((Weapon + 1) % 6);
+	if (Controls.Pressed(PC, ESunsetAct::PrevWeapon)) SelectWeapon((Weapon + 5) % 6);
 
 	if (!bOnFoot || !PlayerPawn.Get()) return;
 
-	const bool bPress = Pressed(EKeys::LeftMouseButton) || Pressed(EKeys::Gamepad_RightTrigger);
-	const bool bHeld = Down(EKeys::LeftMouseButton) || PC->GetInputAnalogKeyState(EKeys::Gamepad_RightTriggerAxis) > 0.5f;
+	const bool bPress = Controls.Pressed(PC, ESunsetAct::Fire);
+	const bool bHeld = Controls.Down(PC, ESunsetAct::Fire);
 	if (bPress) PullTrigger(PC, false);
 	else if (bHeld) PullTrigger(PC, true);
 
-	if (Pressed(EKeys::Q) || Pressed(EKeys::Gamepad_FaceButton_Right)) Melee(true);
-	if (Pressed(EKeys::R) || Pressed(EKeys::Gamepad_FaceButton_Left)) StartReload();
-	if (Pressed(EKeys::G) || Pressed(EKeys::Gamepad_RightShoulder)) ThrowGrenade();
-	if (Pressed(EKeys::T) || Pressed(EKeys::Gamepad_DPad_Down)) ToggleHostage();
+	if (Controls.Pressed(PC, ESunsetAct::Kick)) Melee(true);
+	if (Controls.Pressed(PC, ESunsetAct::Reload)) StartReload();
+	if (Controls.Pressed(PC, ESunsetAct::Grenade)) ThrowGrenade();
+	if (Controls.Pressed(PC, ESunsetAct::Hostage)) ToggleHostage();
 }
 
 void ASunsetCityDirector::SelectWeapon(int32 Slot)
@@ -779,7 +778,7 @@ void ASunsetCityDirector::UpdateHostage(float Dt)
 
 void ASunsetCityDirector::UpdateDuck(APlayerController* PC)
 {
-	const bool bWant = bOnFoot && (PC->IsInputKeyDown(EKeys::LeftControl) || PC->IsInputKeyDown(EKeys::Gamepad_RightThumbstick));
+	const bool bWant = bOnFoot && Controls.Down(PC, ESunsetAct::Duck);
 	if (bWant == bDucking) return;
 	bDucking = bWant;
 	if (ACharacter* C = Cast<ACharacter>(PlayerPawn.Get()))

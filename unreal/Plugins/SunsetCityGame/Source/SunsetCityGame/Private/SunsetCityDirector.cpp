@@ -96,6 +96,7 @@ ASunsetCityDirector::ASunsetCityDirector()
 {
 	PrimaryActorTick.bCanEverTick = true;
 	PrimaryActorTick.TickGroup = TG_PrePhysics;
+	PrimaryActorTick.bTickEvenWhenPaused = true;          // (for the CONTROLS screen, which pauses the game: nothing else runs while paused)
 	RootComponent = CreateDefaultSubobject<USceneComponent>(TEXT("Root"));
 }
 
@@ -105,6 +106,7 @@ void ASunsetCityDirector::BeginPlay()
 	Cube = LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/BasicShapes/Cube.Cube"));
 	Sphere = LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/BasicShapes/Sphere.Sphere"));
 	LoadLyra();
+	Controls.Load();
 	Glow = MakeGlow(false);
 	GlowAdd = MakeGlow(true);
 
@@ -129,12 +131,14 @@ void ASunsetCityDirector::BeginPlay()
 		VC->AddViewportWidgetContent(HudWidget.ToSharedRef(), 5);
 	}
 	SearchRetry = 4.f;
-	Say(TEXT("SUNSET CITY"), FString::Printf(TEXT("Graphics: %s.  H or F1: the keys"), *Hud.Preset));
+	Say(TEXT("SUNSET CITY"), FString::Printf(TEXT("Graphics: %s.  %s: the keys.  F2: change them"), *Hud.Preset, *Controls.Label(ESunsetAct::Help)));
 }
 
 void ASunsetCityDirector::EndPlay(const EEndPlayReason::Type Reason)
 {
 	Disarm();
+	Controls.RestoreCitySample();          // (City Sample's own controls back as its files have them)
+	if (Controls.bOpen) { Controls.bOpen = false; Controls.Save(); }
 	if (HudWidget.IsValid())
 	{
 		if (UGameViewportClient* VC = GetWorld() ? GetWorld()->GetGameViewport() : nullptr) VC->RemoveViewportWidgetContent(HudWidget.ToSharedRef());
@@ -165,6 +169,7 @@ void ASunsetCityDirector::Tick(float Dt)
 	UWorld* W = GetWorld();
 	APlayerController* PC = W ? W->GetFirstPlayerController() : nullptr;
 	if (!PC) return;
+	if (Controls.Tick(PC) || W->IsPaused()) return;          // (the CONTROLS screen is open, or the game is paused)
 	const AWorldSettings* WS = W->GetWorldSettings();
 	const float Real = Dt / FMath::Max(0.01f, WS ? WS->GetEffectiveTimeDilation() : 1.f);
 
@@ -293,11 +298,8 @@ void ASunsetCityDirector::UpdateTrail()
 
 void ASunsetCityDirector::HandleKeys(APlayerController* PC, float Real)
 {
-	auto Pressed = [PC](const FKey& K) { return PC->WasInputKeyJustPressed(K); };
-	auto Down = [PC](const FKey& K) { return PC->IsInputKeyDown(K); };
-
-	if (Pressed(EKeys::F1) || Pressed(EKeys::H)) Hud.bHelp = !Hud.bHelp;
-	if (Pressed(EKeys::F10) || Pressed(EKeys::Nine))
+	if (Controls.Pressed(PC, ESunsetAct::Help)) Hud.bHelp = !Hud.bHelp;
+	if (Controls.Pressed(PC, ESunsetAct::Graphics))
 	{
 		const int32 Next = (FSunsetCityGraphics::Saved() + 1) % 3;
 		FSunsetCityGraphics::Apply(GetWorld(), Next);
@@ -306,9 +308,9 @@ void ASunsetCityDirector::HandleKeys(APlayerController* PC, float Real)
 	}
 	if (SlowMo > 0.f) return;
 
-	bAiming = bOnFoot && (Down(EKeys::RightMouseButton) || PC->GetInputAnalogKeyState(EKeys::Gamepad_LeftTriggerAxis) > 0.4f);
+	bAiming = bOnFoot && Controls.Down(PC, ESunsetAct::Aim);
 	CombatKeys(PC, Real);
-	if (Pressed(EKeys::E) || Pressed(EKeys::Gamepad_DPad_Up)) StartHoldUp(PC);
+	if (Controls.Pressed(PC, ESunsetAct::HoldUp)) StartHoldUp(PC);
 
 	// aiming brings the camera in a little
 	Zoom = FMath::FInterpTo(Zoom, bAiming ? 1.f : 0.f, Real, 10.f);

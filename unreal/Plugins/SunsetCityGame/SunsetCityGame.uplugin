@@ -18,6 +18,7 @@
 		}
 	],
 	"Plugins": [
-		{ "Name": "ChaosVehiclesPlugin", "Enabled": true }
+		{ "Name": "ChaosVehiclesPlugin", "Enabled": true },
+		{ "Name": "EnhancedInput", "Enabled": true }
 	]
 }
