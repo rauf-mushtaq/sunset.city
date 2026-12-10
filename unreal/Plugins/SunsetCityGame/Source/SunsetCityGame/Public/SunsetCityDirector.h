@@ -128,6 +128,10 @@ struct FSunsetHudState
 	float Hurt = 0.f;
 	bool bHelp = false;
 	FString Preset;
+	float Custody = -1.f;           // after BUSTED or WASTED: the custody (or hospital) screen, how far through it (0..1), or -1
+	float CustodyAlpha = 0.f;
+	FString CustodyTitle, CustodyFoot;
+	TArray<FString> CustodyLines;
 };
 
 UCLASS(NotPlaceable, Transient)
@@ -158,6 +162,9 @@ private:
 	void Busted();
 	void Wasted();
 	void EndOfChase(const FString& Text, int64 Fine);
+	void StartCustody(APlayerController* PC);
+	void UpdateCustody(APlayerController* PC, float Real);
+	void AddCharge(const TCHAR* Why);
 
 	// the police
 	void FindPoliceCars();
@@ -299,4 +306,15 @@ private:
 	bool bSearched = false;
 	float Reapplied = 0.f;
 	float SlowMo = 0.f;
+	// after BUSTED or WASTED (and the slow-motion moment): the custody or hospital screen, then out on the street where the game began
+	int32 CustodyKind = 0;                       // 0 none, 1 the cells, 2 hospital
+	float CustodyTime = -1.f, CustodyLength = 0.f;          // (-1: the slow-motion moment first)
+	bool bCustodyMoved = false;
+	int32 CustodyStars = 0;
+	int64 CustodyFine = 0;
+	TArray<FString> Charges, CustodyCharges;     // what this chase is for (from the reasons the wanted level went up)
+	int32 Arrests = 0, Deaths = 0;               // (kept between games: more arrests, longer inside)
+	FVector HomeLoc = FVector::ZeroVector;       // where the game began on foot: where you are let out
+	FRotator HomeRot = FRotator::ZeroRotator;
+	bool bHaveHome = false;
 };

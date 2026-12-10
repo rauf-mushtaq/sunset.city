@@ -135,9 +135,34 @@ int32 SSunsetCityHud::OnPaint(const FPaintArgs& Args, const FGeometry& G, const 
 		Text(S.Small, float(Size.X) * 0.5f, float(Size.Y) * 0.34f + 120.f * K, Font("Regular", 24.f), FLinearColor(1.f, 1.f, 1.f, FMath::Clamp(S.SmallTime, 0.f, 1.f)), 0.5f, L2);
 	}
 
+	// after BUSTED or WASTED: the custody desk (or the hospital) over a dark screen, then out on the street
+	if (S.Custody >= 0.f && S.CustodyAlpha > 0.f)
+	{
+		const int32 L4 = L2 + 2;
+		const float A = FMath::Clamp(S.CustodyAlpha, 0.f, 1.f);
+		const bool bJail = S.CustodyTitle.Contains(TEXT("CUSTODY"));
+		Box(0.f, 0.f, float(Size.X), float(Size.Y), FLinearColor(0.012f, 0.014f, 0.022f, 0.98f * A), L4);
+		const float Cx = float(Size.X) * 0.5f;
+		float Y = float(Size.Y) * 0.2f;
+		const FLinearColor Accent = bJail ? FLinearColor(0.55f, 0.68f, 1.f, A) : FLinearColor(0.95f, 0.35f, 0.32f, A);
+		Box(Cx - 220.f * K, Y - 18.f * K, 440.f * K, 3.f * K, Accent, L4 + 1);
+		Text(S.CustodyTitle, Cx, Y, Font("Bold", 56.f), FLinearColor(0.92f, 0.94f, 1.f, A), 0.5f, L4 + 1);
+		Y += 100.f * K;
+		for (const FString& Line : S.CustodyLines)
+		{
+			const bool bHead = Line == TEXT("CHARGES");
+			if (!Line.IsEmpty()) Text(Line, Cx, Y, Font(bHead ? "Bold" : "Regular", bHead ? 18.f : 24.f), bHead ? Accent : FLinearColor(1.f, 1.f, 1.f, 0.9f * A), 0.5f, L4 + 1);
+			Y += (Line.IsEmpty() ? 18.f : 38.f) * K;
+		}
+		const float BW = 520.f * K, BX = Cx - BW * 0.5f, BY = FMath::Max(Y + 30.f * K, float(Size.Y) * 0.78f);
+		Box(BX, BY, BW, 6.f * K, FLinearColor(1.f, 1.f, 1.f, 0.12f * A), L4 + 1);
+		Box(BX, BY, BW * FMath::Clamp(S.Custody, 0.f, 1.f), 6.f * K, Accent, L4 + 2);
+		Text(S.CustodyFoot, Cx, BY + 22.f * K, Font("Regular", 18.f), FLinearColor(1.f, 1.f, 1.f, 0.6f * A), 0.5f, L4 + 1);
+	}
+
 	// the keys (F1), as they are now
 	const FSunsetControls& C = D->GetControls();
-	if (S.bHelp && !C.bOpen)
+	if (S.bHelp && !C.bOpen && S.Custody < 0.f)
 	{
 		auto L = [&C](ESunsetAct A) { return C.Label(A); };
 		const TArray<FString> Lines = {
@@ -159,7 +184,7 @@ int32 SSunsetCityHud::OnPaint(const FPaintArgs& Args, const FGeometry& G, const 
 	// CONTROLS (F2): a list over a darkened, paused game
 	if (C.bOpen)
 	{
-		const int32 L3 = L2 + 4;
+		const int32 L3 = L2 + 6;
 		const FLinearColor Orange(1.f, 0.7f, 0.48f, 1.f), Dim(1.f, 1.f, 1.f, 0.55f), Bright(1.f, 1.f, 1.f, 0.95f);
 		Box(0.f, 0.f, float(Size.X), float(Size.Y), FLinearColor(0.02f, 0.01f, 0.05f, 0.78f), L3);
 		const float W = FMath::Min(float(Size.X) - 80.f * K, 1500.f * K), X0 = (float(Size.X) - W) * 0.5f;
@@ -207,5 +232,5 @@ int32 SSunsetCityHud::OnPaint(const FPaintArgs& Args, const FGeometry& G, const 
 		}
 		return L3 + 5;
 	}
-	return L2 + 2;
+	return L2 + 4;
 }

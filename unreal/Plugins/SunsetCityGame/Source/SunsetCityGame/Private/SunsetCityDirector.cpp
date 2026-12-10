@@ -16,6 +16,8 @@
 #include "Engine/StaticMesh.h"
 #include "Engine/World.h"
 #include "EngineUtils.h"
+#include "GameFramework/Character.h"
+#include "GameFramework/CharacterMovementComponent.h"
 #include "GameFramework/Pawn.h"
 #include "GameFramework/PlayerController.h"
 #include "GameFramework/WorldSettings.h"
@@ -147,6 +149,8 @@ void ASunsetCityDirector::EndPlay(const EEndPlayReason::Type Reason)
 		HudWidget.Reset();
 	}
 	if (SlowMo > 0.f && GetWorld()) UGameplayStatics::SetGlobalTimeDilation(GetWorld(), 1.f);
+	if (CustodyKind != 0 && IsValid(PlayerPawn))          // (ended in the cells: the character could move again)
+		if (ACharacter* Ch = Cast<ACharacter>(PlayerPawn)) if (UCharacterMovementComponent* CM = Ch->GetCharacterMovement()) CM->SetMovementMode(MOVE_Walking);
 	ReleaseHostage(true);
 	Super::EndPlay(Reason);
 }
@@ -183,6 +187,14 @@ void ASunsetCityDirector::Tick(float Dt)
 	}
 
 	ReadPlayer(PC);
+	if (!bHaveHome && bOnFoot && PlayerPawn)
+	{
+		// where the game began on foot: after the cells or the hospital, you are let out here
+		bHaveHome = true;
+		HomeLoc = PlayerLoc;
+		HomeRot = FRotator(0.f, PlayerPawn->GetActorRotation().Yaw, 0.f);
+	}
+	if (CustodyKind != 0 && CustodyTime >= 0.f) { UpdateCustody(PC, Real); return; }          // (the custody or hospital screen: nothing else runs)
 	ProgressTimer += Real;
 	if (ProgressTimer > 5.f) { ProgressTimer = 0.f; SaveProgress(); }
 	UpdateTrail();
@@ -221,7 +233,8 @@ void ASunsetCityDirector::Tick(float Dt)
 		if (SlowMo <= 0.f)
 		{
 			UGameplayStatics::SetGlobalTimeDilation(W, 1.f);
-			PC->ResetIgnoreMoveInput();
+			if (CustodyKind != 0) StartCustody(PC);
+			else PC->ResetIgnoreMoveInput();
 		}
 	}
 
@@ -367,6 +380,7 @@ void ASunsetCityDirector::UpdateHoldUp(float Dt)
 		const int64 Got = int64(FMath::RandRange(6, 35)) * 100;
 		AddMoney(Got);
 		HoldUp = -1.f;
+		AddCharge(TEXT("Armed robbery"));
 		if (Wanted < 2) SetWanted(2);
 		Say(TEXT("+") + Dollars(Got), TEXT("Now get away"));
 	}
@@ -380,7 +394,7 @@ void ASunsetCityDirector::UpdateHealth(float Dt)
 
 void ASunsetCityDirector::Hurt(float Amount)
 {
-	if (SlowMo > 0.f) return;
+	if (SlowMo > 0.f || CustodyKind != 0) return;
 	Health -= Amount;
 	if (SinceHurt > 0.6f && Amount >= 4.f && Health > 0.f) PlayAction(TEXT("Hit"));          // (only your own move: Lyra's is not copied)
 	SinceHurt = 0.f;
@@ -390,16 +404,28 @@ void ASunsetCityDirector::Hurt(float Amount)
 
 void ASunsetCityDirector::Busted()
 {
-	EndOfChase(TEXT("BUSTED"), FMath::Min<int64>(Money, 500 + Money / 10));
+	if (CustodyKind != 0) return;
+	CustodyKind = 1;
+	++Arrests;
+	// the fine: a tenth of what you have and five hundred, more for each arrest before (the lawyer is not free either)
+	EndOfChase(TEXT("BUSTED"), FMath::Min<int64>(Money, 500 + Money / 10 + 250 * FMath::Min(Arrests - 1, 8)));
 }
 
 void ASunsetCityDirector::Wasted()
 {
+	if (CustodyKind != 0) return;
+	CustodyKind = 2;
+	++Deaths;
 	EndOfChase(TEXT("WASTED"), FMath::Min<int64>(Money, 1000));
 }
 
 void ASunsetCityDirector::EndOfChase(const FString& Text, int64 Fine)
 {
+	CustodyStars = Wanted;
+	CustodyCharges = Charges;
+	CustodyFine = Fine;
+	CustodyTime = -1.f;
+	bCustodyMoved = false;
 	AddMoney(-Fine);
 	Say(Text, Fine > 0 ? FString::Printf(TEXT("It cost you %s"), *Dollars(Fine)) : FString());
 	Hud.BigTime = 4.f;
@@ -411,6 +437,129 @@ void ASunsetCityDirector::EndOfChase(const FString& Text, int64 Fine)
 	SlowMo = 2.5f;
 	UGameplayStatics::SetGlobalTimeDilation(GetWorld(), 0.25f);
 	if (APlayerController* PC = GetWorld()->GetFirstPlayerController()) PC->SetIgnoreMoveInput(true);
+}
+
+// ------------------------------------------------------------------------------------------------------------------------ the cells, the hospital
+
+// What a chase is for, from the reasons the wanted level went up: the charge sheet at the custody desk.
+void ASunsetCityDirector::AddCharge(const TCHAR* Why)
+{
+	static const TCHAR* Map[][2] = {
+		{ TEXT("(set from the console)"), nullptr },
+		{ TEXT("alarm"), TEXT("Armed robbery") },
+		{ TEXT("robbery"), TEXT("Armed robbery") },
+		{ TEXT("called the police"), TEXT("Firing a gun in the street") },
+		{ TEXT("saw you shoot"), TEXT("Firing a gun in the street") },
+		{ TEXT("shot at the police"), TEXT("Shooting at the police") },
+		{ TEXT("officer"), TEXT("Attacking a police officer") },
+		{ TEXT("police car"), TEXT("Wrecking a police car") },
+		{ TEXT("Murder"), TEXT("Murder") },
+		{ TEXT("Assault"), TEXT("Assault") },
+		{ TEXT("explosion"), TEXT("Causing an explosion") },
+		{ TEXT("Hostage"), TEXT("Taking a hostage") },
+	};
+	const FString W(Why);
+	FString Charge;
+	bool bFound = false;
+	for (const auto& M : Map)
+	{
+		if (!W.Contains(M[0])) continue;
+		bFound = true;
+		if (M[1]) Charge = M[1];
+		break;
+	}
+	if (!bFound) { Charge = W; int32 Colon; if (Charge.FindChar(TEXT(':'), Colon)) Charge.LeftInline(Colon); }
+	if (!Charge.IsEmpty() && Charges.Num() < 6) Charges.AddUnique(Charge);
+}
+
+// The slow-motion moment is over: the screen goes dark and the custody desk (or the hospital) takes over. The police cars go, the people who were
+// fighting calm down, and behind the dark screen you are taken back to where the game began.
+void ASunsetCityDirector::StartCustody(APlayerController* PC)
+{
+	const bool bJail = CustodyKind == 1;
+	CustodyTime = 0.f;
+	CustodyLength = bJail ? FMath::Min(7.f + 1.5f * float(CustodyStars) + 0.5f * float(FMath::Min(Arrests - 1, 8)), 18.f) : 6.f;
+	bCustodyMoved = false;
+	PC->SetIgnoreMoveInput(true);
+	PC->SetIgnoreLookInput(true);
+	for (int32 i = Cops.Num() - 1; i >= 0; --i) RemoveCop(i);
+	Trail.Reset();
+	for (FSunsetPerson& P : People) P.bFighting = false;
+	FightNear = -100.f;
+	ShotsHeard = 0;
+	CallDelay = -1.f;
+	Charges.Reset();
+	SaveProgress();
+
+	Hud.CustodyLines.Reset();
+	if (bJail)
+	{
+		Hud.CustodyTitle = TEXT("CENTRAL CUSTODY");
+		Hud.CustodyLines.Add(FString::Printf(TEXT("Arrest number %d.  Booked after a %d-star chase."), Arrests, FMath::Max(1, CustodyStars)));
+		Hud.CustodyLines.Add(TEXT(""));
+		Hud.CustodyLines.Add(TEXT("CHARGES"));
+		if (CustodyCharges.Num() == 0) Hud.CustodyLines.Add(TEXT("Resisting arrest"));
+		for (const FString& C : CustodyCharges) Hud.CustodyLines.Add(C);
+		Hud.CustodyLines.Add(TEXT(""));
+		const int32 Days = 1 + 2 * FMath::Max(1, CustodyStars) + FMath::Min(Arrests - 1, 10);
+		Hud.CustodyLines.Add(FString::Printf(TEXT("Held for %d days.  Fine and costs: %s"), Days, *Dollars(CustodyFine)));
+		Hud.CustodyLines.Add(TEXT("Your guns are given back to you as you leave, loaded."));
+	}
+	else
+	{
+		Hud.CustodyTitle = TEXT("GENERAL HOSPITAL");
+		Hud.CustodyLines.Add(TEXT("Brought in by ambulance.  Patched up and discharged."));
+		Hud.CustodyLines.Add(TEXT(""));
+		Hud.CustodyLines.Add(FString::Printf(TEXT("Hospital bill: %s"), *Dollars(CustodyFine)));
+		Hud.CustodyLines.Add(FString::Printf(TEXT("Times you have been brought in: %d"), Deaths));
+	}
+}
+
+void ASunsetCityDirector::UpdateCustody(APlayerController* PC, float Real)
+{
+	CustodyTime += Real;
+	const float Fade = 0.6f;
+	// behind the dark screen: taken to where the game began, and held still there while the city around it loads
+	if (!bCustodyMoved && CustodyTime >= Fade)
+	{
+		bCustodyMoved = true;
+		ACharacter* Ch = Cast<ACharacter>(PlayerPawn);
+		if (Ch && bHaveHome)
+		{
+			Ch->TeleportTo(HomeLoc, HomeRot);
+			PC->SetControlRotation(HomeRot);
+			if (UCharacterMovementComponent* CM = Ch->GetCharacterMovement()) { CM->StopMovementImmediately(); CM->DisableMovement(); }
+		}
+	}
+	// walk out early (after a few seconds): Enter, Space, the left mouse button or the controller's bottom face button
+	const bool bSkip = PC->WasInputKeyJustPressed(EKeys::Enter) || PC->WasInputKeyJustPressed(EKeys::SpaceBar)
+		|| PC->WasInputKeyJustPressed(EKeys::LeftMouseButton) || PC->WasInputKeyJustPressed(EKeys::Gamepad_FaceButton_Bottom);
+	const float SkipAfter = 3.5f;
+	if (bSkip && CustodyTime > SkipAfter) CustodyTime = FMath::Max(CustodyTime, CustodyLength - Fade);
+
+	Hud.Custody = FMath::Clamp(CustodyTime / FMath::Max(0.1f, CustodyLength), 0.f, 1.f);
+	Hud.CustodyAlpha = FMath::Clamp(CustodyTime / Fade, 0.f, 1.f) * FMath::Clamp((CustodyLength - CustodyTime) / Fade, 0.f, 1.f);
+	const TCHAR* Button = Controls.bPs ? TEXT("Cross") : TEXT("A");
+	Hud.CustodyFoot = CustodyTime > SkipAfter ? FString::Printf(TEXT("Enter, Space or %s: %s"), Button, CustodyKind == 1 ? TEXT("walk out") : TEXT("leave"))
+		: FString(CustodyKind == 1 ? TEXT("Being processed...") : TEXT("Being treated..."));
+	Hud.Wanted = 0;
+	Hud.Progress = -1.f;
+	Hud.Hurt = 0.f;
+	Hud.Health = Health;
+	Hud.Money = Money;
+	if (CustodyTime < CustodyLength) return;
+
+	// out again
+	const bool bJail = CustodyKind == 1;
+	CustodyKind = 0;
+	CustodyTime = -1.f;
+	Hud.Custody = -1.f;
+	Hud.CustodyAlpha = 0.f;
+	if (ACharacter* Ch = Cast<ACharacter>(PlayerPawn))
+		if (UCharacterMovementComponent* CM = Ch->GetCharacterMovement()) CM->SetMovementMode(MOVE_Walking);
+	PC->ResetIgnoreMoveInput();
+	PC->ResetIgnoreLookInput();
+	Say(bJail ? TEXT("RELEASED") : TEXT("DISCHARGED"), bJail ? TEXT("Keep your head down for a while") : TEXT("Try not to come back"));
 }
 
 // Rounds and grenades are kept between games (a magazine of 6 and 36 spare stay that way), so a restart is not a free refill.
@@ -432,13 +581,17 @@ void ASunsetCityDirector::LoadProgress()
 			Grenades = FMath::Clamp(FCString::Atoi(*P[12]), 0, 20);
 		}
 	}
+	GConfig->GetInt(Section, TEXT("Arrests"), Arrests, GGameUserSettingsIni);
+	GConfig->GetInt(Section, TEXT("Deaths"), Deaths, GGameUserSettingsIni);
+	Arrests = FMath::Max(0, Arrests);
+	Deaths = FMath::Max(0, Deaths);
 	SavedSig = 0;
 }
 
 void ASunsetCityDirector::SaveProgress()
 {
 	if (!GConfig) return;
-	int32 Sig = Grenades * 31 + Weapon;
+	int32 Sig = Grenades * 31 + Weapon + Arrests * 7919 + Deaths * 104729;
 	for (int32 i = 0; i < 6; ++i) Sig = Sig * 17 + Mag[i] * 3 + Spare[i];
 	if (Sig == SavedSig) return;
 	SavedSig = Sig;
@@ -447,6 +600,8 @@ void ASunsetCityDirector::SaveProgress()
 	for (int32 i = 0; i < 6; ++i) V += FString::Printf(TEXT("%d,"), Spare[i]);
 	V += FString::Printf(TEXT("%d"), Grenades);
 	GConfig->SetString(Section, TEXT("Ammo"), *V, GGameUserSettingsIni);
+	GConfig->SetInt(Section, TEXT("Arrests"), Arrests, GGameUserSettingsIni);
+	GConfig->SetInt(Section, TEXT("Deaths"), Deaths, GGameUserSettingsIni);
 	GConfig->Flush(false, GGameUserSettingsIni);
 }
 
@@ -475,6 +630,8 @@ void ASunsetCityDirector::SetWanted(int32 Stars, const TCHAR* Why)
 	const bool bUp = Stars > Wanted;
 	Wanted = Stars;
 	if (Why) Note(Why);
+	if (bUp && Why) AddCharge(Why);
+	if (Stars == 0) Charges.Reset();
 	if (bUp && bSearched && PoliceCarClasses.Num() == 0) Note(TEXT("No car was found for the police: see the log, or name one with sc.PoliceCar"));
 }
 
@@ -884,6 +1041,7 @@ void ASunsetCityDirector::WreckCop(FSunsetCop& Cop)
 	if (Cop.Siren) Cop.Siren->SetSiren(false);
 	if (Cop.Move) { Cop.Move->SetThrottleInput(0.f); Cop.Move->SetHandbrakeInput(true); }
 	Note(TEXT("Police car out of action"));
+	if (Wanted > 0) AddCharge(TEXT("Wrecking a police car"));
 	if (Wanted > 0 && GetWorld()->GetTimeSeconds() - LastStarUp > 15.f) SetWanted(Wanted + 1);
 }
 
