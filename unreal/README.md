@@ -9,6 +9,7 @@ City Sample supplies the graphics: about 4 km² of Nanite buildings down to the 
   - They are City Sample's own drivable cars, with a light bar whose red and blue lamps flash and light up the street and buildings, plus a siren that is heard in 3D.
   - They follow the way you went (anywhere you went, a car can go). They feel their way round what is in the way, back out when stuck, and turn round when you are behind them.
   - At one star they try to arrest you: stand still next to one that has pulled up and you are **busted**. From two stars they shoot.
+  - **Officers on foot**: a car that stops near you while you are on foot lets out up to two officers with pistols. At one star they run in to arrest you; from two they keep their distance and shoot. They follow where they last saw you, then the way you went, and walk back to their car when you drive off or the chase is over. Hurting one is two stars; killing one is three.
   - They only shoot when they can see you, so **never through a wall**. Each shot first checks for a clear line from the car to you.
   - You lose them by staying out of their sight long enough.
   - Shoot a police car eight times and it is out of action, which earns another star.
@@ -17,6 +18,7 @@ City Sample supplies the graphics: about 4 km² of Nanite buildings down to the 
   - Shots have a tracer, a muzzle flash that lights the street, a gunshot with an echo off the buildings, and they push physics objects.
 - **Hold-ups.** Face any shop front or cash machine and press E, then stay close for seven seconds. The alarm goes off after two. Each place can be held up once every five minutes.
 - **Money** is kept between games. Being busted or wasted costs some of it.
+- **Busted or wasted**: after a slow-motion moment, the screen goes dark. You see the custody desk with your charges (from what raised the wanted level), the days held and the fine, or the hospital and its bill. Then you are let out where the game began. Each arrest makes the fine and the wait a little longer. After a few seconds, Enter, Space or Cross skips it.
 - **A HUD**: money, wanted stars (they blink while the police cannot see you), health, rounds, a crosshair, the hold-up and arrest bars, BUSTED and WASTED. F1 shows the keys; F2 changes them (and City Sample's own).
 - **Graphics presets for an RTX 40 or 50 series card.** F10 switches between them, and the choice is remembered.
 
@@ -31,8 +33,8 @@ City Sample supplies the graphics: about 4 km² of Nanite buildings down to the 
 > **Where it stands: written without a Windows machine, so check it as you go.**
 >
 > - There is no Unreal Engine, City Sample or Windows where this is written, so the C++ has been compiled only on your PC, by the build step of `SunsetCity.bat`. Each time something new is added, expect a compile error or two on the first build; send the report (on the desktop) and it gets fixed.
-> - Written but not yet seen working on a real PC: the armed animation (where the gun sits in the hand, how the upper body blends), your own motion-capture import, the CONTROLS screen (F2) and changing City Sample's own keys, the low-memory settings for 8 GB cards, and finding the newest plugin files on GitHub.
-> - Things about City Sample that were assumed and still need seeing: that its drivable cars are blueprints whose names end in `_Sandbox` with Chaos vehicle movement (and drive with no driver once `SetRequiresControllerForInputs(false)` is called), that the player character has a `hand_r` bone, and that City Sample's own keys leave the ones used here free.
+> - Written but not yet seen working on a real PC: the armed animation (where the gun sits in the hand, how the upper body blends), your own motion-capture import, the CONTROLS screen (F2) and changing City Sample's own keys, the low-memory settings for 8 GB cards, finding the newest plugin files on GitHub, the custody and hospital screen (and being moved back to where the game began while it is dark), and the officers on foot (how they walk round things, their colour, and where the pistol sits).
+> - Things about City Sample and Lyra that were assumed and still need seeing: that City Sample's drivable cars are blueprints whose names end in `_Sandbox` with Chaos vehicle movement (and drive with no driver once `SetRequiresControllerForInputs(false)` is called), that the player character has a `hand_r` bone, that City Sample's own keys leave the ones used here free, and that Lyra's mannequin is called `SKM_Manny` (the officers are that mannequin; without it there are no officers on foot, only the cars).
 > - What *is* tested by a machine is the one-click script's own steps, on a made-up City Sample folder and a stand-in engine (`Tests/oneclick-tests.ps1`), here and on a real Windows machine in the `windows-oneclick` workflow.
 
 ## What is in it besides the wanted level
@@ -40,7 +42,7 @@ City Sample supplies the graphics: about 4 km² of Nanite buildings down to the 
 - **Weapons and fighting** (on foot): fists, pistol, submachine gun, shotgun, rocket launcher, knife, grenades, kicks, ducking, hostages. Lyra's gun models and animations are copied in from the Lyra sample (the script does that if you have it), and your own motion capture can be dropped in (`C:\SunsetCity\MyMoves`).
 - **People** near you can be hurt, knocked down or killed, and about one in nine carries a pistol and fights back.
 - **Controls you can change** (F2), and a PS5 controller (see below).
-- **Kept between games:** money, the gun in hand, ammunition and grenades.
+- **Kept between games:** money, the gun in hand, ammunition and grenades, and how many times you have been arrested or taken to hospital.
 
 ## What it does not do (yet)
 
@@ -117,6 +119,7 @@ Console commands (open the console with `` ` ``):
 | `sc.Wanted 3` | Sets the stars. |
 | `sc.Money 5000` | Adds money. |
 | `sc.MaxCops 6` | The most police cars at once. |
+| `sc.MaxOfficers 8` | The most police officers on foot at once (0: none). |
 | `sc.PoliceCar /Game/Some/Folder/BP_Car.BP_Car_C` | Picks a different police car. |
 | `sc.Enable 0` | Plain City Sample. |
 | `sc.AnyMap 1` | Starts the game on other maps too. |
@@ -138,7 +141,11 @@ For the ray-traced presets, check that **Project Settings > Rendering** has **Su
 | `tools/SunsetCity.ps1` | The one-click script, for Windows PowerShell 5.1. |
 | `Plugins/SunsetCityGame` | The plugin. `files.txt` lists its files for the script to download. |
 | `SunsetCitySubsystem` | Starts the game on City Sample's cities. |
-| `SunsetCityDirector` | The game: player, wanted level, police, pistol, hold-ups. |
+| `SunsetCityDirector` | The game: player, wanted level, police cars, hold-ups, the custody and hospital screen, what is kept between games. |
+| `SunsetCityOfficers` | The police on foot. |
+| `SunsetCityCombat` | The weapons, people who are hurt or fight back, grenades, rockets, hostages. |
+| `SunsetCityLyra`, `SunsetCityArmedAnim` | Lyra's gun models and animations, and the animation while a gun is in hand. |
+| `SunsetCityBinds` | The changeable controls (F2). |
 | `SunsetCityGraphics` | The presets and the look. |
 | `SunsetCityHud` | The HUD (Slate). |
 | `SunsetCitySynth` | The siren and gunshots, made by code. |

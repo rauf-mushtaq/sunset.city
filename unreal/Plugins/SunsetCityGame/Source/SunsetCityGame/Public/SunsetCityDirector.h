@@ -7,7 +7,8 @@
 //   A wanted level of one to five stars: gunfire that is heard, shooting at the police and hold-ups raise it. Police cars (City Sample's
 //   own cars with a light bar, flashing red and blue lights and a siren) come for you, following the way you went. At one star they try to
 //   arrest you (stay still next to one and you are busted); from two stars they shoot, but only when they can see you: never through a wall.
-//   Get out of their sight long enough and they lose you.
+//   Get out of their sight long enough and they lose you. A car that stops near you lets out officers on foot (SunsetCityOfficers.cpp).
+//   Busted or wasted: the custody desk (the charges, the fine) or the hospital, then out where the game began.
 //   9 or F10 changes the graphics preset (Fast, Ultra, Cinematic); H or F1 shows the keys; F2 (or holding Create on the controller) changes them.
 #pragma once
 
@@ -48,6 +49,24 @@ struct FSunsetCop
 	int32 TrailIndex = -1;
 	float StuckTime = 0.f, ReverseTime = 0.f, ReverseSteer = 0.f, ShotTimer = 1.5f, Idle = 0.f, Flash = 0.f;
 	bool bWrecked = false, bSees = false;
+	int32 Dropped = 0;           // officers who got out on foot (the car waits, parked, until they are back in)
+	int32 Back = 0;              // (of those, how many are back in)
+	float DropWait = 0.f;
+};
+
+// A police officer on foot, out of a police car that has stopped near you (SunsetCityOfficers.cpp): Lyra's mannequin with a pistol.
+USTRUCT()
+struct FSunsetOfficer
+{
+	GENERATED_BODY()
+
+	UPROPERTY() TObjectPtr<ACharacter> Body = nullptr;
+	UPROPERTY() TObjectPtr<USkeletalMeshComponent> Gun = nullptr;
+	UPROPERTY() TObjectPtr<APawn> Car = nullptr;            // the car they came in (they go back to it)
+	float Health = 100.f;
+	bool bDown = false, bSees = false;
+	float ShotTimer = 1.5f, Idle = 0.f, StuckTime = 0.f, Strafe = 0.f, StrafeTime = 0.f, NextStrafe = 3.f;
+	FVector LastSeen = FVector::ZeroVector;                  // where they last saw you (they go there, then along the way you went)
 };
 
 USTRUCT()
@@ -219,6 +238,17 @@ private:
 	void UpdateArmed();
 	void Disarm();
 
+	// police on foot (SunsetCityOfficers.cpp): out of a car that has stopped near you; at one star they come to arrest you, from two they shoot
+	void UpdateOfficers(float Dt);
+	void DropOfficers(FSunsetCop& Cop);
+	ACharacter* SpawnOfficer(const FVector& Ground, float Yaw, USkeletalMeshComponent*& OutGun);
+	float WalkOfficer(FSunsetOfficer& Off, const FVector& Target, float Speed, float Dt);
+	void OfficerShoots(FSunsetOfficer& Off, float Dist);
+	bool HurtOfficer(AActor* A, float Damage, const FVector& Push, const FVector& At);
+	FSunsetOfficer* OfficerOf(const AActor* A);
+	int32 CrewOut(const APawn* Car) const;
+	void RemoveOfficer(int32 Index);
+
 	// effects
 	void Tracer(const FVector& From, const FVector& To, bool bPlayer);
 	void UpdateEffects(float Dt);
@@ -232,6 +262,7 @@ private:
 	bool OnCamera(const FVector& At) const;
 
 	UPROPERTY() TArray<FSunsetCop> Cops;
+	UPROPERTY() TArray<FSunsetOfficer> Officers;
 	UPROPERTY() TArray<FSunsetTracer> Tracers;
 	UPROPERTY() TArray<TSubclassOf<APawn>> PoliceCarClasses;
 	UPROPERTY() TObjectPtr<UStaticMesh> Cube = nullptr;
@@ -317,4 +348,5 @@ private:
 	FVector HomeLoc = FVector::ZeroVector;       // where the game began on foot: where you are let out
 	FRotator HomeRot = FRotator::ZeroRotator;
 	bool bHaveHome = false;
+	bool bOfficerNote = false;                   // (said once: police on foot, or why there are none)
 };

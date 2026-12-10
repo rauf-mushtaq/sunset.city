@@ -523,6 +523,7 @@ $LyraWants = [ordered]@{
     'HoldRifle'     = @('MM_Rifle_Idle_Hipfire', 'MM_Rifle_Idle*')
     'AimPistol'     = @('MM_Pistol_Idle_ADS', 'MM_Pistol_ADS*', 'MM_*Pistol*ADS*')
     'AimRifle'      = @('MM_Rifle_Idle_ADS', 'MM_Rifle_ADS*', 'MM_*Rifle*ADS*')
+    'BodyManny'     = @('SKM_Manny', 'SKM_Manny_Simple', 'SKM_Quinn', 'SKM_Quinn_Simple')
 }
 foreach ($w in @('Pistol', 'Rifle')) {
     foreach ($d in @(@('Fwd', 'Fwd'), @('Bwd', 'Bwd'), @('Left', 'Left'), @('Right', 'Right'))) {

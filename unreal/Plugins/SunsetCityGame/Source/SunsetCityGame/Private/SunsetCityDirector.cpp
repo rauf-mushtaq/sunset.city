@@ -150,8 +150,9 @@ void ASunsetCityDirector::EndPlay(const EEndPlayReason::Type Reason)
 	}
 	if (SlowMo > 0.f && GetWorld()) UGameplayStatics::SetGlobalTimeDilation(GetWorld(), 1.f);
 	if (CustodyKind != 0 && IsValid(PlayerPawn))          // (ended in the cells: the character could move again)
-		if (ACharacter* Ch = Cast<ACharacter>(PlayerPawn)) if (UCharacterMovementComponent* CM = Ch->GetCharacterMovement()) CM->SetMovementMode(MOVE_Walking);
+		if (ACharacter* Ch = Cast<ACharacter>(PlayerPawn.Get())) if (UCharacterMovementComponent* CM = Ch->GetCharacterMovement()) CM->SetMovementMode(MOVE_Walking);
 	ReleaseHostage(true);
+	for (int32 i = Officers.Num() - 1; i >= 0; --i) RemoveOfficer(i);
 	Super::EndPlay(Reason);
 }
 
@@ -218,9 +219,10 @@ void ASunsetCityDirector::Tick(float Dt)
 		const FVector L = C.Car->GetActorLocation();
 		const float Dist = FVector::Dist(L, PlayerLoc);
 		const bool bSeen = OnCamera(L + FVector(0, 0, 150));
-		const bool bDone = C.bWrecked || Wanted == 0;
+		const bool bDone = (C.bWrecked || Wanted == 0) && CrewOut(C.Car) == 0;          // (not while its officers are still out on foot)
 		if ((bDone && C.Idle > 4.f && !bSeen) || (bDone && C.Idle > 90.f && Dist > 6000.f) || (Dist > 25000.f && !bSeen)) RemoveCop(i);
 	}
+	UpdateOfficers(Dt);
 
 	UpdateWanted(Dt);
 	UpdateHealth(Dt);
@@ -451,6 +453,7 @@ void ASunsetCityDirector::AddCharge(const TCHAR* Why)
 		{ TEXT("called the police"), TEXT("Firing a gun in the street") },
 		{ TEXT("saw you shoot"), TEXT("Firing a gun in the street") },
 		{ TEXT("shot at the police"), TEXT("Shooting at the police") },
+		{ TEXT("Officer down"), TEXT("Killing a police officer") },
 		{ TEXT("officer"), TEXT("Attacking a police officer") },
 		{ TEXT("police car"), TEXT("Wrecking a police car") },
 		{ TEXT("Murder"), TEXT("Murder") },
@@ -482,7 +485,6 @@ void ASunsetCityDirector::StartCustody(APlayerController* PC)
 	bCustodyMoved = false;
 	PC->SetIgnoreMoveInput(true);
 	PC->SetIgnoreLookInput(true);
-	for (int32 i = Cops.Num() - 1; i >= 0; --i) RemoveCop(i);
 	Trail.Reset();
 	for (FSunsetPerson& P : People) P.bFighting = false;
 	FightNear = -100.f;
@@ -523,7 +525,9 @@ void ASunsetCityDirector::UpdateCustody(APlayerController* PC, float Real)
 	if (!bCustodyMoved && CustodyTime >= Fade)
 	{
 		bCustodyMoved = true;
-		ACharacter* Ch = Cast<ACharacter>(PlayerPawn);
+		for (int32 i = Cops.Num() - 1; i >= 0; --i) RemoveCop(i);
+		for (int32 i = Officers.Num() - 1; i >= 0; --i) RemoveOfficer(i);
+		ACharacter* Ch = Cast<ACharacter>(PlayerPawn.Get());
 		if (Ch && bHaveHome)
 		{
 			Ch->TeleportTo(HomeLoc, HomeRot);
@@ -555,7 +559,7 @@ void ASunsetCityDirector::UpdateCustody(APlayerController* PC, float Real)
 	CustodyTime = -1.f;
 	Hud.Custody = -1.f;
 	Hud.CustodyAlpha = 0.f;
-	if (ACharacter* Ch = Cast<ACharacter>(PlayerPawn))
+	if (ACharacter* Ch = Cast<ACharacter>(PlayerPawn.Get()))
 		if (UCharacterMovementComponent* CM = Ch->GetCharacterMovement()) CM->SetMovementMode(MOVE_Walking);
 	PC->ResetIgnoreMoveInput();
 	PC->ResetIgnoreLookInput();
@@ -907,6 +911,13 @@ void ASunsetCityDirector::DriveCop(FSunsetCop& Cop, float Dt)
 		return;
 	}
 	Cop.Idle = 0.f;
+	if (Cop.Dropped > 0)
+	{
+		// its officers are out on foot (SunsetCityOfficers.cpp): parked, lights on, until they are back in
+		M->SetThrottleInput(0.f); M->SetBrakeInput(0.f); M->SetSteeringInput(0.f); M->SetHandbrakeInput(true);
+		Cop.bSees = false;
+		return;
+	}
 
 	// can they see you? (a clear line from the car's roof to your head: walls, buildings and other cars are in the way)
 	Cop.bSees = !bOtherPawn && Dist < 9000.f && Clear(L + FVector(0, 0, 140), PlayerEye, Car, PlayerPawn.Get());

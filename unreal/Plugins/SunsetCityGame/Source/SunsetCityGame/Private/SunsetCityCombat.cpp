@@ -341,6 +341,7 @@ FSunsetPerson& ASunsetCityDirector::PersonOf(AActor* A)
 void ASunsetCityDirector::HurtPerson(AActor* A, float Damage, const FVector& Push, const FVector& At, bool bKnockOutOnly)
 {
 	if (!A) return;
+	if (HurtOfficer(A, Damage, Push, At)) return;          // (a police officer on foot: SunsetCityOfficers.cpp)
 	FSunsetPerson& P = PersonOf(A);
 	if (P.bDown) { FallDown(A, Push, At); return; }          // (a body still moves when it is hit)
 	P.Health -= Damage;
@@ -422,7 +423,7 @@ void ASunsetCityDirector::UpdatePeople(float Dt)
 		for (const FOverlapResult& R : Near)
 		{
 			AActor* A = R.GetActor();
-			if (!IsPerson(A) || A == Hostage.Get()) continue;
+			if (!IsPerson(A) || A == Hostage.Get() || OfficerOf(A)) continue;
 			if ((GetTypeHash(A->GetFName()) % 9u) != 0u) continue;
 			FSunsetPerson& P = PersonOf(A);
 			if (!P.bDown && !P.bFighting && Clear(A->GetActorLocation() + FVector(0, 0, 60), PlayerEye, A, PlayerPawn.Get()))
@@ -720,7 +721,7 @@ void ASunsetCityDirector::ToggleHostage()
 	for (const FOverlapResult& R : Near)
 	{
 		AActor* A = R.GetActor();
-		if (!IsPerson(A)) continue;
+		if (!IsPerson(A) || OfficerOf(A)) continue;          // (not a police officer)
 		FSunsetPerson* P = nullptr;
 		for (FSunsetPerson& X : People) if (X.Actor.Get() == A) P = &X;
 		if (P && P->bDown) continue;
