@@ -7,7 +7,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
-const FILES = ['walls', 'hostage', 'search', 'steps', 'doors', 'robbery', 'shops', 'perf', 'map', 'sites', 'bigmap', 'bench', 'audio', 'smoke', 'cars', 'graphics', 'water', 'rooms', 'melee', 'moves', 'gym', 'buildings', 'dealer', 'stop', 'police', 'rides', 'roofs', 'anycar', 'brawl', 'heist', 'story', 'wrecks', 'newcity', 'weather', 'patrols', 'life', 'gunshop', 'street', 'input', 'launcher'];
+const FILES = ['walls', 'hostage', 'search', 'steps', 'doors', 'robbery', 'shops', 'perf', 'map', 'sites', 'bigmap', 'bench', 'audio', 'smoke', 'cars', 'graphics', 'water', 'rooms', 'melee', 'moves', 'gym', 'buildings', 'dealer', 'stop', 'police', 'rides', 'roofs', 'anycar', 'brawl', 'heist', 'story', 'wrecks', 'newcity', 'weather', 'patrols', 'life', 'gunshop', 'street', 'input', 'launcher', 'unrealcode'];
 const want = process.argv.slice(2), unknown = want.filter(n => !FILES.includes(n));
 if (unknown.length) { console.error('no such test file: ' + unknown.join(', ') + '   (there are: ' + FILES.join(', ') + ')'); process.exit(2); }
 

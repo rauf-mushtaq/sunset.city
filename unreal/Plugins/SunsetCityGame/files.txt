@@ -10,11 +10,14 @@ Source/SunsetCityGame/Private/SunsetCityHud.cpp
 Source/SunsetCityGame/Private/SunsetCityHud.h
 Source/SunsetCityGame/Private/SunsetCityLyra.cpp
 Source/SunsetCityGame/Private/SunsetCityOfficers.cpp
+Source/SunsetCityGame/Private/SunsetCityRadio.cpp
+Source/SunsetCityGame/Private/SunsetCityStreet.cpp
 Source/SunsetCityGame/Private/SunsetCitySubsystem.cpp
 Source/SunsetCityGame/Private/SunsetCitySynth.cpp
 Source/SunsetCityGame/Public/SunsetCityBinds.h
 Source/SunsetCityGame/Public/SunsetCityDirector.h
 Source/SunsetCityGame/Public/SunsetCityGraphics.h
+Source/SunsetCityGame/Public/SunsetCityRadio.h
 Source/SunsetCityGame/Public/SunsetCitySubsystem.h
 Source/SunsetCityGame/Public/SunsetCitySynth.h
 Source/SunsetCityGame/SunsetCityGame.Build.cs

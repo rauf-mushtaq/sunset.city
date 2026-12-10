@@ -26,12 +26,15 @@ namespace SunsetControls
 			{ TEXT("Kick"), TEXT("Kick"), EKeys::Q, FKey(), EKeys::Gamepad_FaceButton_Right },
 			{ TEXT("Grenade"), TEXT("Throw a grenade"), EKeys::G, FKey(), EKeys::Gamepad_RightShoulder },
 			{ TEXT("Hostage"), TEXT("Grab a hostage / let go"), EKeys::T, FKey(), EKeys::Gamepad_DPad_Down },
-			{ TEXT("HoldUp"), TEXT("Hold up a shop or cash machine"), EKeys::E, FKey(), EKeys::Gamepad_DPad_Up },
+			{ TEXT("HoldUp"), TEXT("Hold up a shop (a gun out) or buy (fists)"), EKeys::E, FKey(), EKeys::Gamepad_DPad_Up },
 			{ TEXT("NextWeapon"), TEXT("Next weapon"), EKeys::MouseScrollUp, FKey(), EKeys::Gamepad_DPad_Right },
 			{ TEXT("PrevWeapon"), TEXT("Previous weapon"), EKeys::MouseScrollDown, FKey(), EKeys::Gamepad_DPad_Left },
 			{ TEXT("Duck"), TEXT("Duck"), EKeys::LeftControl, FKey(), EKeys::Gamepad_RightThumbstick },
 			{ TEXT("Help"), TEXT("Show the keys"), EKeys::F1, EKeys::H, FKey() },
 			{ TEXT("Graphics"), TEXT("Change the graphics"), EKeys::F10, EKeys::Nine, FKey() },
+			{ TEXT("Mark"), TEXT("Mark the spot you look at on the radar"), EKeys::M, FKey(), FKey() },
+			{ TEXT("Jobs"), TEXT("Jobs (the phone)"), EKeys::J, FKey(), FKey() },
+			{ TEXT("Radio"), TEXT("Next radio station"), EKeys::N, FKey(), FKey() },
 		};
 		return D[i];
 	}

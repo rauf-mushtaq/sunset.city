@@ -9,6 +9,7 @@
 //   arrest you (stay still next to one and you are busted); from two stars they shoot, but only when they can see you: never through a wall.
 //   Get out of their sight long enough and they lose you. A car that stops near you lets out officers on foot (SunsetCityOfficers.cpp).
 //   Busted or wasted: the custody desk (the charges, the fine) or the hospital, then out where the game began.
+//   With your fists, E at a shop front is the shop; J the jobs; M a waypoint on the radar; N the car radio (SunsetCityStreet.cpp, SunsetCityRadio.cpp).
 //   9 or F10 changes the graphics preset (Fast, Ultra, Cinematic); H or F1 shows the keys; F2 (or holding Create on the controller) changes them.
 #pragma once
 
@@ -32,6 +33,7 @@ class UAnimInstance;
 class USkeletalMeshComponent;
 class USunsetArmedAnim;
 class ACharacter;
+class USunsetCityRadio;
 
 USTRUCT()
 struct FSunsetCop
@@ -122,6 +124,14 @@ struct FSunsetBlast
 	float Life = 0.f;
 };
 
+// Something on the radar.
+enum class ESunsetBlip : uint8 { CopRed, CopBlue, CopOff, Officer, Armed, Target, Waypoint, Home };
+struct FSunsetBlip
+{
+	FVector2D At = FVector2D::ZeroVector;      // (in the camera's frame: x to the right, y down the screen, in cm from the player)
+	ESunsetBlip Kind = ESunsetBlip::Home;
+};
+
 // What the HUD shows (filled in every frame).
 struct FSunsetHudState
 {
@@ -129,6 +139,7 @@ struct FSunsetHudState
 	int32 Wanted = 0;
 	bool bSeen = false;
 	float Health = 100.f;
+	float Armour = 0.f;
 	int32 Ammo = 12;
 	int32 Spare = 0;             // rounds left to reload with (-1: no limit)
 	bool bShowAmmo = true;       // (not for the fists and the knife)
@@ -151,6 +162,22 @@ struct FSunsetHudState
 	float CustodyAlpha = 0.f;
 	FString CustodyTitle, CustodyFoot;
 	TArray<FString> CustodyLines;
+	// the radar (bottom left): what is around, and the way you came
+	TArray<FSunsetBlip> Blips;
+	TArray<FVector2D> RadarTrail;
+	float RadarRange = 12000.f;                // (cm from the centre to the edge)
+	float RadarHeading = 0.f;                  // (which way the player faces, in degrees from straight up)
+	bool bRadar = true;
+	FString Waypoint;                          // "WAYPOINT 340 m" (empty: none)
+	FString Job;                               // the job under way and how it is going (empty: none)
+	FString Radio;                             // the station, for a moment after it changes
+	float RadioTime = 0.f;
+	// a menu over the paused game: the shop, the jobs
+	bool bMenu = false;
+	FString MenuTitle, MenuFoot, MenuMessage;
+	TArray<FString> MenuItems, MenuPrices;
+	TArray<bool> MenuDim;
+	int32 MenuCursor = 0;
 };
 
 UCLASS(NotPlaceable, Transient)
@@ -249,6 +276,22 @@ private:
 	int32 CrewOut(const APawn* Car) const;
 	void RemoveOfficer(int32 Index);
 
+	// the shop, jobs, the radar and its waypoint, the radio and the controller's vibration (SunsetCityStreet.cpp)
+	void StreetKeys(APlayerController* PC);
+	void Rumble(float Strength, float Seconds, bool bHeavy);
+	void OpenMenu(APlayerController* PC, int32 Kind);
+	bool MenuTick(APlayerController* PC);
+	void CloseMenu(APlayerController* PC);
+	void BuildMenu();
+	void MenuChoose(int32 Index);
+	void StartJob(int32 Which);
+	void UpdateJob(float Dt);
+	void EndJob(bool bDone, const FString& Why);
+	bool FindJobSpot(FVector& Out) const;
+	void MarkWaypoint();
+	void UpdateRadio(float Real);
+	void FillRadar();
+
 	// effects
 	void Tracer(const FVector& From, const FVector& To, bool bPlayer);
 	void UpdateEffects(float Dt);
@@ -263,6 +306,8 @@ private:
 
 	UPROPERTY() TArray<FSunsetCop> Cops;
 	UPROPERTY() TArray<FSunsetOfficer> Officers;
+	UPROPERTY() TObjectPtr<USunsetCityRadio> CarRadio = nullptr;
+	UPROPERTY() TWeakObjectPtr<AActor> JobMark;              // (the marked man, for that job)
 	UPROPERTY() TArray<FSunsetTracer> Tracers;
 	UPROPERTY() TArray<TSubclassOf<APawn>> PoliceCarClasses;
 	UPROPERTY() TObjectPtr<UStaticMesh> Cube = nullptr;
@@ -349,4 +394,15 @@ private:
 	FRotator HomeRot = FRotator::ZeroRotator;
 	bool bHaveHome = false;
 	bool bOfficerNote = false;                   // (said once: police on foot, or why there are none)
+	// SunsetCityStreet.cpp
+	float Armour = 0.f;                          // body armour (from the shop): takes two thirds of each hit until it is used up
+	int32 RadioStation = 0;                      // (-1: off; kept between games)
+	float RadioLoud = 0.f;
+	int32 MenuKind = 0, MenuCursor = 0;          // (0 no menu, 1 the shop, 2 the jobs)
+	FString MenuMessage;
+	int32 Job = -1, JobCount = 0;                // the job under way (-1: none), and how far it has got
+	float JobTime = 0.f;
+	FVector JobSpot = FVector::ZeroVector;
+	FVector WaypointAt = FVector::ZeroVector;
+	bool bWaypoint = false;
 };

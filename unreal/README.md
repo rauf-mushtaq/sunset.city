@@ -16,7 +16,12 @@ City Sample supplies the graphics: about 4 km² of Nanite buildings down to the 
 - **A pistol.**
   - Left mouse fires, right mouse aims (the camera comes in) and R reloads. It works only on foot.
   - Shots have a tracer, a muzzle flash that lights the street, a gunshot with an echo off the buildings, and they push physics objects.
-- **Hold-ups.** Face any shop front or cash machine and press E, then stay close for seven seconds. The alarm goes off after two. Each place can be held up once every five minutes.
+- **Hold-ups.** With a gun out, face any shop front or cash machine and press E, then stay close for seven seconds. The alarm goes off after two. Each place can be held up once every five minutes.
+- **The shop.** With your fists (no gun out), E at a shop front opens the shop over the paused game: rounds, grenades, body armour (it takes two thirds of each hit until it is used up) and a first aid kit. It will not serve you while the police are after you.
+- **Jobs** (J, the phone), one at a time, for money: two hold-ups in five minutes; get three stars and lose them; take down a marked, armed person nearby; get a car to a marked spot in three minutes. Being busted or wasted ends the job.
+- **A radar** (bottom left; up is where the camera looks). It shows the way you came, police cars (flashing), officers on foot, armed people fighting you, the job's mark, your waypoint and where the game began. **M** marks the spot you are looking at (up to 300 m) as the waypoint; M again clears it.
+- **A car radio** (N), with music made by code as it plays, like the web version's three stations: SUNSET FM (synthwave), LOW TIDE (lo-fi) and NIGHT SHIFT (deep house). It plays in a car and fades out on foot.
+- **Controller vibration** for shots, hits, explosions and being busted (`sc.Rumble 0` turns it off).
 - **Money** is kept between games. Being busted or wasted costs some of it.
 - **Busted or wasted**: after a slow-motion moment, the screen goes dark. You see the custody desk with your charges (from what raised the wanted level), the days held and the fine, or the hospital and its bill. Then you are let out where the game began. Each arrest makes the fine and the wait a little longer. After a few seconds, Enter, Space or Cross skips it.
 - **A HUD**: money, wanted stars (they blink while the police cannot see you), health, rounds, a crosshair, the hold-up and arrest bars, BUSTED and WASTED. F1 shows the keys; F2 changes them (and City Sample's own).
@@ -33,7 +38,7 @@ City Sample supplies the graphics: about 4 km² of Nanite buildings down to the 
 > **Where it stands: written without a Windows machine, so check it as you go.**
 >
 > - There is no Unreal Engine, City Sample or Windows where this is written, so the C++ has been compiled only on your PC, by the build step of `SunsetCity.bat`. Each time something new is added, expect a compile error or two on the first build; send the report (on the desktop) and it gets fixed.
-> - Written but not yet seen working on a real PC: the armed animation (where the gun sits in the hand, how the upper body blends), your own motion-capture import, the CONTROLS screen (F2) and changing City Sample's own keys, the low-memory settings for 8 GB cards, finding the newest plugin files on GitHub, the custody and hospital screen (and being moved back to where the game began while it is dark), and the officers on foot (how they walk round things, their colour, and where the pistol sits).
+> - Written but not yet seen working on a real PC (and, for the newest of these, not yet compiled): the radar, the shop and jobs menus, the radio and vibration, the armed animation (where the gun sits in the hand, how the upper body blends), your own motion-capture import, the CONTROLS screen (F2) and changing City Sample's own keys, the low-memory settings for 8 GB cards, finding the newest plugin files on GitHub, the custody and hospital screen (and being moved back to where the game began while it is dark), and the officers on foot (how they walk round things, their colour, and where the pistol sits).
 > - Things about City Sample and Lyra that were assumed and still need seeing: that City Sample's drivable cars are blueprints whose names end in `_Sandbox` with Chaos vehicle movement (and drive with no driver once `SetRequiresControllerForInputs(false)` is called), that the player character has a `hand_r` bone, that City Sample's own keys leave the ones used here free, and that Lyra's mannequin is called `SKM_Manny` (the officers are that mannequin; without it there are no officers on foot, only the cars).
 > - What *is* tested by a machine is the one-click script's own steps, on a made-up City Sample folder and a stand-in engine (`Tests/oneclick-tests.ps1`), here and on a real Windows machine in the `windows-oneclick` workflow.
 
@@ -42,17 +47,17 @@ City Sample supplies the graphics: about 4 km² of Nanite buildings down to the 
 - **Weapons and fighting** (on foot): fists, pistol, submachine gun, shotgun, rocket launcher, knife, grenades, kicks, ducking, hostages. Lyra's gun models and animations are copied in from the Lyra sample (the script does that if you have it), and your own motion capture can be dropped in (`C:\SunsetCity\MyMoves`).
 - **People** near you can be hurt, knocked down or killed, and about one in nine carries a pistol and fights back.
 - **Controls you can change** (F2), and a PS5 controller (see below).
-- **Kept between games:** money, the gun in hand, ammunition and grenades, and how many times you have been arrested or taken to hospital.
+- **Kept between games:** money, the gun in hand, ammunition, grenades and body armour, the radio station, and how many times you have been arrested or taken to hospital.
 
 ## What it does not do (yet)
 
-- **Most of the web game is not here:** buildings you can enter and shops, story missions, races, a garage and houses, helicopters and boats, the big map, the radio and the police-chase gadgets.
+- **Much of the web game is not here yet:** buildings you can walk into (the shop is a menu at any shop front, not a room), story missions and gangs, races, a garage, houses and clothes, the gym, helicopters, boats and motorbikes, the big map (there is a radar and a waypoint), weather and time of day, and the police-chase gadgets. Helicopters, boats and motorbikes need models City Sample does not have.
 - **The crowd:** City Sample's far-away people are Mass crowd agents, not actors, so only the ones near the camera can be hurt, and their reactions are simple.
 - **Animation is not GTA-quality:** Lyra's armed idle and jog, with a few actions over them. There are no hit or death animations of its own yet.
 - **The police cars look like ordinary cars with a light bar.** City Sample's cars have no police livery. They may drive on pavements, since they follow your trail.
 - **Collision only exists where City Sample has loaded the city,** which is near you, so police far away might see through a building for a moment.
-- **Sound** is made by code (gunshots, sirens): no recordings, voices or music.
-- **No controller vibration, adaptive triggers or touchpad.**
+- **Sound** is made by code (gunshots, sirens, the radio's music): no recordings or voices.
+- **No adaptive triggers or touchpad**, since Unreal reads the controller through XInput (vibration works).
 - **It runs through the Unreal editor** (the script starts it); there is no packaged game.
 
 ## Getting it: one double-click (Windows)
@@ -103,7 +108,8 @@ Everything of the script's own goes in `C:\SunsetCity`: `state.json`, `build.log
 | Reload, kick, grenade | **R**, **Q**, **G** (Square, Circle, R1) |
 | Weapons | **1**-**5**, **0**; mouse wheel (d-pad left / right) |
 | Duck, hostage | **Left Ctrl**, **T** (R3, d-pad down) |
-| Hold up a shop or a cash machine | **E** facing it (d-pad up) |
+| At a shop front: buy (fists) or hold it up (a gun out) | **E** facing it (d-pad up) |
+| Jobs, waypoint, radio | **J**, **M**, **N** (no controller buttons to start with: give them some in CONTROLS) |
 | Graphics preset | **F10** or **9** |
 | The keys | **F1** or **H** |
 | **Change the controls** | **F2**, or hold **Create** on the controller for a second |
@@ -120,6 +126,7 @@ Console commands (open the console with `` ` ``):
 | `sc.Money 5000` | Adds money. |
 | `sc.MaxCops 6` | The most police cars at once. |
 | `sc.MaxOfficers 8` | The most police officers on foot at once (0: none). |
+| `sc.Rumble 0` | No controller vibration. |
 | `sc.PoliceCar /Game/Some/Folder/BP_Car.BP_Car_C` | Picks a different police car. |
 | `sc.Enable 0` | Plain City Sample. |
 | `sc.AnyMap 1` | Starts the game on other maps too. |
@@ -146,10 +153,13 @@ For the ray-traced presets, check that **Project Settings > Rendering** has **Su
 | `SunsetCityCombat` | The weapons, people who are hurt or fight back, grenades, rockets, hostages. |
 | `SunsetCityLyra`, `SunsetCityArmedAnim` | Lyra's gun models and animations, and the animation while a gun is in hand. |
 | `SunsetCityBinds` | The changeable controls (F2). |
+| `SunsetCityStreet` | The shop, jobs, the radar and waypoint, controller vibration. |
+| `SunsetCityRadio` | The car radio's music, made by code. |
 | `SunsetCityGraphics` | The presets and the look. |
 | `SunsetCityHud` | The HUD (Slate). |
 | `SunsetCitySynth` | The siren and gunshots, made by code. |
 | `Tests/oneclick-tests.ps1` | The script's tests. |
+| `Tests/cpp` | The radio's music compiled and played without Unreal (stand-in headers), for `tests/unrealcode.mjs`. |
 
 The script's tests are `powershell -File unreal\Tests\oneclick-tests.ps1` on Windows. On a made-up City Sample folder they check:
 
@@ -158,6 +168,13 @@ The script's tests are `powershell -File unreal\Tests\oneclick-tests.ps1` on Win
 - the `.uproject` (plugin added once, the rest kept, the original copied);
 - the plugin's files (`files.txt` matches the folder, old source removed, what was built kept);
 - with a stand-in engine, the whole run: it builds once, does not build again when nothing changed, builds again when the DLL is gone, and a failed build leaves the report with the compiler's error in it.
+
+Without Unreal, `node tests/unrealcode.mjs` (part of `npm test`) checks the plugin's C++ in two ways:
+
+- No local, parameter or loop variable in a member function has the name of one of its class's members. Unreal's build treats that as an error, and it is the mistake most likely to slip into code that is never compiled here.
+- The radio's code is compiled with warnings as errors against stand-in headers, and each station is played for a minute and a half: never silent for long, never past full scale, and quiet when off.
+
+The rest of the C++ is only compiled on your PC.
 
 Sources for City Sample:
 

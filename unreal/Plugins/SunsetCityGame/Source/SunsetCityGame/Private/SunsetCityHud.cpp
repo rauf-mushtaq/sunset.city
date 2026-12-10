@@ -89,6 +89,79 @@ int32 SSunsetCityHud::OnPaint(const FPaintArgs& Args, const FGeometry& G, const 
 	const float HX = 40.f * K, HY = float(Size.Y) - 56.f * K, HW = 280.f * K, HH = 10.f * K;
 	Box(HX - 2.f * K, HY - 2.f * K, HW + 4.f * K, HH + 4.f * K, FLinearColor(0.f, 0.f, 0.f, 0.5f), L1);
 	Box(HX, HY, HW * FMath::Clamp(S.Health / 100.f, 0.f, 1.f), HH, S.Health < 30.f ? FLinearColor(0.9f, 0.2f, 0.15f) : FLinearColor(0.4f, 0.85f, 0.4f), L1 + 1);
+	if (S.Armour > 0.5f)          // body armour, a thin blue bar over the health
+	{
+		Box(HX - 2.f * K, HY - 10.f * K, HW + 4.f * K, 7.f * K, FLinearColor(0.f, 0.f, 0.f, 0.5f), L1);
+		Box(HX, HY - 8.f * K, HW * FMath::Clamp(S.Armour / 100.f, 0.f, 1.f), 3.f * K, FLinearColor(0.35f, 0.6f, 1.f), L1 + 1);
+	}
+
+	// the radar, above the health: up is where the camera looks; the way you came, the police (flashing), officers on foot, armed people,
+	// the job's mark, the waypoint and where the game began (those last three stay on the edge when they are further away)
+	if (S.bRadar)
+	{
+		const float RS = 200.f * K, RX = HX, RY = HY - 18.f * K - RS, RC = RS * 0.5f, Scale = RC / FMath::Max(1000.f, S.RadarRange);
+		const FVector2D Mid(RX + RC, RY + RC);
+		Box(RX, RY, RS, RS, FLinearColor(0.02f, 0.03f, 0.05f, 0.55f), L0);
+		const FLinearColor Edge(1.f, 1.f, 1.f, 0.25f);
+		Box(RX, RY, RS, 1.5f * K, Edge, L0); Box(RX, RY + RS - 1.5f * K, RS, 1.5f * K, Edge, L0);
+		Box(RX, RY, 1.5f * K, RS, Edge, L0); Box(RX + RS - 1.5f * K, RY, 1.5f * K, RS, Edge, L0);
+		auto Inside = [&](const FVector2D& P) { return FMath::Abs(P.X) < RC - 3.f * K && FMath::Abs(P.Y) < RC - 3.f * K; };
+		// the way you came: a faint line, broken where it leaves the square
+		TArray<FVector2f> Strip;
+		auto Flush = [&]()
+		{
+			if (Strip.Num() > 1) FSlateDrawElement::MakeLines(Out, L0 + 1, G.ToPaintGeometry(), Strip, ESlateDrawEffect::None, FLinearColor(1.f, 0.85f, 0.45f, 0.35f), true, 2.f * K);
+			Strip.Reset();
+		};
+		for (const FVector2D& T : S.RadarTrail)
+		{
+			const FVector2D P = T * Scale;
+			if (Inside(P)) Strip.Add(FVector2f(float(Mid.X + P.X), float(Mid.Y + P.Y))); else Flush();
+		}
+		Flush();
+		for (const FSunsetBlip& B : S.Blips)
+		{
+			FVector2D P = B.At * Scale;
+			const bool bKeep = B.Kind == ESunsetBlip::Target || B.Kind == ESunsetBlip::Waypoint || B.Kind == ESunsetBlip::Home;
+			if (!Inside(P))
+			{
+				if (!bKeep) continue;
+				const float M = FMath::Max(FMath::Abs(float(P.X)), FMath::Abs(float(P.Y)));
+				P *= (RC - 6.f * K) / FMath::Max(1.f, M);          // (on the edge, the way it is)
+			}
+			const float Px = float(Mid.X + P.X), Py = float(Mid.Y + P.Y);
+			switch (B.Kind)
+			{
+			case ESunsetBlip::CopRed: Box(Px - 5.f * K, Py - 5.f * K, 10.f * K, 10.f * K, FLinearColor(1.f, 0.15f, 0.1f), L0 + 2); break;
+			case ESunsetBlip::CopBlue: Box(Px - 5.f * K, Py - 5.f * K, 10.f * K, 10.f * K, FLinearColor(0.2f, 0.4f, 1.f), L0 + 2); break;
+			case ESunsetBlip::CopOff: Box(Px - 4.f * K, Py - 4.f * K, 8.f * K, 8.f * K, FLinearColor(0.6f, 0.6f, 0.65f, 0.7f), L0 + 2); break;
+			case ESunsetBlip::Officer: Box(Px - 3.f * K, Py - 3.f * K, 6.f * K, 6.f * K, FLinearColor(0.45f, 0.65f, 1.f), L0 + 2); break;
+			case ESunsetBlip::Armed: Box(Px - 3.f * K, Py - 3.f * K, 6.f * K, 6.f * K, FLinearColor(1.f, 0.3f, 0.2f), L0 + 2); break;
+			case ESunsetBlip::Target:
+				Box(Px - 7.f * K, Py - 7.f * K, 14.f * K, 14.f * K, FLinearColor(0.f, 0.f, 0.f, 0.7f), L0 + 2);
+				Box(Px - 5.f * K, Py - 5.f * K, 10.f * K, 10.f * K, FLinearColor(1.f, 0.25f, 0.2f), L0 + 3);
+				break;
+			case ESunsetBlip::Waypoint:
+				Box(Px - 7.f * K, Py - 7.f * K, 14.f * K, 14.f * K, FLinearColor(0.f, 0.f, 0.f, 0.7f), L0 + 2);
+				Box(Px - 5.f * K, Py - 5.f * K, 10.f * K, 10.f * K, FLinearColor(1.f, 0.85f, 0.2f), L0 + 3);
+				break;
+			case ESunsetBlip::Home: Text(TEXT("H"), Px, Py - 9.f * K, Font("Bold", 13.f), FLinearColor(0.5f, 1.f, 0.55f), 0.5f, L0 + 2); break;
+			}
+		}
+		// you: an arrow the way you face
+		{
+			const float A = FMath::DegreesToRadians(S.RadarHeading), Ln = 9.f * K;
+			auto Pt = [&](float Ang, float R) { return FVector2f(float(Mid.X) + R * FMath::Sin(Ang), float(Mid.Y) - R * FMath::Cos(Ang)); };
+			TArray<FVector2f> Arrow = { Pt(A, Ln), Pt(A + 2.5f, Ln * 0.8f), Pt(A + PI, Ln * 0.3f), Pt(A - 2.5f, Ln * 0.8f), Pt(A, Ln) };
+			FSlateDrawElement::MakeLines(Out, L0 + 4, G.ToPaintGeometry(), Arrow, ESlateDrawEffect::None, FLinearColor::White, true, 2.5f * K);
+		}
+		if (!S.Waypoint.IsEmpty()) Text(S.Waypoint, RX, RY - 24.f * K, Font("Bold", 14.f), FLinearColor(1.f, 0.85f, 0.2f, 0.95f), 0.f, L1);
+	}
+
+	// the job under way, and the radio station when it changes
+	if (!S.Job.IsEmpty()) Text(S.Job, 40.f * K, 26.f * K, Font("Bold", 18.f), FLinearColor(1.f, 0.85f, 0.45f, 0.95f), 0.f, L1);
+	if (S.RadioTime > 0.f && !S.Radio.IsEmpty())
+		Text(S.Radio, 40.f * K, (S.Job.IsEmpty() ? 26.f : 56.f) * K, Font("Bold", 22.f), FLinearColor(0.95f, 0.6f, 1.f, FMath::Clamp(S.RadioTime, 0.f, 1.f)), 0.f, L1);
 
 	// on foot: the weapon, its rounds, grenades, and the crosshair
 	if (S.bOnFoot)
@@ -102,7 +175,7 @@ int32 SSunsetCityHud::OnPaint(const FPaintArgs& Args, const FGeometry& G, const 
 		}
 		Text(FString::Printf(TEXT("GRENADES %d"), S.Grenades), Right, BY + 36.f * K, Font("Regular", 14.f), FLinearColor(1.f, 1.f, 1.f, S.Grenades > 0 ? 0.8f : 0.35f), 1.f, L1);
 		if (S.bHostage) Text(TEXT("HOSTAGE: the police hold their fire   T: let go"), float(Size.X) * 0.5f, float(Size.Y) - 120.f * K, Font("Bold", 18.f), FLinearColor(1.f, 0.6f, 0.3f), 0.5f, L1);
-		if (S.bDucking) Text(TEXT("DUCKING"), HX, HY - 30.f * K, Font("Bold", 14.f), FLinearColor(1.f, 1.f, 1.f, 0.8f), 0.f, L1);
+		if (S.bDucking) Text(TEXT("DUCKING"), HX + HW + 14.f * K, HY - 6.f * K, Font("Bold", 14.f), FLinearColor(1.f, 1.f, 1.f, 0.8f), 0.f, L1);
 		if (S.bCrosshair)
 		{
 			const float Cx = float(Size.X) * 0.5f, Cy = float(Size.Y) * 0.5f, Gap = (S.bAiming ? 5.f : 13.f) * K, Ln = 8.f * K, Th = 2.f * K;
@@ -160,6 +233,32 @@ int32 SSunsetCityHud::OnPaint(const FPaintArgs& Args, const FGeometry& G, const 
 		Text(S.CustodyFoot, Cx, BY + 22.f * K, Font("Regular", 18.f), FLinearColor(1.f, 1.f, 1.f, 0.6f * A), 0.5f, L4 + 1);
 	}
 
+	// a menu over the paused game: the shop, the jobs
+	if (S.bMenu)
+	{
+		const int32 L5 = L2 + 2;
+		const FLinearColor Gold(1.f, 0.82f, 0.45f, 1.f), Dim(1.f, 1.f, 1.f, 0.4f), Bright(1.f, 1.f, 1.f, 0.95f);
+		Box(0.f, 0.f, float(Size.X), float(Size.Y), FLinearColor(0.01f, 0.01f, 0.03f, 0.6f), L5);
+		const float W = FMath::Min(float(Size.X) - 80.f * K, 1100.f * K), X0 = (float(Size.X) - W) * 0.5f, RowH = 40.f * K;
+		const float PanelH = 150.f * K + RowH * float(S.MenuItems.Num());
+		float Y = FMath::Max(40.f * K, (float(Size.Y) - PanelH) * 0.5f);
+		Box(X0 - 24.f * K, Y - 24.f * K, W + 48.f * K, PanelH + 48.f * K, FLinearColor(0.03f, 0.03f, 0.06f, 0.92f), L5);
+		Text(S.MenuTitle, X0, Y, Font("Bold", 36.f), Bright, 0.f, L5 + 1);
+		Text(S.MenuFoot, X0 + W, Y + 12.f * K, Font("Regular", 18.f), Gold, 1.f, L5 + 1);
+		Y += 70.f * K;
+		for (int32 i = 0; i < S.MenuItems.Num(); ++i)
+		{
+			const bool bHere = i == S.MenuCursor, bDim = S.MenuDim.IsValidIndex(i) && S.MenuDim[i];
+			if (bHere) Box(X0 - 10.f * K, Y - 5.f * K, W + 20.f * K, RowH - 2.f * K, FLinearColor(1.f, 0.82f, 0.45f, 0.18f), L5 + 1);
+			Text(S.MenuItems[i], X0, Y, Font(bHere ? "Bold" : "Regular", 20.f), bDim ? Dim : Bright, 0.f, L5 + 2);
+			if (S.MenuPrices.IsValidIndex(i) && !S.MenuPrices[i].IsEmpty()) Text(S.MenuPrices[i], X0 + W, Y, Font("Bold", 20.f), bDim ? Dim : Gold, 1.f, L5 + 2);
+			Y += RowH;
+		}
+		Y += 14.f * K;
+		if (!S.MenuMessage.IsEmpty()) Text(S.MenuMessage, X0, Y, Font("Regular", 18.f), Gold, 0.f, L5 + 1);
+		Text(TEXT("Up / down: pick    Enter or Cross: choose    Backspace or Circle: leave"), X0 + W, Y + 34.f * K, Font("Regular", 15.f), Dim, 1.f, L5 + 1);
+	}
+
 	// the keys (F1), as they are now
 	const FSunsetControls& C = D->GetControls();
 	if (S.bHelp && !C.bOpen && S.Custody < 0.f)
@@ -170,7 +269,8 @@ int32 SSunsetCityHud::OnPaint(const FPaintArgs& Args, const FGeometry& G, const 
 			TEXT("1 pistol   2 submachine gun   3 shotgun   4 rocket launcher   5 knife   0 or ` fists        Next / previous weapon: ") + L(ESunsetAct::NextWeapon) + TEXT("  /  ") + L(ESunsetAct::PrevWeapon),
 			TEXT("Shoot: ") + L(ESunsetAct::Fire) + TEXT("        Aim: ") + L(ESunsetAct::Aim) + TEXT("        Reload: ") + L(ESunsetAct::Reload) + TEXT("        Kick: ") + L(ESunsetAct::Kick),
 			TEXT("Grenade: ") + L(ESunsetAct::Grenade) + TEXT("        Duck: ") + L(ESunsetAct::Duck) + TEXT("        Hostage: ") + L(ESunsetAct::Hostage),
-			TEXT("Hold-up (face a shop or cash machine): ") + L(ESunsetAct::HoldUp) + TEXT("        Graphics: ") + L(ESunsetAct::Graphics) + TEXT("        This: ") + L(ESunsetAct::Help),
+			TEXT("At a shop front: ") + L(ESunsetAct::HoldUp) + TEXT(" (fists: buy; a gun out: hold it up)        Graphics: ") + L(ESunsetAct::Graphics) + TEXT("        This: ") + L(ESunsetAct::Help),
+			TEXT("Jobs: ") + L(ESunsetAct::Jobs) + TEXT("        Mark a waypoint where you look: ") + L(ESunsetAct::Mark) + TEXT("        Radio (in a car): ") + L(ESunsetAct::Radio),
 			TEXT("F2, or hold ") + C.KeyName(EKeys::Gamepad_Special_Left) + TEXT(" on the controller: change any of these, and City Sample's own"),
 		};
 		const int32 NLines = Lines.Num();
@@ -232,5 +332,5 @@ int32 SSunsetCityHud::OnPaint(const FPaintArgs& Args, const FGeometry& G, const 
 		}
 		return L3 + 5;
 	}
-	return L2 + 4;
+	return L2 + 6;
 }

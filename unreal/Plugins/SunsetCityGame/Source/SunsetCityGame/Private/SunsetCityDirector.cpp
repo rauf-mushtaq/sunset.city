@@ -1,6 +1,7 @@
 #include "SunsetCityDirector.h"
 #include "SunsetCityGraphics.h"
 #include "SunsetCityHud.h"
+#include "SunsetCityRadio.h"
 #include "SunsetCitySynth.h"
 
 #include "AssetRegistry/AssetRegistryModule.h"
@@ -117,6 +118,10 @@ void ASunsetCityDirector::BeginPlay()
 	PlayerGun->SetupAttachment(GetRootComponent());
 	PlayerGun->RegisterComponent();
 	PlayerGun->Start();
+	CarRadio = NewObject<USunsetCityRadio>(this);
+	CarRadio->SetupAttachment(GetRootComponent());
+	CarRadio->RegisterComponent();
+	CarRadio->Start();
 
 	if (GConfig)
 	{
@@ -126,6 +131,7 @@ void ASunsetCityDirector::BeginPlay()
 		Weapon = FMath::Clamp(Weapon, 0, 5);
 	}
 	LoadProgress();
+	CarRadio->Tune(RadioStation);
 	Hud.Preset = FSunsetCityGraphics::Name(FSunsetCityGraphics::Saved());
 
 	if (UGameViewportClient* VC = GetWorld()->GetGameViewport())
@@ -140,6 +146,7 @@ void ASunsetCityDirector::BeginPlay()
 void ASunsetCityDirector::EndPlay(const EEndPlayReason::Type Reason)
 {
 	Disarm();
+	if (MenuKind != 0) CloseMenu(nullptr);
 	SaveProgress();
 	Controls.RestoreCitySample();          // (City Sample's own controls back as its files have them)
 	if (Controls.bOpen) { Controls.bOpen = false; Controls.Save(); }
@@ -176,7 +183,8 @@ void ASunsetCityDirector::Tick(float Dt)
 	UWorld* W = GetWorld();
 	APlayerController* PC = W ? W->GetFirstPlayerController() : nullptr;
 	if (!PC) return;
-	if (Controls.Tick(PC) || W->IsPaused()) return;          // (the CONTROLS screen is open, or the game is paused)
+	if (Controls.Tick(PC)) return;          // (the CONTROLS screen is open: the game is paused)
+	if (MenuTick(PC) || W->IsPaused()) return;          // (the shop or the jobs are open, or the game is paused)
 	const AWorldSettings* WS = W->GetWorldSettings();
 	const float Real = Dt / FMath::Max(0.01f, WS ? WS->GetEffectiveTimeDilation() : 1.f);
 
@@ -226,6 +234,8 @@ void ASunsetCityDirector::Tick(float Dt)
 
 	UpdateWanted(Dt);
 	UpdateHealth(Dt);
+	UpdateJob(Dt);
+	UpdateRadio(Real);
 	UpdateEffects(Real);
 	UpdateBlasts(Real);
 
@@ -244,6 +254,7 @@ void ASunsetCityDirector::Tick(float Dt)
 	Hud.Wanted = Wanted;
 	Hud.bSeen = bAnySees;
 	Hud.Health = Health;
+	Hud.Armour = Armour;
 	Hud.Ammo = Mag[Weapon];
 	Hud.Spare = Spare[Weapon];
 	Hud.bShowAmmo = Weapon >= 1 && Weapon <= 4;
@@ -261,6 +272,8 @@ void ASunsetCityDirector::Tick(float Dt)
 	if (HoldUp >= 0.f) { Hud.Progress = HoldUp / HoldUpSeconds; Hud.ProgressText = TEXT("Holding up the place: stay close"); }
 	else if (BustTime > 0.05f) { Hud.Progress = BustTime / BustSeconds; Hud.ProgressText = TEXT("Police: \"Get on the ground!\"  Move to get away"); }
 	else Hud.Progress = -1.f;
+	Hud.bRadar = !Hud.bHelp;
+	FillRadar();
 	Hud.BigTime -= Real;
 	Hud.SmallTime -= Real;
 	Hud.Hurt = FMath::Max(0.f, Hud.Hurt - Real * 1.5f);
@@ -326,6 +339,8 @@ void ASunsetCityDirector::HandleKeys(APlayerController* PC, float Real)
 		Note(FString::Printf(TEXT("Graphics: %s"), *Hud.Preset));
 	}
 	if (SlowMo > 0.f) return;
+	StreetKeys(PC);
+	if (MenuKind != 0) return;          // (a menu has just opened)
 
 	bAiming = bOnFoot && Controls.Down(PC, ESunsetAct::Aim);
 	CombatKeys(PC, Real);
@@ -357,7 +372,14 @@ void ASunsetCityDirector::StartHoldUp(APlayerController* PC)
 	const bool bWall = GetWorld()->LineTraceSingleByChannel(H, A, A + F * 250.f, ECC_Visibility, Q)
 		&& FMath::Abs(H.ImpactNormal.Z) < 0.35f && !Cast<APawn>(H.GetActor())
 		&& H.GetComponent() && H.GetComponent()->Mobility != EComponentMobility::Movable;
-	if (!bWall) { Note(TEXT("Walk up to a shop front or a cash machine, face it and press E.")); return; }
+	if (!bWall) { Note(FString::Printf(TEXT("Walk up to a shop front, face it and press %s: with your fists to buy, with a gun out to hold it up."), *Controls.Label(ESunsetAct::HoldUp))); return; }
+	if (Weapon == 0)
+	{
+		// with your fists: the shop (SunsetCityStreet.cpp)
+		if (Wanted > 0) Note(TEXT("The shop will not serve you while the police are after you."));
+		else OpenMenu(PC, 1);
+		return;
+	}
 	const FIntPoint Cell(FMath::FloorToInt(H.ImpactPoint.X / 4000.f), FMath::FloorToInt(H.ImpactPoint.Y / 4000.f));
 	const double Now = GetWorld()->GetTimeSeconds();
 	if (const double* T = HeldUp.Find(Cell))
@@ -382,6 +404,7 @@ void ASunsetCityDirector::UpdateHoldUp(float Dt)
 		const int64 Got = int64(FMath::RandRange(6, 35)) * 100;
 		AddMoney(Got);
 		HoldUp = -1.f;
+		if (Job == 0) ++JobCount;
 		AddCharge(TEXT("Armed robbery"));
 		if (Wanted < 2) SetWanted(2);
 		Say(TEXT("+") + Dollars(Got), TEXT("Now get away"));
@@ -397,7 +420,14 @@ void ASunsetCityDirector::UpdateHealth(float Dt)
 void ASunsetCityDirector::Hurt(float Amount)
 {
 	if (SlowMo > 0.f || CustodyKind != 0) return;
+	if (Armour > 0.f)
+	{
+		const float Soak = FMath::Min(Armour, Amount * 0.66f);          // (body armour takes two thirds of each hit while it lasts)
+		Armour -= Soak;
+		Amount -= Soak;
+	}
 	Health -= Amount;
+	Rumble(0.35f + Amount * 0.04f, 0.18f, true);
 	if (SinceHurt > 0.6f && Amount >= 4.f && Health > 0.f) PlayAction(TEXT("Hit"));          // (only your own move: Lyra's is not copied)
 	SinceHurt = 0.f;
 	Hud.Hurt = 1.f;
@@ -423,6 +453,9 @@ void ASunsetCityDirector::Wasted()
 
 void ASunsetCityDirector::EndOfChase(const FString& Text, int64 Fine)
 {
+	if (Job >= 0) EndJob(false, TEXT("The job is off."));
+	Armour = 0.f;
+	Rumble(1.f, 0.6f, true);
 	CustodyStars = Wanted;
 	CustodyCharges = Charges;
 	CustodyFine = Fine;
@@ -586,6 +619,11 @@ void ASunsetCityDirector::LoadProgress()
 		}
 	}
 	GConfig->GetInt(Section, TEXT("Arrests"), Arrests, GGameUserSettingsIni);
+	int32 SavedArmour = 0;
+	GConfig->GetInt(Section, TEXT("Armour"), SavedArmour, GGameUserSettingsIni);
+	Armour = float(FMath::Clamp(SavedArmour, 0, 100));
+	GConfig->GetInt(Section, TEXT("Radio"), RadioStation, GGameUserSettingsIni);
+	RadioStation = FMath::Clamp(RadioStation, -1, 2);
 	GConfig->GetInt(Section, TEXT("Deaths"), Deaths, GGameUserSettingsIni);
 	Arrests = FMath::Max(0, Arrests);
 	Deaths = FMath::Max(0, Deaths);
@@ -595,7 +633,7 @@ void ASunsetCityDirector::LoadProgress()
 void ASunsetCityDirector::SaveProgress()
 {
 	if (!GConfig) return;
-	int32 Sig = Grenades * 31 + Weapon + Arrests * 7919 + Deaths * 104729;
+	int32 Sig = Grenades * 31 + Weapon + Arrests * 7919 + Deaths * 104729 + FMath::RoundToInt(Armour) * 613 + (RadioStation + 1) * 1999;
 	for (int32 i = 0; i < 6; ++i) Sig = Sig * 17 + Mag[i] * 3 + Spare[i];
 	if (Sig == SavedSig) return;
 	SavedSig = Sig;
@@ -606,6 +644,8 @@ void ASunsetCityDirector::SaveProgress()
 	GConfig->SetString(Section, TEXT("Ammo"), *V, GGameUserSettingsIni);
 	GConfig->SetInt(Section, TEXT("Arrests"), Arrests, GGameUserSettingsIni);
 	GConfig->SetInt(Section, TEXT("Deaths"), Deaths, GGameUserSettingsIni);
+	GConfig->SetInt(Section, TEXT("Armour"), FMath::RoundToInt(Armour), GGameUserSettingsIni);
+	GConfig->SetInt(Section, TEXT("Radio"), RadioStation, GGameUserSettingsIni);
 	GConfig->Flush(false, GGameUserSettingsIni);
 }
 

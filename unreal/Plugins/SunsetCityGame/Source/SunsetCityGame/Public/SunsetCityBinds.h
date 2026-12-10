@@ -14,7 +14,7 @@ class APlayerController;
 class UInputMappingContext;
 class UInputAction;
 
-enum class ESunsetAct : uint8 { Fire, Aim, Reload, Kick, Grenade, Hostage, HoldUp, NextWeapon, PrevWeapon, Duck, Help, Graphics, Count };
+enum class ESunsetAct : uint8 { Fire, Aim, Reload, Kick, Grenade, Hostage, HoldUp, NextWeapon, PrevWeapon, Duck, Help, Graphics, Mark, Jobs, Radio, Count };
 
 // One line of the CONTROLS screen, as the HUD draws it.
 struct FSunsetControlsLine

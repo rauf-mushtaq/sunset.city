@@ -1,0 +1,87 @@
+// The Unreal plugin's C++, checked here without Unreal (there is no Unreal Engine or Windows on the build server):
+//   1. No local, parameter or loop variable in a member function has the name of a member of its class. Unreal builds with that as an error
+//      ("declaration hides class member"), and it is the mistake most likely to slip into code that is never compiled here. (A text check, not
+//      a compiler: it reads the headers for each class's fields and the .cpp files for declarations in its member functions.)
+//   2. The car radio's music (SunsetCityRadio.cpp is plain C++ on the audio thread) compiles against stand-in Unreal headers (unreal/Tests/cpp/stub)
+//      with warnings as errors, and its three stations play: never silent for long, never past full scale, no NaN, quiet when off.
+//      Skipped (and said so) when there is no C++ compiler.
+import fs from 'node:fs';
+import path from 'node:path';
+import os from 'node:os';
+import { spawnSync } from 'node:child_process';
+import { fileURLToPath } from 'node:url';
+
+const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+const src = path.join(ROOT, 'unreal/Plugins/SunsetCityGame/Source/SunsetCityGame');
+let failed = 0;
+const check = (name, ok, info = '') => { if (!ok) failed++; console.log((ok ? '  ok   ' : '  FAIL ') + name + (info && !ok ? '  -> ' + info : '')); };
+
+function shadows() {
+  const read = f => fs.readFileSync(f, 'utf8');
+  const files = [];
+  for (const d of ['Public', 'Private']) for (const f of fs.readdirSync(path.join(src, d))) files.push(path.join(src, d, f));
+  // members of each class/struct (fields only): name -> set
+  const members = {};
+  const strip = s => s.replace(/\/\/.*$/gm, '').replace(/\/\*[\s\S]*?\*\//g, '').replace(/"(?:\\.|[^"\\])*"/g, '""');
+  for (const f of files.filter(f => f.endsWith('.h'))) {
+    const s = strip(read(f));
+    const re = /\b(class|struct)\s+(?:\w+_API\s+)?(\w+)[^;{]*\{/g; let m;
+    while ((m = re.exec(s))) {
+      let depth = 1, i = re.lastIndex; const start = i;
+      while (i < s.length && depth) { if (s[i] === '{') depth++; else if (s[i] === '}') depth--; i++; }
+      const body = s.slice(start, i - 1);
+      // only depth-0 statements of the body
+      let d = 0, flat = '';
+      for (const ch of body) { if (ch === '{') d++; if (d === 0) flat += ch; if (ch === '}') d--; }
+      const names = members[m[2]] || (members[m[2]] = new Set());
+      for (const st of flat.split(';')) {
+        const t = st.replace(/UPROPERTY\([^)]*\)/g, '').replace(/\b(public|private|protected):/g, '').trim();
+        const tt = t.replace(/\{[^}]*\}/g, ''), paren = tt.indexOf('('), eq = tt.indexOf('=');
+        if (!t || (paren >= 0 && (eq < 0 || paren < eq))) continue;     // a function
+        if (/^(using|typedef|friend|enum|static constexpr|GENERATED_BODY)/.test(t)) continue;
+        for (const part of t.split(',')) { const n = part.replace(/=.*$/s, '').replace(/\[.*$/s, '').trim().match(/(\w+)\s*$/); if (n && !/^\d/.test(n[1])) names.add(n[1]); }
+      }
+    }
+  }
+  const inherited = { ASunsetCityDirector: ['Tags', 'Owner', 'Instigator', 'RootComponent', 'Children', 'Layers'] };
+  const found = [];
+  for (const f of files.filter(f => f.endsWith('.cpp'))) {
+    const s = strip(read(f));
+    const re = /\b(\w+)::(\w+)\s*\(([^)]*)\)\s*(?:const\s*)?\{/g; let m;
+    while ((m = re.exec(s))) {
+      const cls = m[1]; const mem = new Set([...(members[cls] || []), ...(inherited[cls] || [])]); if (!mem.size) continue;
+      let depth = 1, i = re.lastIndex; const start = i;
+      while (i < s.length && depth) { if (s[i] === '{') depth++; else if (s[i] === '}') depth--; i++; }
+      const body = m[3] + ';' + s.slice(start, i - 1);
+      const decl = /(?:^|[;{(,]|\bfor\s*\()\s*(?:const\s+)?(?:auto|bool|int32|uint8|uint32|float|double|int64|FVector2D|FVector2f|FVector|FRotator|FString|FName|FKey|FLinearColor|FHitResult|FTransform|[AUFTE][A-Z]\w*(?:<[^<>;]*(?:<[^<>;]*>)?[^<>;]*>)?)\s*[*&]*\s+(\w+)\s*(?=[=;:,)\[{(])/gm;
+      let d;
+      while ((d = decl.exec(body))) {
+        if (mem.has(d[1])) { const line = s.slice(0, start).split('\n').length; found.push(`${path.basename(f)}: ${cls}::${m[2]} (near line ${line}) declares "${d[1]}", which is also a member of ${cls}`); }
+      }
+    }
+  }
+  return found;
+}
+
+console.log('names');
+const found = shadows();
+check('no local, parameter or loop variable in a member function hides a member of its class', found.length === 0, found.join('\n         '));
+
+console.log('the car radio');
+const cxx = ['g++', 'clang++'].find(c => spawnSync(c, ['--version']).status === 0);
+if (!cxx) console.log('  (skipped: no C++ compiler here)');
+else {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'sc-radio-'));
+  const exe = path.join(dir, 'radio_test');
+  const cc = spawnSync(cxx, ['-std=c++17', '-O2', '-Wall', '-Wextra', '-Wshadow', '-Werror', '-I', path.join(ROOT, 'unreal/Tests/cpp/stub'), '-I', path.join(src, 'Public'),
+    '-o', exe, path.join(ROOT, 'unreal/Tests/cpp/radio_test.cpp'), path.join(src, 'Private/SunsetCityRadio.cpp')], { encoding: 'utf8' });
+  check('it compiles with warnings as errors (' + cxx + ')', cc.status === 0, (cc.stderr || '').split('\n').slice(0, 12).join('\n'));
+  if (cc.status === 0) {
+    const run = spawnSync(exe, [], { encoding: 'utf8', timeout: 120000 });
+    process.stdout.write((run.stdout || '').trimEnd().replace(/^/gm, '         ') + '\n');
+    check('the three stations play at a steady level, never clip or go silent, and it is quiet when turned down or off', run.status === 0, run.stderr || '');
+  }
+  fs.rmSync(dir, { recursive: true, force: true });
+}
+console.log(failed ? `\n${failed} FAILED` : '\nall passed');
+process.exit(failed ? 1 : 0);

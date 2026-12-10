@@ -255,6 +255,7 @@ void ASunsetCityDirector::FireGun(APlayerController* PC)
 		}
 	}
 	if (PlayerGun) PlayerGun->Bang(G.Loud);
+	Rumble(0.2f + 0.25f * G.Loud, 0.07f + 0.06f * G.Loud, G.Loud > 1.2f);          // (the shotgun kicks hardest)
 	if (Mag[Weapon] == 0) StartReload();
 
 	FightNear = GetWorld()->GetTimeSeconds();
@@ -306,6 +307,7 @@ void ASunsetCityDirector::Melee(bool bKick)
 			const FVector Push = F * (bKick ? 420.f : 220.f) + FVector(0, 0, bKick ? 120.f : 40.f);
 			HurtPerson(Who, Dmg, Push, H.ImpactPoint, !bKnife);
 			if (PlayerGun) PlayerGun->Bang(0.15f);
+			Rumble(bKick ? 0.5f : 0.3f, 0.1f, bKick);
 			FightNear = GetWorld()->GetTimeSeconds();
 			FightAt = PlayerLoc;
 			return;
@@ -556,6 +558,7 @@ void ASunsetCityDirector::LaunchRocket()
 	R->Light->SetLightColor(FLinearColor(1.f, 0.55f, 0.2f));
 	R->Light->SetIntensity(3000.f);
 	if (PlayerGun) PlayerGun->Bang(Guns[4].Loud);
+	Rumble(0.6f, 0.25f, true);
 	FightNear = GetWorld()->GetTimeSeconds();
 	FightAt = PlayerLoc;
 	if (Mag[4] == 0) StartReload();
@@ -643,6 +646,7 @@ void ASunsetCityDirector::Explode(const FVector& At, float Radius, float Damage)
 	B->Light->SetWorldLocation(At + FVector(0, 0, 80));
 	B->Light->SetAttenuationRadius(Radius * 7.f);
 	if (PlayerGun) PlayerGun->Bang(FMath::Clamp(2.5f - FVector::Dist(At, PlayerLoc) / 3000.f, 0.4f, 2.5f));
+	Rumble(1.f - float(FVector::Dist(At, PlayerLoc)) / 5000.f, 0.5f, true);
 
 	// what it hits: people, police cars, anything loose, and you
 	TArray<FOverlapResult> Hit;
