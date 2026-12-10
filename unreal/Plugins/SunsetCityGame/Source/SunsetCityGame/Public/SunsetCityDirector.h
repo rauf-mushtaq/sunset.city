@@ -271,6 +271,11 @@ private:
 	int32 Spare[6] = { 0, -1, 180, 36, 4, 0 };
 	int32 Grenades = 4;
 	float MeleeCooldown = 0.f;
+	// what is kept between games (ammunition and grenades; the money and the gun in hand are saved as they change): SaveProgress, every few seconds if it changed
+	void LoadProgress();
+	void SaveProgress();
+	float ProgressTimer = 0.f;
+	int32 SavedSig = 0;
 	bool bDucking = false;
 	float FightNear = -100.f;                    // (when the last fight or shot was, for people with guns to join in)
 	FVector FightAt = FVector::ZeroVector;

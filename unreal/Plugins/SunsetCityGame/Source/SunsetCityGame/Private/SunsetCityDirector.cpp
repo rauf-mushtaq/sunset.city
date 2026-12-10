@@ -123,6 +123,7 @@ void ASunsetCityDirector::BeginPlay()
 		GConfig->GetInt(Section, TEXT("Weapon"), Weapon, GGameUserSettingsIni);
 		Weapon = FMath::Clamp(Weapon, 0, 5);
 	}
+	LoadProgress();
 	Hud.Preset = FSunsetCityGraphics::Name(FSunsetCityGraphics::Saved());
 
 	if (UGameViewportClient* VC = GetWorld()->GetGameViewport())
@@ -137,6 +138,7 @@ void ASunsetCityDirector::BeginPlay()
 void ASunsetCityDirector::EndPlay(const EEndPlayReason::Type Reason)
 {
 	Disarm();
+	SaveProgress();
 	Controls.RestoreCitySample();          // (City Sample's own controls back as its files have them)
 	if (Controls.bOpen) { Controls.bOpen = false; Controls.Save(); }
 	if (HudWidget.IsValid())
@@ -181,6 +183,8 @@ void ASunsetCityDirector::Tick(float Dt)
 	}
 
 	ReadPlayer(PC);
+	ProgressTimer += Real;
+	if (ProgressTimer > 5.f) { ProgressTimer = 0.f; SaveProgress(); }
 	UpdateTrail();
 	HandleKeys(PC, Real);
 	UpdateHoldUp(Dt);
@@ -407,6 +411,43 @@ void ASunsetCityDirector::EndOfChase(const FString& Text, int64 Fine)
 	SlowMo = 2.5f;
 	UGameplayStatics::SetGlobalTimeDilation(GetWorld(), 0.25f);
 	if (APlayerController* PC = GetWorld()->GetFirstPlayerController()) PC->SetIgnoreMoveInput(true);
+}
+
+// Rounds and grenades are kept between games (a magazine of 6 and 36 spare stay that way), so a restart is not a free refill.
+void ASunsetCityDirector::LoadProgress()
+{
+	if (!GConfig) return;
+	FString V;
+	if (GConfig->GetString(Section, TEXT("Ammo"), V, GGameUserSettingsIni))
+	{
+		TArray<FString> P;
+		V.ParseIntoArray(P, TEXT(","), true);
+		if (P.Num() >= 13)
+		{
+			for (int32 i = 0; i < 6; ++i)
+			{
+				Mag[i] = FMath::Max(0, FCString::Atoi(*P[i]));
+				Spare[i] = FMath::Max(-1, FCString::Atoi(*P[6 + i]));
+			}
+			Grenades = FMath::Clamp(FCString::Atoi(*P[12]), 0, 20);
+		}
+	}
+	SavedSig = 0;
+}
+
+void ASunsetCityDirector::SaveProgress()
+{
+	if (!GConfig) return;
+	int32 Sig = Grenades * 31 + Weapon;
+	for (int32 i = 0; i < 6; ++i) Sig = Sig * 17 + Mag[i] * 3 + Spare[i];
+	if (Sig == SavedSig) return;
+	SavedSig = Sig;
+	FString V;
+	for (int32 i = 0; i < 6; ++i) V += FString::Printf(TEXT("%d,"), Mag[i]);
+	for (int32 i = 0; i < 6; ++i) V += FString::Printf(TEXT("%d,"), Spare[i]);
+	V += FString::Printf(TEXT("%d"), Grenades);
+	GConfig->SetString(Section, TEXT("Ammo"), *V, GGameUserSettingsIni);
+	GConfig->Flush(false, GGameUserSettingsIni);
 }
 
 void ASunsetCityDirector::AddMoney(int64 Amount)

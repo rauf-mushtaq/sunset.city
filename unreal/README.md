@@ -28,23 +28,30 @@ City Sample supplies the graphics: about 4 km² of Nanite buildings down to the 
 
   Over all of them sits a camera look: a little bloom, vignette, lens fringe, film grain and a warm grade.
 
-> **Where it stands: this has never been built or run.**
+> **Where it stands: written without a Windows machine, so check it as you go.**
 >
-> - There is no Unreal Engine, City Sample or Windows where this was written.
-> - The plugin's C++ is written against Unreal 5.5 to 5.8's API from documentation and memory. Expect the first build to stop on a compile error or two. Send the report and it gets fixed.
-> - Some things about City Sample were assumed and need seeing:
->   - that its drivable cars are blueprints whose names end in `_Sandbox` with Chaos vehicle movement, and that they drive with no driver once `SetRequiresControllerForInputs(false)` is called;
->   - that the player character has a `hand_r` bone;
->   - that City Sample's own keys leave the mouse buttons, E, R, F1 and F10 free.
-> - What *is* tested is the one-click script's own steps. That runs on a made-up City Sample folder and a stand-in engine (`Tests/oneclick-tests.ps1`), here and on a real Windows machine in the `windows-oneclick` workflow.
+> - There is no Unreal Engine, City Sample or Windows where this is written, so the C++ has been compiled only on your PC, by the build step of `SunsetCity.bat`. Each time something new is added, expect a compile error or two on the first build; send the report (on the desktop) and it gets fixed.
+> - Written but not yet seen working on a real PC: the armed animation (where the gun sits in the hand, how the upper body blends), your own motion-capture import, the CONTROLS screen (F2) and changing City Sample's own keys, the low-memory settings for 8 GB cards, and finding the newest plugin files on GitHub.
+> - Things about City Sample that were assumed and still need seeing: that its drivable cars are blueprints whose names end in `_Sandbox` with Chaos vehicle movement (and drive with no driver once `SetRequiresControllerForInputs(false)` is called), that the player character has a `hand_r` bone, and that City Sample's own keys leave the ones used here free.
+> - What *is* tested by a machine is the one-click script's own steps, on a made-up City Sample folder and a stand-in engine (`Tests/oneclick-tests.ps1`), here and on a real Windows machine in the `windows-oneclick` workflow.
+
+## What is in it besides the wanted level
+
+- **Weapons and fighting** (on foot): fists, pistol, submachine gun, shotgun, rocket launcher, knife, grenades, kicks, ducking, hostages. Lyra's gun models and animations are copied in from the Lyra sample (the script does that if you have it), and your own motion capture can be dropped in (`C:\SunsetCity\MyMoves`).
+- **People** near you can be hurt, knocked down or killed, and about one in nine carries a pistol and fights back.
+- **Controls you can change** (F2), and a PS5 controller (see below).
+- **Kept between games:** money, the gun in hand, ammunition and grenades.
 
 ## What it does not do (yet)
 
-- **There are no police on foot, and you cannot shoot the pedestrians.** City Sample's people are Mass crowds, not actors, and there are no shooting animations.
-- **Your character does not raise a gun.** City Sample has no weapons, so the shot comes from the right hand while the arm hangs. There is no gun model either.
-- **The police cars look like ordinary cars with a light bar.** City Sample's cars have no police livery.
-- **The police may drive on pavements.** They follow your trail, and when you have walked, that is where you walked. Where there is no trail yet, they appear out of sight round about.
-- **Collision only exists where City Sample has loaded the city.** That is near you, so police far away might see through a building for a moment.
+- **Most of the web game is not here:** buildings you can enter and shops, story missions, races, a garage and houses, helicopters and boats, the big map, the radio and the police-chase gadgets.
+- **The crowd:** City Sample's far-away people are Mass crowd agents, not actors, so only the ones near the camera can be hurt, and their reactions are simple.
+- **Animation is not GTA-quality:** Lyra's armed idle and jog, with a few actions over them. There are no hit or death animations of its own yet.
+- **The police cars look like ordinary cars with a light bar.** City Sample's cars have no police livery. They may drive on pavements, since they follow your trail.
+- **Collision only exists where City Sample has loaded the city,** which is near you, so police far away might see through a building for a moment.
+- **Sound** is made by code (gunshots, sirens): no recordings, voices or music.
+- **No controller vibration, adaptive triggers or touchpad.**
+- **It runs through the Unreal editor** (the script starts it); there is no packaged game.
 
 ## Getting it: one double-click (Windows)
 
