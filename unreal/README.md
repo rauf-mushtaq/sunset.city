@@ -91,7 +91,7 @@ Then:
    - A **"Sunset City"** icon on the desktop.
    - **The game**: City Sample's small city with the game on top, full screen. **The first start compiles City Sample's shaders and can take an hour or more**, looking stuck. After that it starts in a minute or two.
 3. **After that:** the desktop icon fetches any new version of the plugin, rebuilds if it changed, and starts the game.
-4. **If a step fails**, everything needed to fix it (the step, the error lines, the end of the build log, the engine and project) goes into **`Sunset City - send this to Claude.txt` on the desktop** and onto the clipboard. Paste it into the chat. When the fix is in, double-click again and it carries on.
+4. **If a step fails**, everything needed to fix it (the step, the error lines, the end of the build log, the engine and project) goes into **`Sunset City - send this to Claude.txt` on the desktop** and onto the clipboard. Paste it into the chat. When the fix is in, double-click again and it carries on. (Each run first moves the last run's file to `C:\SunsetCity\last report.txt`, so the one on the desktop is always from the newest run.)
 
 Options (on `SunsetCity.bat` or the script):
 

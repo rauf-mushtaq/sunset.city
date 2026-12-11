@@ -201,8 +201,10 @@ try {
         Check 'it sets up the interiors' ($script:InteriorsRuns -eq 1) ([string]$script:InteriorsRuns)
         $ck = Join-Path $env:SC_HOME 'checkup.txt'
         Check 'it writes the checkup (no Lyra and no rooms here)' ((Test-Path -LiteralPath $ck) -and ((Get-Content -Raw -LiteralPath $ck) -match 'Lyra') -and ((Get-Content -Raw -LiteralPath $ck) -match 'No rooms'))
+        Set-Content -LiteralPath $report -Value 'an old report'
         $rc = Invoke-Main | Select-Object -Last 1
         Check 'the next time, nothing changed: no build' ($rc -eq 0 -and @(Get-Content -LiteralPath $marker).Count -eq 1)
+        Check 'the old report is moved off the desktop, and the one there now is this run''s' (((Get-Content -Raw -LiteralPath (Join-Path $env:SC_HOME 'last report.txt')) -match 'an old report') -and -not ((Get-Content -Raw -LiteralPath $report) -match 'an old report'))
         Remove-Item -LiteralPath (Join-Path $dllDir 'UnrealEditor-SunsetCityGame.dll')
         $rc = Invoke-Main | Select-Object -Last 1
         Check 'with the DLL gone, it builds again' ($rc -eq 0 -and @(Get-Content -LiteralPath $marker).Count -eq 2)

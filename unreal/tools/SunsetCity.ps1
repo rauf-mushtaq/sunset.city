@@ -1007,9 +1007,10 @@ function Invoke-Build([string]$Engine, [string]$Target, [string]$UProject, [stri
     return $p.ExitCode
 }
 
+function Get-ReportPath { return (Join-Path ([Environment]::GetFolderPath('Desktop')) 'Sunset City - send this to Claude.txt') }
+
 function Write-Report([string]$Step, [string]$Message, [string]$Log, $Info) {
-    $desk = [Environment]::GetFolderPath('Desktop')
-    $out = Join-Path $desk 'Sunset City - send this to Claude.txt'
+    $out = Get-ReportPath
     $t = New-Object Text.StringBuilder
     [void]$t.AppendLine('Sunset City (Unreal, City Sample) stopped at: ' + $Step)
     [void]$t.AppendLine('What went wrong: ' + $Message)
@@ -1134,7 +1135,7 @@ function Write-Checkup([string]$UProject, [string]$ScHome, [string]$OutFile = ''
     }
     Set-Content -LiteralPath (Join-Path $ScHome 'checkup.txt') -Value $text -Encoding UTF8
     if ($missing.Count -gt 0) {
-        if (-not $OutFile) { $OutFile = Join-Path ([Environment]::GetFolderPath('Desktop')) 'Sunset City - send this to Claude.txt' }
+        if (-not $OutFile) { $OutFile = Get-ReportPath }
         Set-Content -LiteralPath $OutFile -Value $text -Encoding UTF8
         try { Set-Clipboard -Value $text } catch { }
         Title 'Checkup: something is missing'
@@ -1163,6 +1164,9 @@ function New-Shortcut([string]$Name, [string]$Target, [string]$Arguments, [strin
 function Invoke-Main {
     $ScHome = Get-DefaultHome
     $State = Read-State $ScHome
+    # (a report on the desktop is always from this run: the last one is moved into Sunset City's folder, so an old one is never sent again)
+    $old = Get-ReportPath
+    if (Test-Path -LiteralPath $old) { try { Move-Item -LiteralPath $old -Destination (Join-Path $ScHome 'last report.txt') -Force -ErrorAction Stop } catch { } }
     $step = 'starting'
     $log = ''
     $info = [ordered]@{}
