@@ -14,16 +14,17 @@ const FILES = ['walls', 'hostage', 'search', 'steps', 'doors', 'robbery', 'shops
 const ALONE = ['soak'];
 // The build server (.github/workflows/web-tests.yml) runs the files in these groups side by side, one job for each. All of them in one job took longer
 // than its 45 minutes: from the 4th of December every run there was cancelled part way through, and the last 28 files were never run there at all.
-// The numbers are how many seconds each file took on the build server in December 2026; keep the groups about even (each is about ten minutes).
-// A file in FILES that is in no group is run by the last group, so a new test file is never left out (but put it in a group, to keep them even).
+// The numbers are how many seconds each file took on the build server (11 December 2026); keep the groups about even (each is nine to eleven minutes,
+// and robbery on its own is the longest). A file in FILES that is in no group is run by the last group, so a new test file is never left out (but put
+// it in a group, to keep them even).
 const GROUPS = [
-  ['robbery', 'melee', 'walls'],                                                     // 646, 56, 38
-  ['smoke', 'stop', 'rides', 'rooms', 'perf'],                                       // 522, 76, 59, 54, 0
-  ['input', 'heist', 'bench', 'brawl', 'wrecks', 'interiors'],                       // 423, 101, 71, 63, 52, 2
-  ['bigmap', 'sites', 'street', 'doors', 'police', 'search', 'unrealcode'],          // 301, 127, 88, 77, 65, 51, 5
-  ['graphics', 'weather', 'life', 'anycar', 'gunshop', 'map', 'cars'],               // 240, 135, 108, 81, 67, 57, 41
-  ['steps', 'dealer', 'newcity', 'patrols', 'buildings', 'moves', 'water'],          // 204, 142, 115, 86, 68, 58, 47
-  ['shops', 'launcher', 'gym', 'audio', 'roofs', 'story', 'hostage'],                // 203, 146, 119, 81, 67, 58, 44
+  ['robbery'],                                                                       // 674
+  ['smoke', 'melee', 'walls', 'stop', 'rides', 'rooms', 'perf'],                     // 348, 44, 41, 35, 33, 29, 0
+  ['input', 'bench', 'heist', 'brawl', 'wrecks', 'interiors'],                       // 408, 62, 56, 38, 36, 1
+  ['bigmap', 'street', 'sites', 'doors', 'search', 'police', 'unrealcode'],          // 264, 122, 112, 65, 42, 38, 2
+  ['graphics', 'weather', 'life', 'gunshop', 'anycar', 'cars'],                      // 241, 174, 79, 68, 47, 39
+  ['steps', 'dealer', 'newcity', 'patrols', 'map', 'buildings', 'moves', 'water'],   // 178, 94, 81, 64, 59, 39, 36, 32
+  ['shops', 'launcher', 'audio', 'gym', 'hostage', 'roofs', 'story'],                // 178, 116, 66, 58, 40, 39, 37
 ];
 
 // Every test file here is run by npm test (or named in ALONE), and every name in a group is a test file, in that one group only.
