@@ -1,6 +1,7 @@
 #include "SunsetCityDirector.h"
 #include "SunsetCityGraphics.h"
 #include "SunsetCityHud.h"
+#include "SunsetCityPad.h"
 #include "SunsetCityRadio.h"
 #include "SunsetCitySynth.h"
 
@@ -208,6 +209,10 @@ void ASunsetCityDirector::Tick(float Dt)
 	if (!PC) return;
 	if (Controls.Tick(PC)) { Hud.Preset = FSunsetCityGraphics::Name(FSunsetCityGraphics::Saved()); return; }          // (SETTINGS is open: the game is paused)
 	if (MenuTick(PC) || W->IsPaused()) return;          // (the shop or the jobs are open, or the game is paused)
+	{
+		const FString PadSays = SunsetCityTakePadNote();          // (a PS controller connected or gone: SunsetCityPad.cpp)
+		if (!PadSays.IsEmpty()) Note(TEXT("Controller: ") + PadSays);
+	}
 	const AWorldSettings* WS = W->GetWorldSettings();
 	const float Real = Dt / FMath::Max(0.01f, WS ? WS->GetEffectiveTimeDilation() : 1.f);
 	if (StartNoteIn > 0.f)

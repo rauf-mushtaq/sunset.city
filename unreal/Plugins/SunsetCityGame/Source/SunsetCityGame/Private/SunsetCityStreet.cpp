@@ -7,7 +7,7 @@
 //   The radar (bottom left): the police cars (flashing), officers on foot, armed people fighting you, the job's mark, the waypoint and where the
 //     game began, with the way you came; up is where the camera looks. M marks the spot you look at as the waypoint (M again clears it).
 //   The radio (N): SunsetCityRadio, in a car.
-//   Vibration: shots, hits, explosions, being busted (sc.Rumble 0 turns it off). A PS5 controller needs Steam or DS4Windows (see the README).
+//   Vibration: shots, hits, explosions, being busted (sc.Rumble 0 turns it off). A PS5 or PS4 controller's motors too (SunsetCityPad.cpp).
 #include "SunsetCityDirector.h"
 #include "SunsetCityRadio.h"
 

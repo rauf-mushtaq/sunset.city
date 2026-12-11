@@ -15,6 +15,10 @@ Source/SunsetCityGame/Private/SunsetCityInteriorData.h
 Source/SunsetCityGame/Private/SunsetCityInteriors.cpp
 Source/SunsetCityGame/Private/SunsetCityLyra.cpp
 Source/SunsetCityGame/Private/SunsetCityOfficers.cpp
+Source/SunsetCityGame/Private/SunsetCityPad.cpp
+Source/SunsetCityGame/Private/SunsetCityPad.h
+Source/SunsetCityGame/Private/SunsetCityPadHid.cpp
+Source/SunsetCityGame/Private/SunsetCityPadHid.h
 Source/SunsetCityGame/Private/SunsetCityRadio.cpp
 Source/SunsetCityGame/Private/SunsetCityStreet.cpp
 Source/SunsetCityGame/Private/SunsetCitySubsystem.cpp

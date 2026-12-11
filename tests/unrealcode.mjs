@@ -7,6 +7,11 @@
 //      Skipped (and said so) when there is no C++ compiler.
 //   3. Each .cpp includes the header of every Unreal class it uses whole (Unreal compiles a changed file on its own, so a forward declaration is not
 //      enough there). A text check, for the classes the plugin uses.
+//   4. The PS5 / PS4 controller reader (SunsetCityPadHid.cpp, plain C++ apart from its Windows calls): the controller's reports, laid out the way the
+//      controller sends them, are read back right, and its vibration reports are made right (unreal/Tests/cpp/pad_test.cpp, with g++ or clang++).
+//      With MinGW (x86_64-w64-mingw32-g++) there too, its Windows part is also compiled and linked against Windows' own headers and libraries
+//      (hid, setupapi), and the Unreal side (SunsetCityPad.cpp, SunsetCityGameModule.cpp) compiled against stand-ins for the few Unreal headers
+//      it uses (unreal/Tests/cpp/stub); skipped, and said so, without it.
 import fs from 'node:fs';
 import path from 'node:path';
 import os from 'node:os';
@@ -164,5 +169,33 @@ else {
   }
   fs.rmSync(dir, { recursive: true, force: true });
 }
+console.log('the PS controller');
+if (!cxx) console.log('  (skipped: no C++ compiler here)');
+else {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'sc-pad-'));
+  const inc = ['-I', path.join(ROOT, 'unreal/Tests/cpp/stub'), '-I', path.join(src, 'Private'), '-I', path.join(src, 'Public')];
+  const warn = ['-Wall', '-Wextra', '-Wshadow', '-Werror'];
+  const exe = path.join(dir, 'pad_test');
+  const cc = spawnSync(cxx, ['-std=c++17', '-O2', ...warn, ...inc, '-o', exe, path.join(ROOT, 'unreal/Tests/cpp/pad_test.cpp'), path.join(src, 'Private/SunsetCityPadHid.cpp')], { encoding: 'utf8' });
+  check('the report reading compiles with warnings as errors (' + cxx + ')', cc.status === 0, (cc.stderr || '').split('\n').slice(0, 12).join('\n'));
+  if (cc.status === 0) {
+    const run = spawnSync(exe, [], { encoding: 'utf8', timeout: 60000 });
+    process.stdout.write((run.stdout || '').trimEnd().replace(/^/gm, '       ') + '\n');
+    check('PS5 and PS4 reports, by USB and Bluetooth, are read right, and the vibration reports made right', run.status === 0, run.stderr || '');
+  }
+  const mingw = 'x86_64-w64-mingw32-g++';
+  if (spawnSync(mingw, ['--version']).status !== 0) console.log('  (the Windows part: skipped, no MinGW here; apt install g++-mingw-w64-x86-64 to check it)');
+  else {
+    const win = spawnSync(mingw, ['-std=c++17', '-O2', ...warn, ...inc, '-o', path.join(dir, 'pad_win_test.exe'), path.join(ROOT, 'unreal/Tests/cpp/pad_win_test.cpp'),
+      path.join(src, 'Private/SunsetCityPadHid.cpp'), '-lhid', '-lsetupapi', '-static'], { encoding: 'utf8' });
+    check('its Windows part compiles against Windows\' headers and links against hid and setupapi (MinGW)', win.status === 0, (win.stderr || '').split('\n').slice(0, 12).join('\n'));
+    for (const f of ['SunsetCityPad.cpp', 'SunsetCityGameModule.cpp']) {
+      const ue = spawnSync(mingw, ['-std=c++20', '-fsyntax-only', ...warn, '-Wno-unused-parameter', ...inc, path.join(src, 'Private', f)], { encoding: 'utf8' });
+      check(f + ' compiles against the stand-in Unreal headers (MinGW)', ue.status === 0, (ue.stderr || '').split('\n').slice(0, 12).join('\n'));
+    }
+  }
+  fs.rmSync(dir, { recursive: true, force: true });
+}
+
 console.log(failed ? `\n${failed} FAILED` : '\nall passed');
 process.exit(failed ? 1 : 0);
