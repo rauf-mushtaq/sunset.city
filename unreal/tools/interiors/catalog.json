@@ -21,6 +21,7 @@
   },
   "shelf_display": {
    "id": "wooden_display_shelves_01",
+   "turn": 90,
    "drop": [
     "glass"
    ]

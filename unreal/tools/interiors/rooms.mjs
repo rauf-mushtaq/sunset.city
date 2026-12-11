@@ -518,7 +518,7 @@ function apartment() {
   R.box('floor_bits', [205, 130, 0], [455, 310, 1.0], 'rug');
   R.prop('sofa', 330, 60, 0, 90);
   R.prop('pillows', 300, 50, 38, 90, { solid: false, scale: 0.85 });
-  R.prop('coffee_table', 330, 222, 0, 90);
+  R.prop('coffee_table', 330, 222, 0, 0);          // (along the sofa)
   R.prop('books', 300, 222, 39, 90, { scale: 0.5, solid: false });
   R.prop('plant_small', 365, 222, 39, 30, { solid: false });
   R.prop('armchair', 535, 235, 0, 180);
@@ -558,13 +558,28 @@ function apartment() {
   R.prop('vase', 885, -W + 25, 188, 0, { scale: 0.6, solid: false });
   R.prop('mirror', PX + 21.4, 250, 95, 0);
   R.box('floor_bits', [790, -40, 0], [990, 60, 1.0], 'rug');
+  // a built-in wardrobe on the back wall: four doors in pairs, on a dark plinth
+  const wf = F(R.d, 0, 180);          // local +x: out from the back wall (room -x); local +y: room -y
+  R.fb('wardrobe', wf, [0, 150, 0], [57, 390, 8], 'black_matte');
+  R.fb('wardrobe', wf, [0, 150, 8], [58, 390, 230], 'kitchen_wood');
+  for (let i = 0; i < 4; i++) {
+    const y0 = 150 + i * 60;
+    R.fb('wardrobe', wf, [58, y0 + 0.3, 9], [60, y0 + 59.7, 229], 'kitchen_wood');
+    R.fc('wardrobe', wf, [61.5, i % 2 ? y0 + 5 : y0 + 55, 120], 46, 0.6, 'chrome');
+  }
+  R.fb('wardrobe', wf, [0, 148, 230], [60, 392, 233], 'paint_white');
+  R.fblock(wf, [0, 150, 0], [61, 390, 233], 1);
+  // a reading corner by the window
+  R.prop('armchair', 812, 335, 0, -125);
+  R.prop('side_table', 898, 352, 0, 0);
+  R.prop('plant_small', 898, 352, 55, 40, { solid: false });
   for (const [x, y] of [[800, -200], [800, 150]]) downlight(R, x, y, { lm: 480, k: 2700, shadow: y > 0 });
 
   R.spot('bed', R.d - 110, 50, { yaw: 180, r: 80 });
   R.shot('in', [70, -280, 162], [600, 200, 100]);
   R.shot('living', [600, -50, 165], [200, 350, 80]);
   R.shot('kitchen', [620, 0, 165], [250, -380, 100]);
-  R.shot('bedroom', [735, -330, 165], [990, 160, 70]);
+  R.shot('bedroom', [728, 380, 165], [990, -300, 75]);
   return R;
 }
 

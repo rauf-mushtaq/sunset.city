@@ -25,7 +25,7 @@ export const MODELS = {
   shelf_steel: m('steel_frame_shelves_01', '2k', { scale: 0.1 }),   // (its file is in mm as if cm: ten times too big)
   shelf_steel_narrow: m('steel_frame_shelves_02'),
   shelf_steel_big: m('steel_frame_shelves_03', '2k'),
-  shelf_display: m('wooden_display_shelves_01'),
+  shelf_display: m('wooden_display_shelves_01', '1k', { turn: 90 }),          // (made with its open front to the side)
   register: m('CashRegister_01', '2k'),
   milk: m('long_life_food', '1k', { node: 'milk' }),
   can_beans: m('long_life_food', '1k', { node: 'beans' }),
