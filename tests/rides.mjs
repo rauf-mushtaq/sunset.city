@@ -28,8 +28,10 @@ try {
   await tick(20, ['KeyW', 'KeyD']);
   const b2 = await P.evaluate(() => { const g = window.__game, u = g.carMesh.userData; return { lean: +u.lean.toFixed(2), body: +u.body.rotation.z.toFixed(2), rider: g.seated.root.visible, riderOn: g.seated.root.parent === u.body }; });
   check('it goes (over 70 km/h in four seconds) and leans into a bend (right: the body tips right, towards -x), you on it', b1.kmh > 70 && b2.lean > 0.25 && b2.body > 0.25 && b2.rider && b2.riderOn, JSON.stringify({ b1, b2 }));
-  const b3 = await P.evaluate(() => { const g = window.__game; g.car.vx = g.car.vz = 0; const ok = g.leaveCar(true); for (let i = 0; i < 4; i++) g.tick(1 / 30); return { ok, onFoot: g.game.onFoot, pr: document.getElementById('prompt-txt').textContent }; });
-  check('you get off, and it waits for you', b3.ok && b3.onFoot && /RIDE THE MOTORBIKE|GET IN/.test(b3.pr), JSON.stringify(b3));
+  // Getting off is seen (about a second and a half), and while it lasts there is nothing to press: the prompt is hidden, still holding the GET OUT it
+  // had on the bike. So the prompt is read once you are off (and it must be on screen), not a few frames in, which read that hidden GET OUT.
+  const b3 = await P.evaluate(() => { const g = window.__game; g.car.vx = g.car.vz = 0; const ok = g.leaveCar(true); let t = 0; for (; t < 3 && (t < 0.13 || g.walker.gettingOut); t += 1 / 30) g.tick(1 / 30); g.tick(1 / 30); return { ok, onFoot: g.game.onFoot, off: +t.toFixed(2), shown: !document.getElementById('prompt').classList.contains('hidden'), pr: document.getElementById('prompt-txt').textContent }; });
+  check('you get off, and it waits for you', b3.ok && b3.onFoot && b3.off < 3 && b3.shown && /RIDE THE MOTORBIKE|GET IN/.test(b3.pr), JSON.stringify(b3));
 
   console.log('the speedboat');
   const s0 = await P.evaluate(() => { const g = window.__game, r = g.rides.list.find(r => r.kind === 'speedboat'), w = g.walker; w.place(-3318, r.craft.z, -Math.PI / 2); for (let i = 0; i < 20; i++) g.tick(1 / 30); const pr = document.getElementById('prompt-txt').textContent, wx = w.x, ok = g.enterCar(); g.tick(1 / 30); const c = g.game.craft; return { pr, wx: +wx.toFixed(1), ok, kind: c && c.kind, onFoot: g.game.onFoot, hidden: !g.walker.active, rider: g.seated.host === (c && c.mesh) }; });
