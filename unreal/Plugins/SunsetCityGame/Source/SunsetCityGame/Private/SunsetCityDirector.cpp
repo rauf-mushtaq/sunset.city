@@ -131,6 +131,7 @@ void ASunsetCityDirector::BeginPlay()
 		Weapon = FMath::Clamp(Weapon, 0, 5);
 	}
 	LoadProgress();
+	LoadInteriors();
 	CarRadio->Tune(RadioStation);
 	Hud.Preset = FSunsetCityGraphics::Name(FSunsetCityGraphics::Saved());
 
@@ -145,6 +146,7 @@ void ASunsetCityDirector::BeginPlay()
 
 void ASunsetCityDirector::EndPlay(const EEndPlayReason::Type Reason)
 {
+	EndInteriorNow();
 	Disarm();
 	if (MenuKind != 0) CloseMenu(nullptr);
 	SaveProgress();
@@ -206,19 +208,21 @@ void ASunsetCityDirector::Tick(float Dt)
 	if (CustodyKind != 0 && CustodyTime >= 0.f) { UpdateCustody(PC, Real); return; }          // (the custody or hospital screen: nothing else runs)
 	ProgressTimer += Real;
 	if (ProgressTimer > 5.f) { ProgressTimer = 0.f; SaveProgress(); }
-	UpdateTrail();
+	UpdateInterior(PC, Real);          // (doors, the rooms, what you do inside: SunsetCityInteriors.cpp)
+	const bool bInside = InRoom >= 0;          // (in a room, under the street: the police and the people outside wait)
+	if (!bInside) UpdateTrail();
 	HandleKeys(PC, Real);
 	UpdateHoldUp(Dt);
 	UpdateDuck(PC);
 	UpdateHostage(Dt);
 	UpdateProjectiles(Dt);
-	UpdatePeople(Dt);
+	if (!bInside) UpdatePeople(Dt);
 	UpdateGunModel();
 	UpdateAnims(Dt);
 
 	bAnySees = false;
 	bNearArrest = false;
-	for (int32 i = Cops.Num() - 1; i >= 0; --i)
+	for (int32 i = Cops.Num() - 1; i >= 0 && !bInside; --i)
 	{
 		FSunsetCop& C = Cops[i];
 		if (!IsValid(C.Car)) { Cops.RemoveAt(i); continue; }
@@ -230,9 +234,11 @@ void ASunsetCityDirector::Tick(float Dt)
 		const bool bDone = (C.bWrecked || Wanted == 0) && CrewOut(C.Car) == 0;          // (not while its officers are still out on foot)
 		if ((bDone && C.Idle > 4.f && !bSeen) || (bDone && C.Idle > 90.f && Dist > 6000.f) || (Dist > 25000.f && !bSeen)) RemoveCop(i);
 	}
-	UpdateOfficers(Dt);
-
-	UpdateWanted(Dt);
+	if (!bInside)
+	{
+		UpdateOfficers(Dt);
+		UpdateWanted(Dt);
+	}
 	UpdateHealth(Dt);
 	UpdateJob(Dt);
 	UpdateRadio(Real);
@@ -271,6 +277,7 @@ void ASunsetCityDirector::Tick(float Dt)
 	Hud.bAiming = bAiming;
 	if (HoldUp >= 0.f) { Hud.Progress = HoldUp / HoldUpSeconds; Hud.ProgressText = TEXT("Holding up the place: stay close"); }
 	else if (BustTime > 0.05f) { Hud.Progress = BustTime / BustSeconds; Hud.ProgressText = TEXT("Police: \"Get on the ground!\"  Move to get away"); }
+	else if (Train >= 0.f) { Hud.Progress = TrainProgress(); Hud.ProgressText = TEXT("Training"); }
 	else Hud.Progress = -1.f;
 	Hud.bRadar = !Hud.bHelp;
 	FillRadar();
@@ -344,7 +351,7 @@ void ASunsetCityDirector::HandleKeys(APlayerController* PC, float Real)
 
 	bAiming = bOnFoot && Controls.Down(PC, ESunsetAct::Aim);
 	CombatKeys(PC, Real);
-	if (Controls.Pressed(PC, ESunsetAct::HoldUp)) StartHoldUp(PC);
+	if (Controls.Pressed(PC, ESunsetAct::HoldUp) && !InteriorKey(PC)) StartHoldUp(PC);          // (a door, or something inside, first)
 
 	// aiming brings the camera in a little
 	Zoom = FMath::FInterpTo(Zoom, bAiming ? 1.f : 0.f, Real, 10.f);
@@ -371,7 +378,7 @@ void ASunsetCityDirector::StartHoldUp(APlayerController* PC)
 	const FVector A = PlayerEye - FVector(0, 0, 40);
 	const bool bWall = GetWorld()->LineTraceSingleByChannel(H, A, A + F * 250.f, ECC_Visibility, Q)
 		&& FMath::Abs(H.ImpactNormal.Z) < 0.35f && !Cast<APawn>(H.GetActor())
-		&& H.GetComponent() && H.GetComponent()->Mobility != EComponentMobility::Movable;
+		&& H.GetComponent() && H.GetComponent()->GetMobility() != EComponentMobility::Movable;
 	if (!bWall) { Note(FString::Printf(TEXT("Walk up to a shop front, face it and press %s: with your fists to buy, with a gun out to hold it up."), *Controls.Label(ESunsetAct::HoldUp))); return; }
 	if (Weapon == 0)
 	{
@@ -558,6 +565,7 @@ void ASunsetCityDirector::UpdateCustody(APlayerController* PC, float Real)
 	if (!bCustodyMoved && CustodyTime >= Fade)
 	{
 		bCustodyMoved = true;
+		EndInteriorNow();          // (busted or wasted in a room: out of it, behind the dark screen)
 		for (int32 i = Cops.Num() - 1; i >= 0; --i) RemoveCop(i);
 		for (int32 i = Officers.Num() - 1; i >= 0; --i) RemoveOfficer(i);
 		ACharacter* Ch = Cast<ACharacter>(PlayerPawn.Get());

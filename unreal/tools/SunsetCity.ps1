@@ -524,6 +524,7 @@ $LyraWants = [ordered]@{
     'AimPistol'     = @('MM_Pistol_Idle_ADS', 'MM_Pistol_ADS*', 'MM_*Pistol*ADS*')
     'AimRifle'      = @('MM_Rifle_Idle_ADS', 'MM_Rifle_ADS*', 'MM_*Rifle*ADS*')
     'BodyManny'     = @('SKM_Manny', 'SKM_Manny_Simple', 'SKM_Quinn', 'SKM_Quinn_Simple')
+    'IdleUnarmed'   = @('MM_Unarmed_Idle_Ready', 'MM_Unarmed_Idle*', 'MM_Idle_Ready', 'MM_Idle')
 }
 foreach ($w in @('Pistol', 'Rifle')) {
     foreach ($d in @(@('Fwd', 'Fwd'), @('Bwd', 'Bwd'), @('Left', 'Left'), @('Right', 'Right'))) {
@@ -773,6 +774,118 @@ with open(OUT, "w") as o:
     Save-State $ScHome $State
 }
 
+# ------------------------------------------------------------------ the interiors (Poly Haven's free models and textures)
+
+# The rooms you can walk into (corner shops, apartments, boxing gyms, garages) are made of Poly Haven's models and textures, which are free
+# for anything (CC0: no account, nothing to accept). The plugin's Interiors\downloads.txt lists the files (about 240 MB); they are kept in
+# <Sunset City's folder>\Interiors\cache, each checked against its size and checksum. The editor then turns them into City Sample assets
+# without opening a window (Interiors\sunset_interiors.py) and lists them in Saved\SunsetCityInteriors.txt, which the game reads. Only when
+# the list, the rooms or the script change.
+function Get-Md5([string]$Path) {
+    try { return (Get-FileHash -LiteralPath $Path -Algorithm MD5).Hash.ToLower() } catch { return '' }
+}
+
+function Install-Interiors([string]$UProject, [string]$Engine, [string]$PluginDir, $State, [string]$ScHome) {
+    $src = Join-Path $PluginDir 'Interiors'
+    $list = Join-Path $src 'downloads.txt'
+    $rooms = Join-Path $src 'interiors.json'
+    $script = Join-Path $src 'sunset_interiors.py'
+    foreach ($f in @($list, $rooms, $script)) { if (-not (Test-Path -LiteralPath $f -PathType Leaf)) { throw ('the plugin has no ' + $f + '.') } }
+    $cityDir = Split-Path -Parent $UProject
+    $report = Join-Path $cityDir 'Saved\SunsetCityInteriors.txt'
+    $fp = Get-StringHash ((@($list, $rooms, $script) | ForEach-Object { (Get-FileHash -LiteralPath $_ -Algorithm SHA256).Hash }) -join '|')
+    $fp = Get-StringHash ($fp + '|' + $Engine + '|' + $UProject + '|1')
+    if ($State['Interiors'] -eq $fp -and (Test-Path -LiteralPath $report)) { Say 'The interiors: already there.' Green; return }
+
+    # 1. the files
+    $todo = New-Object Collections.Generic.List[object]
+    $total = [int64]0
+    foreach ($line in [IO.File]::ReadAllLines($list)) {
+        if (-not $line -or $line.StartsWith('#')) { continue }
+        $p = $line.Split("`t")
+        if ($p.Count -lt 4) { continue }
+        if ($p[0] -match '\.\.' -or $p[0] -match '^[\\/]' -or $p[0] -match ':') { throw ('a strange name in the list of interiors files: ' + $p[0]) }
+        if (-not $p[1].StartsWith('https://dl.polyhaven.org/')) { throw ('a file in the list of interiors files is not from Poly Haven: ' + $p[1]) }
+        $todo.Add(@($p[0], $p[1], [int64]$p[2], $p[3].Trim().ToLower()))
+        $total += [int64]$p[2]
+    }
+    if ($todo.Count -eq 0) { throw 'the list of interiors files is empty.' }
+    $cache = Join-Path $ScHome 'Interiors\cache'
+    New-Item -ItemType Directory -Force -Path $cache | Out-Null
+    Title ('The interiors: models and textures from Poly Haven (' + $todo.Count + ' files, ' + [int]($total / 1MB) + ' MB; free to use, CC0)')
+    $got = [int64]0
+    $fetched = 0
+    $n = 0
+    foreach ($e in $todo) {
+        $n++
+        $out = Join-Path $cache ($e[0] -replace '/', '\')
+        $ok = (Test-Path -LiteralPath $out -PathType Leaf) -and ((Get-Item -LiteralPath $out).Length -eq $e[2])
+        if ($ok -and $e[3]) { $h = Get-Md5 $out; $ok = (-not $h) -or ($h -eq $e[3]) }
+        if (-not $ok) {
+            Show-Status ('  ' + $n + ' of ' + $todo.Count + ' (' + [int]($got / 1MB) + ' of ' + [int]($total / 1MB) + ' MB): ' + (Split-Path -Leaf $out))
+            $tries = 0
+            while ($true) {
+                try {
+                    Get-File $e[1] $out
+                    $len = (Get-Item -LiteralPath $out).Length
+                    if ($len -ne $e[2]) { throw ('it came to ' + $len + ' bytes, not ' + $e[2] + '.') }
+                    $h = Get-Md5 $out
+                    if ($e[3] -and $h -and $h -ne $e[3]) { throw 'it does not match its checksum.' }
+                    break
+                } catch {
+                    $tries++
+                    if (Test-Path -LiteralPath $out) { Remove-Item -LiteralPath $out -Force }
+                    if ($tries -ge 3) { throw ('could not download ' + $e[1] + ': ' + $_.Exception.Message) }
+                    Start-Sleep -Seconds (3 * $tries)
+                }
+            }
+            $fetched++
+        }
+        $got += $e[2]
+    }
+    End-Status
+    Say ('Models and textures: ' + $todo.Count + ' files (' + $fetched + ' downloaded now).') Green
+
+    # 2. into City Sample, by the editor without a window
+    Title 'The interiors: the editor makes them into City Sample assets (10 to 30 minutes the first time, no window)'
+    $py = Join-Path $ScHome 'import_interiors.py'
+    $body = @'
+import sys
+sys.path.insert(0, r"__DIR__")
+import sunset_interiors
+sunset_interiors.run_in_unreal(r"__CACHE__", r"__JSON__", r"__REPORT__")
+'@
+    $body = $body.Replace('__DIR__', $src).Replace('__CACHE__', $cache).Replace('__JSON__', $rooms).Replace('__REPORT__', $report)
+    Set-Content -LiteralPath $py -Value $body -Encoding ASCII
+    New-Item -ItemType Directory -Force -Path (Split-Path -Parent $report) | Out-Null
+    if (Test-Path -LiteralPath $report) { Remove-Item -LiteralPath $report -Force }
+    $cmd = Join-Path $Engine 'Engine\Binaries\Win64\UnrealEditor-Cmd.exe'
+    $log = Join-Path $ScHome 'interiors.log'
+    $args2 = '"' + $UProject + '" -run=pythonscript -script="' + $py + '" -unattended -nop4 -nosplash -nullrhi -stdout -FullStdOutLogOutput'
+    $p = Start-Process -FilePath $cmd -ArgumentList $args2 -NoNewWindow -PassThru -RedirectStandardOutput $log -RedirectStandardError ($log + '.err')
+    $null = $p.Handle
+    $t0 = Get-Date
+    while (-not $p.WaitForExit(3000)) {
+        $last = ''
+        try { $last = @(Get-Content -LiteralPath $log -Tail 40 -ErrorAction SilentlyContinue | Where-Object { $_ -match 'Sunset City interiors: importing' } | Select-Object -Last 1) -join '' } catch { }
+        if ($last -match 'importing (\d+ of \d+)') { $last = ': ' + $Matches[1] } else { $last = '' }
+        Show-Status ('  [' + [int]((Get-Date) - $t0).TotalMinutes + ' min] importing' + $last + ' ...')
+    }
+    End-Status
+    if (-not (Test-Path -LiteralPath $report)) { throw ('the editor finished (code ' + $p.ExitCode + ') without listing what it made.') }
+    $lines = @(Get-Content -LiteralPath $report)
+    $made = @($lines | Where-Object { $_ -match '^#made ' } | Select-Object -First 1)
+    $warn = @($lines | Where-Object { $_.StartsWith('#warning') })
+    Say ('The interiors: ' + $(if ($made.Count -gt 0) { $made[0].Substring(6) } else { '?' }) + ' meshes made.') Green
+    if ($warn.Count -gt 0) {
+        Say ('(' + $warn.Count + ' notes, in ' + $report + ':') Yellow
+        foreach ($w in ($warn | Select-Object -First 5)) { Say ('  ' + $w.Substring(9)) Yellow }
+        Say ')' Yellow
+    }
+    $State['Interiors'] = $fp
+    Save-State $ScHome $State
+}
+
 # ------------------------------------------------------------------ building and starting
 
 function Invoke-Build([string]$Engine, [string]$Target, [string]$UProject, [string]$Log) {
@@ -902,6 +1015,9 @@ function Invoke-Main {
         $step = 'your own moves'
         try { Install-MyMoves $up $eng.Root $State $ScHome } catch { End-Status; Say ('(Your own moves could not be imported: ' + $_.Exception.Message + ' Details in ' + (Join-Path $ScHome 'moves.log') + '. The game carries on without them.)') Yellow }
 
+        $step = 'the interiors'
+        try { Install-Interiors $up $eng.Root $pdir $State $ScHome } catch { End-Status; Say ('(The interiors could not be set up: ' + $_.Exception.Message + ' Details in ' + (Join-Path $ScHome 'interiors.log') + '. The game carries on without them: E at a shop front opens the shop.)') Yellow }
+
         $step = 'the desktop icon'
         $bat = Join-Path $ScHome 'SunsetCity.bat'
         if ($Launcher -and (Test-Path -LiteralPath $Launcher)) { $bat = $Launcher }
@@ -915,7 +1031,7 @@ function Invoke-Main {
         if ($Big -or -not $map) { $big2 = Find-CityMap $pdir 'Big_City_LVL'; if ($big2) { $map = $big2 } }
         Title 'Starting Sunset City'
         Say 'The first time, the engine prepares City Sample''s shaders and data before the city appears: that can take a long time.'
-        Say 'Keys: WASD and the mouse, C gets in and out of cars, 1-5 weapons, left mouse shoots, right mouse aims, G grenade, T hostage, E holds up a shop, 9 graphics, H the keys.'
+        Say 'Keys: WASD and the mouse, C gets in and out of cars, 1-5 weapons, left mouse shoots, right mouse aims, G grenade, T hostage, E at a building goes in (or holds it up, with a gun), 9 graphics, H the keys.'
         # The first few starts the engine prepares City Sample's shaders (it can be an hour) and a full-screen game window stays black all that
         # time, which looks like a crash: so until the city has been seen, it opens in a window with the engine's log beside it, showing progress.
         $mode = ' -fullscreen'

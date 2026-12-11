@@ -1,4 +1,7 @@
 # The plugin's files, which the one-click script downloads (tests/unrealplugin check this list against the folder).
+Interiors/downloads.txt
+Interiors/interiors.json
+Interiors/sunset_interiors.py
 Source/SunsetCityGame/Private/SunsetCityArmedAnim.cpp
 Source/SunsetCityGame/Private/SunsetCityArmedAnim.h
 Source/SunsetCityGame/Private/SunsetCityBinds.cpp
@@ -8,6 +11,8 @@ Source/SunsetCityGame/Private/SunsetCityGameModule.cpp
 Source/SunsetCityGame/Private/SunsetCityGraphics.cpp
 Source/SunsetCityGame/Private/SunsetCityHud.cpp
 Source/SunsetCityGame/Private/SunsetCityHud.h
+Source/SunsetCityGame/Private/SunsetCityInteriorData.h
+Source/SunsetCityGame/Private/SunsetCityInteriors.cpp
 Source/SunsetCityGame/Private/SunsetCityLyra.cpp
 Source/SunsetCityGame/Private/SunsetCityOfficers.cpp
 Source/SunsetCityGame/Private/SunsetCityRadio.cpp

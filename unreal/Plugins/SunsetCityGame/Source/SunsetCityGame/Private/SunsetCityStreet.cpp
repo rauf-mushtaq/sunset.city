@@ -130,6 +130,7 @@ void ASunsetCityDirector::BuildMenu()
 		Add(TEXT("Leave"), FString(), false);
 		Hud.MenuFoot = FString::Printf(TEXT("You have %s"), *Cash(Money));
 	}
+	else if (MenuKind >= 3) BuildInteriorMenu();          // (a door: an apartment or a garage for sale, a gym's membership)
 	else if (MenuKind == 2)
 	{
 		Hud.MenuTitle = TEXT("JOBS");
@@ -151,7 +152,7 @@ bool ASunsetCityDirector::MenuTick(APlayerController* PC)
 	if (N == 0) { CloseMenu(PC); return false; }
 	if (AnyPressed(PC, { EKeys::Up, EKeys::W, EKeys::Gamepad_DPad_Up, EKeys::Gamepad_LeftStick_Up, EKeys::MouseScrollUp })) MenuCursor = (MenuCursor + N - 1) % N;
 	if (AnyPressed(PC, { EKeys::Down, EKeys::S, EKeys::Gamepad_DPad_Down, EKeys::Gamepad_LeftStick_Down, EKeys::MouseScrollDown })) MenuCursor = (MenuCursor + 1) % N;
-	const ESunsetAct Opener = MenuKind == 1 ? ESunsetAct::HoldUp : ESunsetAct::Jobs;
+	const ESunsetAct Opener = MenuKind == 2 ? ESunsetAct::Jobs : ESunsetAct::HoldUp;
 	const FKey* OpenKeys = Controls.Keys[int32(Opener)];
 	if (AnyPressed(PC, { EKeys::Escape, EKeys::BackSpace, EKeys::Gamepad_FaceButton_Right, OpenKeys[0], OpenKeys[1] })) { CloseMenu(PC); return true; }
 	if (AnyPressed(PC, { EKeys::Enter, EKeys::SpaceBar, EKeys::Gamepad_FaceButton_Bottom, EKeys::LeftMouseButton })) MenuChoose(MenuCursor);
@@ -163,6 +164,7 @@ void ASunsetCityDirector::MenuChoose(int32 Index)
 {
 	const int32 N = Hud.MenuItems.Num();
 	if (Index == N - 1) { CloseMenu(nullptr); return; }          // (Leave, Close)
+	if (MenuKind >= 3) { InteriorMenuChoose(Index); return; }
 	if (MenuKind == 1)
 	{
 		if (Index < 0 || Index >= NumShop) return;
@@ -376,6 +378,7 @@ void ASunsetCityDirector::FillRadar()
 	for (int32 i = FMath::Max(0, Trail.Num() - 40); i < Trail.Num(); ++i) Hud.RadarTrail.Add(Rel(Trail[i]));
 	const bool bRed = FMath::Frac(GetWorld()->GetRealTimeSeconds() * 2.0) < 0.5;
 	if (bHaveHome) Blip(HomeLoc, ESunsetBlip::Home);
+	if (bOwnGarage) Blip(GarageDoor, ESunsetBlip::Garage);
 	for (const FSunsetCop& C : Cops) if (IsValid(C.Car)) Blip(C.Car->GetActorLocation(), C.bWrecked || Wanted == 0 ? ESunsetBlip::CopOff : bRed ? ESunsetBlip::CopRed : ESunsetBlip::CopBlue);
 	for (const FSunsetOfficer& Off : Officers) if (IsValid(Off.Body) && !Off.bDown) Blip(Off.Body->GetActorLocation(), ESunsetBlip::Officer);
 	for (const FSunsetPerson& P : People) if (P.bFighting && !P.bDown && P.Actor.IsValid()) Blip(P.Actor->GetActorLocation(), ESunsetBlip::Armed);

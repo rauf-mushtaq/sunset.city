@@ -63,7 +63,7 @@ int32 SSunsetCityHud::OnPaint(const FPaintArgs& Args, const FGeometry& G, const 
 		}
 	};
 
-	const int32 L0 = LayerId + 1, L1 = LayerId + 3, L2 = LayerId + 5;
+	const int32 L0 = LayerId + 1, L1 = LayerId + 3, L2 = LayerId + 6;
 
 	// being hit: the screen reddens
 	if (S.Hurt > 0.f) Box(0.f, 0.f, float(Size.X), float(Size.Y), FLinearColor(0.6f, 0.f, 0.f, 0.28f * S.Hurt), L0);
@@ -122,7 +122,7 @@ int32 SSunsetCityHud::OnPaint(const FPaintArgs& Args, const FGeometry& G, const 
 		for (const FSunsetBlip& B : S.Blips)
 		{
 			FVector2D P = B.At * Scale;
-			const bool bKeep = B.Kind == ESunsetBlip::Target || B.Kind == ESunsetBlip::Waypoint || B.Kind == ESunsetBlip::Home;
+			const bool bKeep = B.Kind == ESunsetBlip::Target || B.Kind == ESunsetBlip::Waypoint || B.Kind == ESunsetBlip::Home || B.Kind == ESunsetBlip::Garage;
 			if (!Inside(P))
 			{
 				if (!bKeep) continue;
@@ -146,6 +146,7 @@ int32 SSunsetCityHud::OnPaint(const FPaintArgs& Args, const FGeometry& G, const 
 				Box(Px - 5.f * K, Py - 5.f * K, 10.f * K, 10.f * K, FLinearColor(1.f, 0.85f, 0.2f), L0 + 3);
 				break;
 			case ESunsetBlip::Home: Text(TEXT("H"), Px, Py - 9.f * K, Font("Bold", 13.f), FLinearColor(0.5f, 1.f, 0.55f), 0.5f, L0 + 2); break;
+			case ESunsetBlip::Garage: Text(TEXT("G"), Px, Py - 9.f * K, Font("Bold", 13.f), FLinearColor(0.55f, 0.8f, 1.f), 0.5f, L0 + 2); break;
 			}
 		}
 		// you: an arrow the way you face
@@ -195,6 +196,17 @@ int32 SSunsetCityHud::OnPaint(const FPaintArgs& Args, const FGeometry& G, const 
 		Box(X - 2.f * K, Y - 2.f * K, W + 4.f * K, 12.f * K + 4.f * K, FLinearColor(0.f, 0.f, 0.f, 0.5f), L1);
 		Box(X, Y, W * FMath::Clamp(S.Progress, 0.f, 1.f), 12.f * K, FLinearColor(1.f, 0.72f, 0.25f), L1 + 1);
 	}
+
+	// the interiors: what E does here (a door, or something inside), and the screen going dark on the way in or out
+	if (!S.Prompt.IsEmpty() && !S.bMenu && S.Progress < 0.f)
+	{
+		const FSlateFontInfo F = Font("Bold", 20.f);
+		const FVector2D Sz(Measure->Measure(S.Prompt, F));
+		const float Y = float(Size.Y) * 0.82f;
+		Box(float(Size.X - Sz.X) * 0.5f - 18.f * K, Y - 8.f * K, float(Sz.X) + 36.f * K, float(Sz.Y) + 16.f * K, FLinearColor(0.f, 0.f, 0.f, 0.45f), L1);
+		Text(S.Prompt, float(Size.X) * 0.5f, Y, F, FLinearColor(1.f, 1.f, 1.f, 0.95f), 0.5f, L1 + 1);
+	}
+	if (S.Fade > 0.f) Box(0.f, 0.f, float(Size.X), float(Size.Y), FLinearColor(0.f, 0.f, 0.f, FMath::Clamp(S.Fade, 0.f, 1.f)), L2 - 1);
 
 	// big words in the middle, and a line under them
 	if (S.BigTime > 0.f && !S.Big.IsEmpty())
@@ -269,7 +281,7 @@ int32 SSunsetCityHud::OnPaint(const FPaintArgs& Args, const FGeometry& G, const 
 			TEXT("1 pistol   2 submachine gun   3 shotgun   4 rocket launcher   5 knife   0 or ` fists        Next / previous weapon: ") + L(ESunsetAct::NextWeapon) + TEXT("  /  ") + L(ESunsetAct::PrevWeapon),
 			TEXT("Shoot: ") + L(ESunsetAct::Fire) + TEXT("        Aim: ") + L(ESunsetAct::Aim) + TEXT("        Reload: ") + L(ESunsetAct::Reload) + TEXT("        Kick: ") + L(ESunsetAct::Kick),
 			TEXT("Grenade: ") + L(ESunsetAct::Grenade) + TEXT("        Duck: ") + L(ESunsetAct::Duck) + TEXT("        Hostage: ") + L(ESunsetAct::Hostage),
-			TEXT("At a shop front: ") + L(ESunsetAct::HoldUp) + TEXT(" (fists: buy; a gun out: hold it up)        Graphics: ") + L(ESunsetAct::Graphics) + TEXT("        This: ") + L(ESunsetAct::Help),
+			TEXT("At a building: ") + L(ESunsetAct::HoldUp) + TEXT(" (fists: go in, or buy; a gun out: hold it up)        Graphics: ") + L(ESunsetAct::Graphics) + TEXT("        This: ") + L(ESunsetAct::Help),
 			TEXT("Jobs: ") + L(ESunsetAct::Jobs) + TEXT("        Mark a waypoint where you look: ") + L(ESunsetAct::Mark) + TEXT("        Radio (in a car): ") + L(ESunsetAct::Radio),
 			TEXT("F2, or hold ") + C.KeyName(EKeys::Gamepad_Special_Left) + TEXT(" on the controller: change any of these, and City Sample's own"),
 		};

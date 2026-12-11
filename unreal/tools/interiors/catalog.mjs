@@ -1,0 +1,243 @@
+// What the interiors are made of: Poly Haven's models and surfaces (polyhaven.com, all CC0), by the names rooms.mjs uses.
+//
+//   node unreal/tools/interiors/catalog.mjs fetch <folder>   downloads them into <folder> (as the one-click script will on the PC) and writes
+//                                                           Interiors/downloads.txt, the list the one-click script downloads from (pinned: url,
+//                                                           size, md5), and tools/interiors/catalog.json for the measuring (sunset_interiors.py measure).
+//
+// A model: { id: Poly Haven's name, res: '1k' | '2k' (texture size), node: only the parts whose name has this (one item out of a set),
+//            turn: degrees more to turn it (its front is glTF +z, Blender's -y, unless it was made facing elsewhere), scale,
+//            glow: { part of a material's name: how bright it shines (nits) }, keepGlass: a model whose glass is the thing itself (a bottle);
+//            every other model's glass is left out: it comes in as a solid sheet over what is behind it (a clock's face, a picture) }.
+// A surface: { tex: Poly Haven's texture, res, size: metres one copy of it covers (its real size), color: tint, rough / metal: multipliers }
+//            or plain values: { color, rough, metal }.
+import fs from 'fs';
+import path from 'path';
+import crypto from 'crypto';
+import { fileURLToPath } from 'url';
+
+const here = path.dirname(fileURLToPath(import.meta.url));
+export const PLUGIN = path.resolve(here, '../../Plugins/SunsetCityGame');
+
+const m = (id, res = '1k', extra = {}) => ({ id, res, ...extra });
+
+export const MODELS = {
+  // the shop
+  shelf_steel: m('steel_frame_shelves_01', '2k', { scale: 0.1 }),   // (its file is in mm as if cm: ten times too big)
+  shelf_steel_narrow: m('steel_frame_shelves_02'),
+  shelf_steel_big: m('steel_frame_shelves_03', '2k'),
+  shelf_display: m('wooden_display_shelves_01'),
+  register: m('CashRegister_01', '2k'),
+  milk: m('long_life_food', '1k', { node: 'milk' }),
+  can_beans: m('long_life_food', '1k', { node: 'beans' }),
+  can_tomatoes: m('long_life_food', '1k', { node: 'tomatoes' }),
+  tin_sardines: m('long_life_food', '1k', { node: 'sardines' }),
+  tin_fish: m('russian_food_cans_01', '1k', { node: 'can_fish', scale: 2 }),          // (the set is made at half size)
+  box_salt: m('russian_food_cans_01', '1k', { node: 'salt_box', scale: 2 }),
+  can_milk: m('russian_food_cans_01', '1k', { node: 'can_cond', scale: 2 }),
+  wine_red: m('wine_bottles_01', '1k', { node: 'bordeaux', keepGlass: true }),
+  wine_white: m('wine_bottles_01', '1k', { node: 'alsace', keepGlass: true }),
+  wine_rose: m('wine_bottles_01', '1k', { node: 'burgundy', keepGlass: true }),
+  fizz: m('wine_bottles_01', '1k', { node: 'champagne', keepGlass: true }),
+  cleaner: m('multi_cleaner_bottle'),
+  cleaner_pink: m('all_purpose_cleaner'),
+  bleach: m('bleach_bottle'),
+  jug: m('plastic_bottle_gallon'),
+  cleaner_5l: m('multi_cleaner_5_litre'),
+  cigarettes: m('cigarette_pack'),
+  cheese: m('CheeseBox_01'),
+  croissant: m('croissant'),
+  buns: m('hamburger_buns'),
+  cake_berry: m('strawberry_chocolate_cake'),
+  cake_carrot: m('carrot_cake'),
+  lemon: m('lemon'),
+  onion: m('yellow_onion'),
+  carton: m('cardboard_box_01', '1k'),
+  crate: m('plastic_crate_01'),
+  crate_low: m('plastic_crate_02'),
+  wet_sign: m('WetFloorSign_01'),
+  camera: m('security_camera_02'),
+  fire_alarm: m('fire_alarm'),
+  clock: m('wall_clock'),
+  // the apartment
+  sofa: m('sofa_02', '2k'),
+  armchair: m('modern_arm_chair_01', '2k'),
+  lounge_chair: m('mid_century_lounge_chair', '2k'),
+  coffee_table: m('modern_coffee_table_01', '2k'),
+  side_table: m('side_table_01'),
+  sideboard: m('modern_wooden_cabinet', '2k'),
+  plant_big: m('potted_plant_01', '2k'),
+  plant_mid: m('potted_plant_02', '2k'),
+  plant_small: m('potted_plant_04'),
+  pillows: m('throw_pillows_01'),
+  pendant: m('modern_ceiling_lamp_01', '1k', { glow: { globe: 900 } }),
+  desk_lamp: m('desk_lamp_arm_01', '1k', { glow: { light: 3000 } }),
+  bed: m('GothicBed_01', '2k'),
+  nightstand: m('ClassicNightstand_01'),
+  drawers: m('drawer_cabinet'),
+  dining_table: m('round_wooden_table_02'),
+  dining_chair: m('dining_chair_02'),
+  stove: m('electric_stove'),
+  microwave: m('vintage_microwave', '1k', { scale: 0.5 }),          // (made a metre wide: half that is a real one)
+  kettle: m('vintage_electric_kettle'),
+  board: m('wooden_cutting_board'),
+  bowl: m('wooden_bowl_01'),
+  books: m('book_encyclopedia_set_01'),
+  picture_a: m('hanging_picture_frame_01'),
+  picture_b: m('hanging_picture_frame_02'),
+  picture_c: m('fancy_picture_frame_01'),
+  mirror: m('ornate_mirror_01'),
+  vase: m('ceramic_vase_02'),
+  alarm_clock: m('alarm_clock_01'),
+  boombox: m('boombox'),
+  // the gym
+  bench: m('painted_wooden_bench'),
+  stool: m('metal_stool_02'),
+  bottle: m('plastic_thermos'),
+  lamp_hanging: m('hanging_industrial_lamp', '1k', { glow: { hanging_industrial_lamp: 2500 } }),
+  // the garage
+  tool_cart: m('tool_cart'),
+  tool_chest: m('metal_tool_chest'),
+  toolbox: m('metal_toolbox'),
+  jerrycan: m('metal_jerrycan'),
+  barrel: m('Barrel_01'),
+  generator: m('portable_generator'),
+  power_box: m('power_box_01'),
+  workbench: m('metal_office_desk'),
+  drill: m('Drill_01'),
+  oil_tin: m('oil_tin'),
+  spray_cans: m('spray_paint_bottles'),
+};
+
+const s = (tex, res, size, extra = {}) => ({ tex, res, size, ...extra });
+export const SURFACES = {
+  terrazzo: s('terrazzo_tiles', '2k', 2.0),
+  parquet: s('herringbone_parquet', '2k', 3.4),
+  rubber: s('rubber_tiles', '2k', 2.0),
+  concrete: s('hangar_concrete_floor', '2k', 3.0),                 // (2 m really: a little larger hides the repeat)
+  ceiling_dark: s('hangar_concrete_floor', '2k', 3.0, { color: [0.32, 0.32, 0.34] }),
+  stucco: s('white_stucco', '2k', 2.0),
+  stucco_warm: s('white_stucco', '2k', 2.0, { color: [1.0, 0.93, 0.84] }),
+  stucco_sage: s('white_stucco', '2k', 2.0, { color: [0.62, 0.68, 0.6] }),
+  stucco_navy: s('white_stucco', '2k', 2.0, { color: [0.16, 0.2, 0.3] }),
+  ceiling: s('white_stucco', '2k', 3.0, { color: [0.95, 0.95, 0.94] }),
+  brick: s('brick_wall_001', '2k', 3.0),
+  plaster_grey: s('plastered_wall_04', '2k', 3.2),
+  tiles_white: s('long_white_tiles', '1k', 1.27),
+  kitchen_wood: s('kitchen_wood', '1k', 0.6),
+  panels: s('wooden_panels', '1k', 2.1),
+  marble: s('marble_01', '1k', 1.5),
+  shutter: s('painted_metal_shutter', '1k', 2.0),
+  metal_blue: s('blue_metal_plate', '1k', 2.5),
+  leather: s('brown_leather', '1k', 0.4),
+  leather_red: s('leather_red_02', '1k', 0.6),
+  canvas: s('cotton_jersey', '1k', 0.5, { color: [0.82, 0.8, 0.74] }),
+  rug: s('poly_wool_herringbone', '1k', 0.27),
+  mat: s('poly_wool_herringbone', '1k', 0.27, { color: [0.22, 0.22, 0.24] }),
+  // plain ones
+  steel: { color: [0.62, 0.63, 0.65], metal: 1.0, rough: 0.32 },
+  chrome: { color: [0.9, 0.9, 0.9], metal: 1.0, rough: 0.12 },
+  mirror: { color: [0.94, 0.94, 0.94], metal: 1.0, rough: 0.02 },
+  black_gloss: { color: [0.012, 0.012, 0.014], metal: 0.0, rough: 0.12 },
+  black_matte: { color: [0.03, 0.03, 0.03], metal: 0.0, rough: 0.7 },
+  paint_white: { color: [0.86, 0.86, 0.84], metal: 0.0, rough: 0.45 },
+  paint_grey: { color: [0.32, 0.33, 0.34], metal: 0.0, rough: 0.55 },
+  paint_dark: { color: [0.06, 0.065, 0.07], metal: 0.0, rough: 0.6 },
+  water: { color: [0.25, 0.45, 0.75], metal: 0.0, rough: 0.05 },
+  mat_blue: { color: [0.04, 0.1, 0.3], metal: 0.0, rough: 0.55 },
+  tbar: { color: [0.82, 0.82, 0.8], metal: 0.3, rough: 0.4 },
+  paint_red: { color: [0.55, 0.04, 0.03], metal: 0.0, rough: 0.5 },
+  paint_yellow: { color: [0.75, 0.55, 0.05], metal: 0.0, rough: 0.5 },
+  rope_red: { color: [0.5, 0.03, 0.03], metal: 0.0, rough: 0.8 },
+  rope_white: { color: [0.8, 0.8, 0.78], metal: 0.0, rough: 0.8 },
+  rope_blue: { color: [0.03, 0.08, 0.35], metal: 0.0, rough: 0.8 },
+  rubber_black: { color: [0.02, 0.02, 0.02], metal: 0.0, rough: 0.85 },
+  fridge_white: { color: [0.8, 0.8, 0.78], metal: 0.0, rough: 0.3 },
+  door_wood: s('dark_paneled_wood', '1k', 1.4),
+};
+
+// The files of a surface's three maps (colour, normal, ambient/rough/metal), as downloaded.
+export function surfaceMaps(sf) {
+  if (!sf.tex) return {};
+  const f = kind => `surfaces/${sf.tex}/${sf.tex}_${kind}_${sf.res}.jpg`;
+  return { diff: f('diff'), nor: f('nor_gl'), arm: f('arm') };
+}
+
+async function getJson(url) {
+  for (let i = 0; ; i++) {
+    try { const r = await fetch(url); if (!r.ok) throw new Error(r.status + ' ' + url); return await r.json(); }
+    catch (e) { if (i >= 3) throw e; await new Promise(r => setTimeout(r, 1000 * (i + 1))); }
+  }
+}
+
+async function download(url, out, size) {
+  if (fs.existsSync(out) && fs.statSync(out).size === size) return false;
+  fs.mkdirSync(path.dirname(out), { recursive: true });
+  for (let i = 0; ; i++) {
+    try {
+      const r = await fetch(url); if (!r.ok) throw new Error(r.status + ' ' + url);
+      fs.writeFileSync(out, Buffer.from(await r.arrayBuffer())); return true;
+    } catch (e) { if (i >= 3) throw e; await new Promise(r => setTimeout(r, 1000 * (i + 1))); }
+  }
+}
+
+// Every file to download: [{ rel, url, size, md5 }], from Poly Haven's file lists.
+export async function fileList() {
+  const out = new Map();
+  const models = new Map();
+  for (const md of Object.values(MODELS)) {
+    const have = models.get(md.id);
+    if (!have || have < md.res) models.set(md.id, md.res);
+  }
+  for (const [id, res] of [...models].sort()) {
+    const f = await getJson('https://api.polyhaven.com/files/' + id);
+    const g = f.gltf && f.gltf[res];
+    if (!g) throw new Error('no ' + res + ' glTF for ' + id);
+    const all = { [path.posix.basename(new URL(g.gltf.url).pathname)]: g.gltf, ...g.gltf.include };
+    for (const [rel, info] of Object.entries(all)) out.set(`models/${id}/${rel}`, { url: info.url, size: info.size, md5: info.md5 });
+  }
+  const texs = new Map();
+  for (const sf of Object.values(SURFACES)) if (sf.tex) texs.set(sf.tex + '|' + sf.res, sf);
+  for (const sf of [...texs.values()].sort((a, b) => a.tex.localeCompare(b.tex))) {
+    const f = await getJson('https://api.polyhaven.com/files/' + sf.tex);
+    for (const [kind, keys] of [['diff', ['Diffuse', 'coll1', 'Color']], ['nor', ['nor_gl']], ['arm', ['arm']]]) {
+      const key = keys.find(k => f[k] && f[k][sf.res] && f[k][sf.res].jpg);
+      const e = key && f[key][sf.res].jpg;
+      if (!e) throw new Error(`no ${keys[0]} ${sf.res} for ${sf.tex}`);
+      out.set(surfaceMaps(sf)[kind], { url: e.url, size: e.size, md5: e.md5 });
+    }
+  }
+  return [...out].map(([rel, v]) => ({ rel, ...v })).sort((a, b) => a.rel.localeCompare(b.rel));
+}
+
+export function catalogJson() {
+  const models = {};
+  for (const [k, v] of Object.entries(MODELS)) {
+    models[k] = { id: v.id };
+    if (v.node) models[k].node = v.node;
+    if (v.turn) models[k].turn = v.turn;
+    if (v.front) models[k].front = v.front;
+    if (v.scale) models[k].scale = v.scale;
+    if (v.glow) models[k].glow = v.glow;
+    if (!v.keepGlass) models[k].drop = ['glass'];
+  }
+  return { models };
+}
+
+if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+  const [cmd, dir] = process.argv.slice(2);
+  if (cmd !== 'fetch' || !dir) { console.log('node catalog.mjs fetch <folder>'); process.exit(2); }
+  const files = await fileList();
+  let got = 0, bytes = 0;
+  for (const f of files) {
+    if (await download(f.url, path.join(dir, f.rel), f.size)) got++;
+    const b = fs.readFileSync(path.join(dir, f.rel));
+    if (crypto.createHash('md5').update(b).digest('hex') !== f.md5) console.log('  (md5 differs: ' + f.rel + ')');
+    bytes += f.size;
+  }
+  const lines = ['# Sunset City interiors: Poly Haven files (CC0) the one-click script downloads. Made by unreal/tools/interiors/catalog.mjs.',
+    '# path<TAB>url<TAB>bytes<TAB>md5'];
+  for (const f of files) lines.push([f.rel, f.url, f.size, f.md5].join('\t'));
+  fs.writeFileSync(path.join(PLUGIN, 'Interiors', 'downloads.txt'), lines.join('\n') + '\n');
+  fs.writeFileSync(path.join(here, 'catalog.json'), JSON.stringify(catalogJson(), null, 1) + '\n');
+  console.log(`${files.length} files, ${(bytes / 1048576).toFixed(0)} MB (${got} downloaded now)`);
+}

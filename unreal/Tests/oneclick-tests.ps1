@@ -1,6 +1,6 @@
 # Tests of the one-click script's own steps, on a made-up City Sample folder (no Unreal, no Visual Studio, nothing downloaded):
 # finding City Sample, switching ray tracing on in its settings, switching the plugin on in the .uproject, fetching and putting the
-# plugin's files in place, and finding the editor target. Run on Windows (CI: .github/workflows/windows-oneclick.yml):
+# plugin's files in place, finding the editor target, and the interiors' list of files. Run on Windows (CI: .github/workflows/windows-oneclick.yml):
 #   powershell -NoProfile -ExecutionPolicy Bypass -File unreal\Tests\oneclick-tests.ps1
 $ErrorActionPreference = 'Stop'
 $RepoRoot = (Resolve-Path (Join-Path $PSScriptRoot '..\..')).Path
@@ -71,6 +71,30 @@ try {
     $u = Get-Content -Raw -LiteralPath (Join-Path $pdir 'SunsetCityGame.uplugin') | ConvertFrom-Json
     Check 'the plugin descriptor reads, with the game module' ($u.Modules[0].Name -eq 'SunsetCityGame')
 
+    Write-Host 'the interiors'' list of files'
+    $fake = Join-Path $tmp 'fakeplugin'
+    New-Item -ItemType Directory -Force -Path (Join-Path $fake 'Interiors') | Out-Null
+    Set-Content -LiteralPath (Join-Path $fake 'Interiors\interiors.json') -Value '{}'
+    Set-Content -LiteralPath (Join-Path $fake 'Interiors\sunset_interiors.py') -Value '# x'
+    $real = @([IO.File]::ReadAllLines((Join-Path $RepoRoot 'unreal\Plugins\SunsetCityGame\Interiors\downloads.txt')) | Where-Object { $_ -and -not $_.StartsWith('#') })
+    Check 'the plugin''s list has hundreds of files, every one from Poly Haven, with its size and checksum' ($real.Count -gt 200 -and @($real | Where-Object { $p = $_.Split("`t"); $p.Count -ne 4 -or -not $p[1].StartsWith('https://dl.polyhaven.org/') -or [int64]$p[2] -le 0 -or $p[3] -notmatch '^[0-9a-f]{32}$' -or $p[0] -match '\.\.' }).Count -eq 0) ([string]$real.Count)
+    $st0 = @{}
+    $home0 = Join-Path $tmp 'home0'
+    New-Item -ItemType Directory -Force -Path $home0 | Out-Null
+    $bad = $null
+    Set-Content -LiteralPath (Join-Path $fake 'Interiors\downloads.txt') -Value ("# x`nmodels/a/a.gltf`thttps://example.com/a.gltf`t10`t" + ('0' * 32))
+    try { Install-Interiors $up (Join-Path $tmp 'noengine') $fake $st0 $home0 } catch { $bad = $_.Exception.Message }
+    Check 'a file from anywhere but Poly Haven is refused, before anything is downloaded' ($bad -match 'not from Poly Haven' -and -not (Test-Path -LiteralPath (Join-Path $home0 'Interiors\cache\models'))) ([string]$bad)
+    $bad = $null
+    Set-Content -LiteralPath (Join-Path $fake 'Interiors\downloads.txt') -Value ("models/../../x.gltf`thttps://dl.polyhaven.org/a.gltf`t10`t" + ('0' * 32))
+    try { Install-Interiors $up (Join-Path $tmp 'noengine') $fake $st0 $home0 } catch { $bad = $_.Exception.Message }
+    Check 'so is a name that leaves the folder' ($bad -match 'strange name') ([string]$bad)
+    $st0['Interiors'] = 'x'
+    Set-Content -LiteralPath (Join-Path $fake 'Interiors\downloads.txt') -Value '# nothing'
+    $bad = $null
+    try { Install-Interiors $up (Join-Path $tmp 'noengine') $fake $st0 $home0 } catch { $bad = $_.Exception.Message }
+    Check 'an empty list is an error, not a silent nothing' ($bad -match 'empty') ([string]$bad)
+
     if ($env:OS -eq 'Windows_NT') {
         Write-Host 'all of it, with a made-up engine whose build only writes the plugin''s DLL (Windows only)'
         $eng = Join-Path $tmp 'UE_5.6'
@@ -83,6 +107,8 @@ try {
         $script:FakeEngine = [pscustomobject]@{ Root = $eng; Version = [version]'5.6.1' }
         function Find-VCTools { return 'C:\made-up\BuildTools' }
         function Find-Engines { return @($script:FakeEngine) }
+        $script:InteriorsRuns = 0
+        function Install-Interiors { $script:InteriorsRuns++ }          # (the real one downloads 240 MB and runs the editor)
         $env:SC_HOME = Join-Path $tmp 'home'
         $Project = $cs
         $rc = Invoke-Main | Select-Object -Last 1
@@ -90,6 +116,7 @@ try {
         Check 'it sets everything up and builds once' ($rc -eq 0 -and $built.Count -eq 1 -and $built[0] -match 'CitySampleEditor Win64 Development' -and $built[0] -match 'CitySample\.uproject') ('rc ' + $rc + ', builds: ' + ($built -join ' | '))
         $st = Get-Content -Raw -LiteralPath (Join-Path $env:SC_HOME 'state.json') | ConvertFrom-Json
         Check 'it remembers where City Sample is and what it built' ($st.Project -eq $up -and $st.Built)
+        Check 'it sets up the interiors' ($script:InteriorsRuns -eq 1) ([string]$script:InteriorsRuns)
         $rc = Invoke-Main | Select-Object -Last 1
         Check 'the next time, nothing changed: no build' ($rc -eq 0 -and @(Get-Content -LiteralPath $marker).Count -eq 1)
         Remove-Item -LiteralPath (Join-Path $dllDir 'UnrealEditor-SunsetCityGame.dll')

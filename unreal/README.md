@@ -38,7 +38,7 @@ City Sample supplies the graphics: about 4 km² of Nanite buildings down to the 
 > **Where it stands: written without a Windows machine, so check it as you go.**
 >
 > - There is no Unreal Engine, City Sample or Windows where this is written, so the C++ has been compiled only on your PC, by the build step of `SunsetCity.bat`. Each time something new is added, expect a compile error or two on the first build; send the report (on the desktop) and it gets fixed.
-> - Written but not yet seen working on a real PC (and, for the newest of these, not yet compiled): the radar, the shop and jobs menus, the radio and vibration, the armed animation (where the gun sits in the hand, how the upper body blends), your own motion-capture import, the CONTROLS screen (F2) and changing City Sample's own keys, the low-memory settings for 8 GB cards, finding the newest plugin files on GitHub, the custody and hospital screen (and being moved back to where the game began while it is dark), and the officers on foot (how they walk round things, their colour, and where the pistol sits).
+> - Written but not yet seen working on a real PC (and, for the newest of these, not yet compiled): the radar, the shop and jobs menus, the radio and vibration, the armed animation (where the gun sits in the hand, how the upper body blends), your own motion-capture import, the CONTROLS screen (F2) and changing City Sample's own keys, the low-memory settings for 8 GB cards, finding the newest plugin files on GitHub, the custody and hospital screen (and being moved back to where the game began while it is dark), the officers on foot (how they walk round things, their colour, and where the pistol sits), and the interiors (the rooms in Unreal's own light, going in and out of them, the shop's clerk, the gym and the garage). None of the interiors' C++ has been compiled yet.
 > - Things about City Sample and Lyra that were assumed and still need seeing: that City Sample's drivable cars are blueprints whose names end in `_Sandbox` with Chaos vehicle movement (and drive with no driver once `SetRequiresControllerForInputs(false)` is called), that the player character has a `hand_r` bone, that City Sample's own keys leave the ones used here free, and that Lyra's mannequin is called `SKM_Manny` (the officers are that mannequin; without it there are no officers on foot, only the cars).
 > - What *is* tested by a machine is the one-click script's own steps, on a made-up City Sample folder and a stand-in engine (`Tests/oneclick-tests.ps1`), here and on a real Windows machine in the `windows-oneclick` workflow.
 
@@ -47,11 +47,13 @@ City Sample supplies the graphics: about 4 km² of Nanite buildings down to the 
 - **Weapons and fighting** (on foot): fists, pistol, submachine gun, shotgun, rocket launcher, knife, grenades, kicks, ducking, hostages. Lyra's gun models and animations are copied in from the Lyra sample (the script does that if you have it), and your own motion capture can be dropped in (`C:\SunsetCity\MyMoves`).
 - **People** near you can be hurt, knocked down or killed, and about one in nine carries a pistol and fights back.
 - **Controls you can change** (F2), and a PS5 controller (see below).
+- **Interiors** you can walk into: a corner shop, an apartment, a boxing gym and a garage, made from Poly Haven's free models and textures (see *Inside* below).
 - **Kept between games:** money, the gun in hand, ammunition, grenades and body armour, the radio station, and how many times you have been arrested or taken to hospital.
 
 ## What it does not do (yet)
 
-- **Much of the web game is not here yet:** buildings you can walk into (the shop is a menu at any shop front, not a room), story missions and gangs, races, a garage, houses and clothes, the gym, helicopters, boats and motorbikes, the big map (there is a radar and a waypoint), weather and time of day, and the police-chase gadgets. Helicopters, boats and motorbikes need models City Sample does not have.
+- **Much of the web game is not here yet:** story missions and gangs, races, clothes, helicopters, boats and motorbikes, the big map (there is a radar and a waypoint), weather and time of day, and the police-chase gadgets. Helicopters, boats and motorbikes need models City Sample does not have.
+- **Four rooms, not a city of them:** each door opens one of the four rooms (every shop is the same corner shop), and a room is not the shape of the building it is in. The rooms are built out of sight under the city while you are in them; the street outside is not seen through the windows.
 - **The crowd:** City Sample's far-away people are Mass crowd agents, not actors, so only the ones near the camera can be hurt, and their reactions are simple.
 - **Animation is not GTA-quality:** Lyra's armed idle and jog, with a few actions over them. There are no hit or death animations of its own yet.
 - **The police cars look like ordinary cars with a light bar.** City Sample's cars have no police livery. They may drive on pavements, since they follow your trail.
@@ -82,6 +84,7 @@ Then:
 
      It is about 100 GB and can take hours. The window finds it when it is there, and waits for the download to finish. If you already have City Sample somewhere else, **drag its `.uproject` onto `SunsetCity.bat`**.
    - **The plugin**: it copies `SunsetCityGame` into City Sample's `Plugins` folder and switches it on in the `.uproject` (keeping a copy of the original as `.uproject.before-sunset-city`). It also switches ray tracing on in `Config/DefaultEngine.ini`; it says which settings changed.
+   - **The interiors**: about 240 MB of models and textures from **Poly Haven** (all CC0: free for anything, nothing to sign or accept), each checked against its size and checksum. Then the editor imports them into City Sample once, without opening a window: **10 to 30 minutes** the first time, nothing after that unless the rooms change. It writes what it made to `Saved\SunsetCityInteriors.txt` in the project. If this step fails, the game still starts, without the rooms.
    - **The build** (`CitySampleEditor` with the plugin): 10 to 40 minutes the first time. After that it only rebuilds when the plugin changes.
    - A **"Sunset City"** icon on the desktop.
    - **The game**: City Sample's small city with the game on top, full screen. **The first start compiles City Sample's shaders and can take an hour or more**, looking stuck. After that it starts in a minute or two.
@@ -108,11 +111,26 @@ Everything of the script's own goes in `C:\SunsetCity`: `state.json`, `build.log
 | Reload, kick, grenade | **R**, **Q**, **G** (Square, Circle, R1) |
 | Weapons | **1**-**5**, **0**; mouse wheel (d-pad left / right) |
 | Duck, hostage | **Left Ctrl**, **T** (R3, d-pad down) |
-| At a shop front: buy (fists) or hold it up (a gun out) | **E** facing it (d-pad up) |
+| At a building: go in (fists) or hold it up (a gun out); inside: use what you are standing at | **E** facing its door (d-pad up) |
 | Jobs, waypoint, radio | **J**, **M**, **N** (no controller buttons to start with: give them some in CONTROLS) |
 | Graphics preset | **F10** or **9** |
 | The keys | **F1** or **H** |
 | **Change the controls** | **F2**, or hold **Create** on the controller for a second |
+
+### Inside
+
+Walk up to a building's door (or any wall at street level) on foot, with no gun out, and press **E**. The screen goes dark and you are in. Each place is always the same kind of room: about half are shops, the rest apartments, boxing gyms and garages. Inside, stand at something and press **E**; the door you came in by takes you back out where you were. Not while the police are after you, or holding a hostage.
+
+| Room | What you can do |
+|---|---|
+| **Corner shop** | The counter: buy (fists), or hold up the till (a gun out: the clerk puts their hands up, and the police come as for any hold-up). |
+| **Apartment** ($25,000) | Yours once bought (one at a time; buying another takes its place). The bed: sleep, for full health, and the game is saved. The fridge: some health back. After the cells or the hospital you are let out at its door. **H** on the radar. |
+| **Boxing gym** ($1,500, for every gym) | The heavy bags, the speed bag and the weights: five seconds of training is one level of strength, up to ten, once a minute. Each level makes punches and kicks 8% harder. |
+| **Garage** ($15,000) | Get out of a car by its door and go in, and the car is kept inside (one car). The space by the car: drive it back out. **G** on the radar. |
+
+Owning them, the gym membership and your strength are kept between games.
+
+**If the rooms are missing** (E at a door does nothing, or the street is there instead of a room): look at `Saved\SunsetCityInteriors.txt` in the City Sample folder (what was imported, and any warnings) and `C:\SunsetCity\interiors.log` (the editor's log of the import), and send them. Deleting the `Interiors` line from `C:\SunsetCity\state.json` makes the script import them again.
 
 **CONTROLS (F2)** pauses the game and has two pages (Tab, or L1 / R1): **Sunset City**'s actions, each with two keys and a controller button, and **City Sample**'s own (walking, driving, the car door, the drone), read from its input mapping contexts. Pick one with the arrows or the d-pad, press Enter or Cross, then press the new key or button (F2 leaves it as it was). Backspace or Square clears one of Sunset City's, Triangle puts it back as it came, and the last line of each page puts them all back. Everything is saved in `Saved\Config\Windows\GameUserSettings.ini` (section `[SunsetCity.Controls]`). City Sample's own are changed in memory while the game runs, made again each time it starts, and taken back out when it stops, so City Sample's files are never changed. The first line of the page picks PlayStation or Xbox names for the buttons.
 
@@ -153,7 +171,10 @@ For the ray-traced presets, check that **Project Settings > Rendering** has **Su
 | `SunsetCityCombat` | The weapons, people who are hurt or fight back, grenades, rockets, hostages. |
 | `SunsetCityLyra`, `SunsetCityArmedAnim` | Lyra's gun models and animations, and the animation while a gun is in hand. |
 | `SunsetCityBinds` | The changeable controls (F2). |
-| `SunsetCityStreet` | The shop, jobs, the radar and waypoint, controller vibration. |
+| `SunsetCityInteriors` | The rooms: going in and out, building a room from `SunsetCityInteriorData.h`, the clerk, buying, sleeping, training, the kept car. |
+| `Plugins/SunsetCityGame/Interiors` | `downloads.txt` (the Poly Haven files, with sizes and checksums), `interiors.json` (each room's walls and floors and the models in it) and `sunset_interiors.py`, the editor import the script runs. |
+| `tools/interiors` | Where the rooms are designed: `rooms.mjs` (every room, light and thing in it; it writes `interiors.json` and `SunsetCityInteriorData.h`), `catalog.mjs` (finds the files on Poly Haven) and `preview.mjs` (draws the rooms in a browser, to look at them without Unreal). |
+| `SunsetCityStreet` | The shop menu, jobs, the radar and waypoint, controller vibration. |
 | `SunsetCityRadio` | The car radio's music, made by code. |
 | `SunsetCityGraphics` | The presets and the look. |
 | `SunsetCityHud` | The HUD (Slate). |
@@ -167,12 +188,15 @@ The script's tests are `powershell -File unreal\Tests\oneclick-tests.ps1` on Win
 - the ray-tracing settings (set once, inside the right section, other settings kept, a second run changes nothing);
 - the `.uproject` (plugin added once, the rest kept, the original copied);
 - the plugin's files (`files.txt` matches the folder, old source removed, what was built kept);
+- the interiors' list of files (only Poly Haven files, each with a size and checksum; a file from anywhere else, or a name that leaves its folder, is refused before anything is downloaded);
 - with a stand-in engine, the whole run: it builds once, does not build again when nothing changed, builds again when the DLL is gone, and a failed build leaves the report with the compiler's error in it.
 
 Without Unreal, `node tests/unrealcode.mjs` (part of `npm test`) checks the plugin's C++ in two ways:
 
 - No local, parameter or loop variable in a member function has the name of one of its class's members. Unreal's build treats that as an error, and it is the mistake most likely to slip into code that is never compiled here.
 - The radio's code is compiled with warnings as errors against stand-in headers, and each station is played for a minute and a half: never silent for long, never past full scale, and quiet when off.
+
+`node tests/interiors.mjs` checks the interiors: the import's geometry (its own self-test, in plain Python), that `interiors.json` and `SunsetCityInteriorData.h` are what `rooms.mjs` makes, that every model and texture is in `downloads.txt` and nothing else is, that each room has a floor, a way out, lights, and somewhere to stand that is not inside the furniture, that the game handles every spot in the rooms, and that the generated header compiles.
 
 The rest of the C++ is only compiled on your PC.
 

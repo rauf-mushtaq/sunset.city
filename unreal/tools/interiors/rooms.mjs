@@ -1,0 +1,866 @@
+// Sunset City's interiors, designed here: a corner shop, an apartment, a boxing gym and a garage.
+//
+//   node unreal/tools/interiors/rooms.mjs          writes Interiors/interiors.json (what the editor builds: sunset_interiors.py) and
+//                                                   Source/.../Private/SunsetCityInteriorData.h (where the game puts everything: SunsetCityInteriors.cpp)
+//
+// A room is in Unreal's numbers (cm): x from the door's wall (x = 0) into the room, y across it (0 in the middle), z up from the floor.
+// Its walls, floor, ceiling and fittings are boxes and drums with Poly Haven's surfaces (made into meshes by the editor); its furniture and
+// everything on the shelves are Poly Haven's models (catalog.mjs), each turned to face +x with its feet at its origin; models.json has their
+// sizes (sunset_interiors.py measure). Lamps are real lights (lumens, colour temperature); glows are lit panels (nits); blocks are what
+// you bump into (walls stop the camera too, furniture does not); spots are where you do things (the counter, the bed, a bag).
+import fs from 'fs';
+import path from 'path';
+import { fileURLToPath } from 'url';
+import { MODELS, SURFACES, surfaceMaps, PLUGIN, catalogJson } from './catalog.mjs';
+import { commonRoot, fileUrl } from './preview.mjs';
+
+const here = path.dirname(fileURLToPath(import.meta.url));
+const SIZES = JSON.parse(fs.readFileSync(path.join(here, 'models.json'), 'utf8'));
+
+// ------------------------------------------------------------------------------------------------------------------ the tools
+
+function rng(seed) {
+  let a = seed >>> 0;
+  return () => { a = (a + 0x6D2B79F5) | 0; let t = Math.imul(a ^ (a >>> 15), 1 | a); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
+}
+const hash = s => [...s].reduce((h, c) => (Math.imul(h, 31) + c.charCodeAt(0)) | 0, 7);
+const r1 = v => Math.round(v * 10) / 10;
+const rad = d => d * Math.PI / 180;
+const WINDOW_DAY = [0.78, 0.86, 1.0];          // overcast sky, through glass
+const lux = (lm, w, h) => lm / (Math.PI * Math.max(0.01, w * h / 10000));          // how bright a panel giving lm lumens looks (nits)
+
+export function sizeOf(key, scale = 1) {
+  const s = SIZES[key] && SIZES[key].size;
+  if (!s) throw new Error('no size for ' + key + ' (run sunset_interiors.py measure)');
+  const sc = Array.isArray(scale) ? scale : [scale, scale, scale];
+  return [s[0] * sc[0], s[1] * sc[1], s[2] * sc[2]];
+}
+const levelsOf = key => (SIZES[key].levels || []).filter(l => l[1] >= 0.5);
+// Where a lamp model's bulb is, in the room, put at x, y, z and turned by yaw.
+function glowAt(key, x, y, z, yaw) {
+  const g = SIZES[key].glow_at || [0, 0, sizeOf(key)[2] * 0.8];
+  const c = Math.cos(rad(yaw)), s = Math.sin(rad(yaw));
+  return [r1(x + g[0] * c - g[1] * s), r1(y + g[0] * s + g[1] * c), r1(z + g[2])];
+}
+
+// A frame: a place and a turn (a multiple of 90 degrees), so furniture made of boxes can be drawn facing +x and put anywhere.
+function F(x, y, yaw = 0, z = 0) { return { x, y, z, yaw }; }
+function fpt(f, lx, ly, lz = 0) {
+  const c = Math.round(Math.cos(rad(f.yaw)) * 1e6) / 1e6, s = Math.round(Math.sin(rad(f.yaw)) * 1e6) / 1e6;
+  return [f.x + lx * c - ly * s, f.y + lx * s + ly * c, f.z + lz];
+}
+function fbox(f, lmin, lmax) {
+  const a = fpt(f, lmin[0], lmin[1], lmin[2]), b = fpt(f, lmax[0], lmax[1], lmax[2]);
+  return [[Math.min(a[0], b[0]), Math.min(a[1], b[1]), Math.min(a[2], b[2])], [Math.max(a[0], b[0]), Math.max(a[1], b[1]), Math.max(a[2], b[2])]];
+}
+function faxis(f, axis) {
+  if (axis === 'z') return 'z';
+  const turned = Math.abs(Math.round(f.yaw / 90)) % 2 === 1;
+  return (axis === 'x') !== turned ? 'x' : 'y';
+}
+
+class Room {
+  constructor(name, title, o) {
+    Object.assign(this, { name, title, pieces: {}, props: [], blocks: [], lamps: [], glows: [], spots: [], shots: [] }, o);
+    this.rand = rng(hash(name));
+  }
+  box(piece, min, max, s, o = {}) {
+    if (!SURFACES[s]) throw new Error('no surface ' + s);
+    if (max.some((v, i) => v - min[i] < 0.05)) return;
+    (this.pieces[piece] ||= []).push({ t: 'box', min: min.map(r1), max: max.map(r1), s, ...o });
+  }
+  cyl(piece, c, len, r, s, o = {}) {
+    if (!SURFACES[s]) throw new Error('no surface ' + s);
+    (this.pieces[piece] ||= []).push({ t: 'cyl', c: c.map(r1), len: r1(len), r: r1(r), s, ...o });
+  }
+  fb(piece, f, lmin, lmax, s, o) { const [a, b] = fbox(f, lmin, lmax); this.box(piece, a, b, s, o); }
+  fc(piece, f, lc, len, r, s, o = {}) { this.cyl(piece, fpt(f, lc[0], lc[1], lc[2]), len, r, s, { ...o, axis: faxis(f, o.axis || 'z') }); }
+  block(min, max, kind = 0) { this.blocks.push({ min: min.map(r1), max: max.map(r1), kind }); }
+  fblock(f, lmin, lmax, kind = 1) { const [a, b] = fbox(f, lmin, lmax); this.block(a, b, kind); }
+  // A model: solid (you bump into it) unless it is small or up off the floor.
+  prop(key, x, y, z = 0, yaw = 0, o = {}) {
+    if (!MODELS[key]) throw new Error('no model ' + key);
+    const scale = o.scale ?? 1;
+    const sc = Array.isArray(scale) ? scale : [scale, scale, scale];
+    const sz = sizeOf(key, sc);
+    this.props.push({ key, at: [r1(x), r1(y), r1(z)], yaw: r1(yaw), scale: sc });
+    if (o.solid ?? (z < 5 && sz[2] >= 35)) {
+      const c = Math.cos(rad(yaw)), s = Math.sin(rad(yaw)), hx = sz[0] / 2, hy = sz[1] / 2;
+      const ex = Math.abs(hx * c) + Math.abs(hy * s), ey = Math.abs(hx * s) + Math.abs(hy * c);
+      this.block([x - ex, y - ey, z], [x + ex, y + ey, z + sz[2]], 1);
+    }
+    return sz;
+  }
+  fprop(key, f, lx, ly, lz = 0, lyaw = 0, o) { const p = fpt(f, lx, ly, lz); return this.prop(key, p[0], p[1], p[2], f.yaw + lyaw, o); }
+  // type: point | spot | rect; at, look (spots and panels shine at it), lm (lumens), k (colour temperature), reach (cm),
+  // w, h (a panel's size), cone (a spot's half angle), shadow, window (a window's daylight: the game dims it at night)
+  // A light. Pointing along +x of its own frame (pitch, then yaw, as Unreal turns it); a panel (rect) is w wide along its own y and h high
+  // along its own z, so a panel pointing straight down at yaw 0 is w across the room's y and h along its x.
+  lamp(l) {
+    const d = l.look ? l.look.map((v, i) => v - l.at[i]) : [0, 0, -1];
+    const yaw = Math.atan2(d[1], d[0]) * 180 / Math.PI, pitch = Math.atan2(d[2], Math.hypot(d[0], d[1])) * 180 / Math.PI;
+    this.lamps.push({ type: 'point', k: 3000, reach: 1000, cone: 45, w: 0, h: 0, shadow: false, window: false, ...l, pitch: r1(pitch), yaw: r1(yaw) });
+  }
+  glow(min, max, color, nits, o = {}) { this.glows.push({ min: min.map(r1), max: max.map(r1), color, nits: Math.round(nits), window: !!o.window }); }
+  fglow(f, lmin, lmax, color, nits, o) { const [a, b] = fbox(f, lmin, lmax); this.glow(a, b, color, nits, o); }
+  spot(kind, x, y, o = {}) { this.spots.push({ kind, at: [r1(x), r1(y), r1(o.z ?? 0)], yaw: r1(o.yaw ?? 0), r: o.r ?? 80 }); }
+  shot(name, at, look, fov = 75) { this.shots.push({ name, at, look, fov }); }
+}
+
+// ------------------------------------------------------------------------------------------------------------------ walls, doors, windows
+
+const T = 20;          // the walls' thickness
+
+// The floor, the ceiling and four walls (holes: {front: [{a0, a1, z0, z1, block}], ...}: a0..a1 along the wall).
+function shell(R, o) {
+  const { w, d, h } = R, W = w / 2;
+  R.box('floor', [-T, -W - T, -T], [d + T, W + T, 0], o.floor);
+  R.block([-T - 30, -W - T - 30, -T - 40], [d + T + 30, W + T + 30, 0], 0);
+  R.box('ceiling', [-T, -W - T, h], [d + T, W + T, h + T], o.ceiling);
+  R.block([-T - 30, -W - T - 30, h], [d + T + 30, W + T + 30, h + T + 40], 0);
+  const holes = o.holes || {};
+  wall(R, 'wall_front', 'x', -T, 0, [-W - T, W + T], [0, h], o.walls.front, holes.front);
+  wall(R, 'wall_back', 'x', d, d + T, [-W - T, W + T], [0, h], o.walls.back, holes.back);
+  wall(R, 'wall_left', 'y', -W - T, -W, [0, d], [0, h], o.walls.left, holes.left);
+  wall(R, 'wall_right', 'y', W, W + T, [0, d], [0, h], o.walls.right, holes.right);
+  if (o.skirting !== false) skirting(R, o.skirting || 'paint_white', holes);
+}
+
+function wall(R, piece, fixed, f0, f1, run, zr, s, holes = []) {
+  const mk = (a0, a1, z0, z1, solid = true) => {
+    if (a1 - a0 < 0.05 || z1 - z0 < 0.05) return;
+    const min = fixed === 'x' ? [f0, a0, z0] : [a0, f0, z0], max = fixed === 'x' ? [f1, a1, z1] : [a1, f1, z1];
+    R.box(piece, min, max, s);
+    if (solid) R.block(min, max, 0);
+  };
+  let cur = run[0];
+  for (const hl of [...holes].sort((a, b) => a.a0 - b.a0)) {
+    mk(cur, hl.a0, zr[0], zr[1]);
+    mk(hl.a0, hl.a1, zr[0], hl.z0);
+    mk(hl.a0, hl.a1, hl.z1, zr[1]);
+    if (hl.block) {
+      const min = fixed === 'x' ? [f0, hl.a0, hl.z0] : [hl.a0, f0, hl.z0], max = fixed === 'x' ? [f1, hl.a1, hl.z1] : [hl.a1, f1, hl.z1];
+      R.block(min, max, 0);
+    }
+    cur = hl.a1;
+  }
+  mk(cur, run[1], zr[0], zr[1]);
+}
+
+// The skirting board round the bottom of the walls (not across a doorway).
+function skirting(R, s, holes) {
+  const { w, d } = R, W = w / 2, H = 9, D = 1.4;
+  const along = (name, gaps, lo, hi, mk) => {
+    let cur = lo;
+    for (const g of [...(gaps || [])].filter(g => g.z0 < 1).sort((a, b) => a.a0 - b.a0)) { if (g.a0 > cur) mk(cur, g.a0); cur = Math.max(cur, g.a1); }
+    if (hi > cur) mk(cur, hi);
+  };
+  along('front', holes.front, -W, W, (a, b) => R.box('trim', [0, a, 0], [D, b, H], s));
+  along('back', holes.back, -W, W, (a, b) => R.box('trim', [d - D, a, 0], [d, b, H], s));
+  along('left', holes.left, 0, d, (a, b) => R.box('trim', [a, -W, 0], [b, -W + D, H], s));
+  along('right', holes.right, 0, d, (a, b) => R.box('trim', [a, W - D, 0], [b, W, H], s));
+}
+
+const wallFrame = (R, wallName) => {
+  // a frame on the wall's inside face, x pointing into the room, y along the wall (to the right, seen from inside)
+  const { w, d } = R, W = w / 2;
+  return { front: F(0, 0, 0), back: F(d, 0, 180), left: F(0, -W, 90), right: F(0, W, -90) }[wallName];
+};
+// a0..a1 along the wall, as the holes have it, into the frame's own y (which runs the other way on two of the walls)
+const alongToLocal = (wallName, a) => (wallName === 'back' || wallName === 'left' ? -a : a);
+const holeLocal = (wallName, a0, a1) => { const p = alongToLocal(wallName, a0), q = alongToLocal(wallName, a1); return [Math.min(p, q), Math.max(p, q)]; };
+
+// The way in: a door shut behind you (wood, or glass with the street's light through it), its frame, architrave and handle.
+function entryDoor(R, wallName, a, o = {}) {
+  const f = wallFrame(R, wallName);
+  const [y0, y1] = holeLocal(wallName, a - 48, a + 48), H = 212;
+  const P = 'door', fr = o.frame || 'paint_white';
+  // lining the opening, and the architrave on the room's side
+  R.fb(P, f, [-T, y0, 0], [0, y0 + 2, H], fr); R.fb(P, f, [-T, y1 - 2, 0], [0, y1, H], fr); R.fb(P, f, [-T, y0, H - 2], [0, y1, H], fr);
+  R.fb(P, f, [0, y0 - 7, 0], [1.8, y0 + 1, H + 7], fr); R.fb(P, f, [0, y1 - 1, 0], [1.8, y1 + 7, H + 7], fr); R.fb(P, f, [0, y0 - 7, H - 1], [1.8, y1 + 7, H + 7], fr);
+  const l0 = y0 + 2.4, l1 = y1 - 2.4;
+  if (o.glass) {
+    // an aluminium shop door: a frame round a pane, a push bar
+    const al = 'steel';
+    R.fb(P, f, [-8, l0, 0.5], [-4, l0 + 9, H - 2.5], al); R.fb(P, f, [-8, l1 - 9, 0.5], [-4, l1, H - 2.5], al);
+    R.fb(P, f, [-8, l0, 0.5], [-4, l1, 22], al); R.fb(P, f, [-8, l0, H - 12], [-4, l1, H - 2.5], al);
+    R.fglow(f, [-7, l0 + 9, 22], [-6, l1 - 9, H - 12], WINDOW_DAY, 2200, { window: true });
+    R.fc(P, f, [-1.2, (l0 + l1) / 2, 105], l1 - l0 - 24, 1.6, 'chrome', { axis: 'y' });
+    R.fc(P, f, [-2.8, l0 + 14, 105], 3.5, 1.0, 'chrome', { axis: 'x' }); R.fc(P, f, [-2.8, l1 - 14, 105], 3.5, 1.0, 'chrome', { axis: 'x' });
+  } else {
+    // a panelled door, shaker style
+    const lw = o.leaf || 'door_wood';
+    R.fb(P, f, [-7, l0, 0.8], [-3, l1, H - 2.4], lw);
+    const st = 11;
+    R.fb(P, f, [-3, l0, 0.8], [-2, l0 + st, H - 2.4], lw); R.fb(P, f, [-3, l1 - st, 0.8], [-2, l1, H - 2.4], lw);
+    R.fb(P, f, [-3, l0 + st, 0.8], [-2, l1 - st, 22], lw); R.fb(P, f, [-3, l0 + st, 96], [-2, l1 - st, 110], lw);
+    R.fb(P, f, [-3, l0 + st, H - 16], [-2, l1 - st, H - 2.4], lw);
+    const hy = l1 - 9;
+    R.fc(P, f, [-1.6, hy, 102], 1.4, 2.8, 'chrome', { axis: 'x' }); R.fc(P, f, [0.4, hy, 102], 3, 0.9, 'chrome', { axis: 'x' });
+    R.fc(P, f, [1.6, hy - 6, 102], 13, 0.95, 'chrome', { axis: 'y' });
+    R.fc(P, f, [-1.6, hy, 88], 1.4, 1.8, 'chrome', { axis: 'x' });          // (the keyhole's plate)
+  }
+  const p = fpt(f, 70, (y0 + y1) / 2);
+  R.spot('exit', p[0], p[1], { yaw: f.yaw + 180, r: 85 });
+  R.spawn = { at: [r1(p[0]), r1(p[1]), 0], yaw: f.yaw };
+  return { a0: a - 50, a1: a + 50, z0: 0, z1: H + 2, block: true };
+}
+
+// A doorway between two rooms, its door standing open against the wall.
+function doorway(R, piece, f, y0, y1, o = {}) {
+  const H = 210, fr = o.frame || 'paint_white', th = o.t || 12;
+  R.fb(piece, f, [-th, y0, 0], [0, y0 + 2, H], fr); R.fb(piece, f, [-th, y1 - 2, 0], [0, y1, H], fr); R.fb(piece, f, [-th, y0, H - 2], [0, y1, H], fr);
+  for (const side of [0, -th]) {
+    const x0 = side === 0 ? 0 : -th - 1.8, x1 = side === 0 ? 1.8 : -th;
+    R.fb(piece, f, [x0, y0 - 7, 0], [x1, y0 + 1, H + 7], fr); R.fb(piece, f, [x0, y1 - 1, 0], [x1, y1 + 7, H + 7], fr); R.fb(piece, f, [x0, y0 - 7, H - 1], [x1, y1 + 7, H + 7], fr);
+  }
+  if (o.leaf) {
+    // opened right back against the wall beside the doorway, hinged at y0
+    const wdt = y1 - y0 - 5;
+    R.fb(piece, f, [2.5, y0 - 8 - wdt, 0.8], [6.5, y0 - 8, H - 2.4], o.leaf);
+    R.fc(piece, f, [8.5, y0 - 8 - wdt + 9, 102], 4, 0.9, 'chrome', { axis: 'x' });
+    R.fc(piece, f, [7.2, y0 - 8 - wdt + 9, 102], 1.2, 2.6, 'chrome', { axis: 'x' });
+    R.fc(piece, f, [1.2, y0 - 8 - wdt - 2, 12], 2.4, 1.4, 'black_matte', { axis: 'x' });          // (the door stop)
+  }
+}
+
+// A window: the hole in the wall, its frame, the sill, a blind (0 up .. 1 right down), and the daylight it lets in.
+function windowIn(R, wallName, a0, a1, z0, z1, o = {}) {
+  const f = wallFrame(R, wallName), P = o.piece || 'windows';
+  const [y0, y1] = holeLocal(wallName, a0, a1);
+  const fr = o.frame || 'paint_white', fw = 5;
+  R.fglow(f, [-T, y0, z0], [-T + 1, y1, z1], WINDOW_DAY, o.nits ?? 2600, { window: true });
+  // the frame, near the outside, and its bars
+  R.fb(P, f, [-14, y0, z0], [-8, y0 + fw, z1], fr); R.fb(P, f, [-14, y1 - fw, z0], [-8, y1, z1], fr);
+  R.fb(P, f, [-14, y0, z0], [-8, y1, z0 + fw], fr); R.fb(P, f, [-14, y0, z1 - fw], [-8, y1, z1], fr);
+  const n = Math.max(1, Math.round((y1 - y0) / 95));
+  for (let i = 1; i < n; i++) { const y = y0 + (y1 - y0) * i / n; R.fb(P, f, [-14, y - 3, z0], [-8, y + 3, z1], fr); }
+  if (o.transom) R.fb(P, f, [-14, y0, o.transom - 3], [-8, y1, o.transom + 3], fr);
+  if (o.sill !== false) R.fb(P, f, [-8, y0 - 5, z0 - 3], [4, y1 + 5, z0], o.sillSurface || 'paint_white');
+  let open = 1;
+  if (o.blinds) {
+    // a venetian blind: a rail, and slats down to where it has been let down to
+    const drop = (z1 - z0 - 6) * o.blinds;
+    R.fb(P, f, [-6, y0 + 1, z1 - 6], [-1, y1 - 1, z1], 'paint_white');
+    const pitch = 3.4;
+    for (let z = z1 - 6 - pitch; z > z1 - 6 - drop; z -= pitch) R.fb(P, f, [-5, y0 + 2, z], [-2.2, y1 - 2, z + 0.35], o.slats || 'paint_white');
+    open = 1 - 0.7 * o.blinds;
+  }
+  const mid = (y0 + y1) / 2, zm = (z0 + z1) / 2, area = (y1 - y0) * (z1 - z0);
+  const lm = Math.PI * (o.nits ?? 2600) * area / 10000 * 0.45 * open;
+  R.lamp({ type: 'rect', at: fpt(f, 3, mid, zm), look: fpt(f, 300, mid, zm - 80), lm: Math.round(lm), k: 6500, reach: 1600, w: r1(y1 - y0), h: r1(z1 - z0), shadow: true, window: true });
+  return { a0, a1, z0, z1, block: true };
+}
+
+// Ceiling lights
+function panelLight(R, x, y, o = {}) {
+  const { h } = R, L = o.len || 120, Wd = o.wid || 20, lm = o.lm || 4500, alongY = !!o.alongY;
+  const hx = alongY ? Wd / 2 : L / 2, hy = alongY ? L / 2 : Wd / 2;
+  R.box('lights', [x - hx - 2, y - hy - 2, h - 7], [x + hx + 2, y + hy + 2, h], o.housing || 'tbar');
+  R.glow([x - hx, y - hy, h - 7.3], [x + hx, y + hy, h - 7], [1, 1, 1], lux(lm, L, Wd) * 0.8);
+  R.lamp({ type: 'rect', at: [x, y, h - 8], look: [x, y, 0], lm, k: o.k || 4000, reach: o.reach || 1200, w: alongY ? L : Wd, h: alongY ? Wd : L, shadow: !!o.shadow });
+}
+function downlight(R, x, y, o = {}) {
+  const { h } = R;
+  R.cyl('lights', [x, y, h - 0.6], 1.2, 6.5, 'paint_white', { n: 16 });
+  R.glow([x - 3.4, y - 3.4, h - 1.5], [x + 3.4, y + 3.4, h - 1.2], [1, 0.92, 0.8], lux(o.lm || 550, 7, 7) * 0.5);
+  R.lamp({ type: 'spot', at: [x, y, h - 3], look: [x, y, 0], lm: o.lm || 550, k: o.k || 3000, reach: 900, cone: o.cone || 55, shadow: !!o.shadow });
+}
+function batten(R, x, y, o = {}) {
+  // a bare fluorescent batten: a white box with a tube under it
+  const { h } = R, L = 150, lm = o.lm || 5200;
+  R.box('lights', [x - L / 2, y - 5, h - 6], [x + L / 2, y + 5, h], 'paint_white');
+  R.glow([x - L / 2 + 4, y - 1.4, h - 9.2], [x + L / 2 - 4, y + 1.4, h - 6.4], [0.95, 0.98, 1], lux(lm, L, 2.8) * 0.5);
+  R.lamp({ type: 'rect', at: [x, y, h - 10], look: [x, y, 0], lm, k: o.k || 4300, reach: 1400, w: 3, h: L - 8, shadow: !!o.shadow });
+}
+
+// Hanging lamps (models) with their light where the model glows.
+function hangLamp(R, key, x, y, o = {}) {
+  const sz = sizeOf(key, o.scale ?? 1), z = R.h - sz[2] + (o.drop ? -o.drop : 0);
+  R.prop(key, x, y, z, o.yaw || 0, { scale: o.scale ?? 1, solid: false });
+  const lz = z + (key === 'lamp_hanging' ? 14 : 5);
+  R.lamp({ type: o.type || 'spot', at: [x, y, lz], look: [x, y, 0], lm: o.lm || 2500, k: o.k || 3000, reach: o.reach || 1200, cone: o.cone || 60, shadow: o.shadow !== false });
+}
+
+// A fire extinguisher on its bracket (on a wall facing the frame's +x).
+function extinguisher(R, f, ly) {
+  const P = 'safety';
+  R.fb(P, f, [0, ly - 4, 82], [3, ly + 4, 90], 'black_matte');
+  R.fc(P, f, [10.5, ly, 62], 46, 7.5, 'paint_red', { n: 18 });
+  R.fc(P, f, [10.5, ly, 87], 4, 3.2, 'black_matte', { n: 12 });
+  R.fc(P, f, [10.5, ly, 92], 6, 1.4, 'chrome', { n: 8 });
+  R.fb(P, f, [9, ly + 1, 93], [11, ly + 9, 94.5], 'black_matte');
+  R.fc(P, f, [17.5, ly, 76], 22, 0.9, 'black_matte', { n: 6 });
+}
+
+// ------------------------------------------------------------------------------------------------------------------ shelves full of things
+
+const pick = (list, rand) => list[Math.floor(rand() * list.length) % list.length];
+
+// Fills one shelf (a box in the frame f's numbers: x from the back x0 to the front x1, y along it) with rows of things.
+function fillShelf(R, f, box, z, clear, palette, o = {}) {
+  const rand = R.rand, rows = o.rows ?? 2;
+  let y = box[2] + 1.5;
+  let guard = 0;
+  while (guard++ < 200) {
+    let key = null;
+    for (let t = 0; t < 6 && !key; t++) { const k = pick(palette, rand); if (sizeOf(k)[2] <= clear) key = k; }
+    if (!key) break;
+    const s = sizeOf(key), n = o.facings ?? 2 + Math.floor(rand() * 3);
+    let placed = 0;
+    for (let i = 0; i < n; i++) {
+      if (y + s[1] > box[3] - 1) break;
+      if (rand() < (o.gaps ?? 0.08)) { y += s[1] + 0.6; continue; }          // (one sold)
+      const cy = y + s[1] / 2;
+      let cx = box[1] - s[0] / 2 - 1;
+      for (let r = 0; r < rows && cx - s[0] / 2 >= box[0] - 0.5; r++) {
+        const stack = s[2] < 9 ? Math.max(1, Math.min(o.stack ?? 3, Math.floor((clear - 1) / s[2]))) : 1;
+        for (let k = 0; k < stack; k++) {
+          const jit = stack > 1 ? 0 : (rand() - 0.5) * 6;
+          R.fprop(key, f, cx + (rand() - 0.5) * 0.8, cy + (rand() - 0.5) * 0.6, z + k * s[2] + 0.05, (o.turn || 0) + jit, { solid: false });
+        }
+        cx -= s[0] + 0.8;
+      }
+      y += s[1] + 0.6;
+      placed++;
+    }
+    if (!placed && y + 30 > box[3]) break;
+    if (y >= box[3] - 3) break;
+  }
+}
+
+// A shelf unit (a model) and what is on it: plan[i] is the palette for its i-th shelf (from the bottom), or null for none.
+function stockedShelf(R, key, x, y, yaw, plan, o = {}) {
+  R.prop(key, x, y, 0, yaw, { scale: o.scale ?? 1 });
+  const lv = levelsOf(key), f = F(x, y, yaw);
+  lv.forEach((l, i) => {
+    const p = plan[i];
+    if (!p) return;
+    if (o.tags) R.fb('tags', f, [l[2][1], l[2][2] + 1, l[0] - 3.5], [l[2][1] + 0.4, l[2][3] - 1, l[0] + 0.5], 'paint_white');          // (the price strip)
+    const clear = i + 1 < lv.length ? lv[i + 1][0] - l[0] - 3 : (o.topClear ?? 38);
+    fillShelf(R, f, l[2], l[0], clear, p, o);
+  });
+}
+
+// ------------------------------------------------------------------------------------------------------------------ the corner shop
+
+const FOOD = ['can_beans', 'can_tomatoes', 'can_beans', 'tin_sardines', 'tin_fish', 'can_milk', 'box_salt', 'can_tomatoes'];
+const HOUSE = ['cleaner', 'cleaner_pink', 'bleach', 'cleaner_5l', 'jug', 'cleaner', 'bleach'];
+const DRINK = ['wine_red', 'wine_white', 'wine_rose', 'fizz', 'wine_red', 'wine_white'];
+const COLD = ['milk', 'milk', 'jug', 'cheese', 'milk'];
+const SWEET = ['cake_berry', 'cake_carrot', 'cheese', 'buns'];
+
+// An open chiller (a multideck): a run of units along the wall, lit inside, its shelves full.
+function chillerRun(R, f, y0, y1, palettes) {
+  const P = 'chillers', D = 72, H = 205;
+  R.fb(P, f, [0, y0, 0], [D - 4, y1, 8], 'black_matte');                                 // the plinth
+  R.fb(P, f, [D - 8, y0, 8], [D, y1, 34], 'fridge_white');                               // the front below the well
+  R.fb(P, f, [5, y0, 34], [D - 3, y1, 37], 'fridge_white');                              // the well's floor
+  R.fb(P, f, [D - 4, y0, 37], [D, y1, 52], 'fridge_white');                              // its lip
+  R.fc(P, f, [D - 2, (y0 + y1) / 2, 52.5], y1 - y0, 1.0, 'chrome', { axis: 'y' });
+  R.fb(P, f, [0, y0, 34], [6, y1, H], 'fridge_white');                                  // the back
+  R.fb(P, f, [0, y0 - 3, 0], [D, y0, H], 'black_matte'); R.fb(P, f, [0, y1, 0], [D, y1 + 3, H], 'black_matte');
+  R.fb(P, f, [0, y0, H - 18], [D - 2, y1, H], 'black_matte');                           // the canopy
+  R.fglow(f, [D - 16, y0 + 2, H - 18.4], [D - 8, y1 - 2, H - 18], [0.95, 0.98, 1], 2600);
+  R.lamp({ type: 'rect', at: fpt(f, D - 12, (y0 + y1) / 2, H - 19), look: fpt(f, 10, (y0 + y1) / 2, 40), lm: Math.round((y1 - y0) * 14), k: 5000, reach: 400, w: y1 - y0 - 4, h: 8 });
+  R.fblock(f, [0, y0 - 3, 0], [D, y1 + 3, H], 1);
+  // the shelves, shallower going up, each with its own light under the front
+  const levels = [[37, 6, D - 6], [80, 6, D - 14], [117, 6, D - 20], [154, 6, D - 26]];
+  for (let i = 1; i < levels.length; i++) {
+    const [z, x0, x1] = levels[i];
+    R.fb(P, f, [x0, y0, z - 2], [x1, y1, z], 'steel');
+    R.fb(P, f, [x1, y0, z - 4], [x1 + 1.2, y1, z + 2], 'paint_white');          // the price rail
+    R.fglow(f, [x1 - 4, y0 + 1, z - 2.3], [x1 - 1, y1 - 1, z - 2], [0.95, 0.98, 1], 1800);
+  }
+  levels.forEach(([z, x0, x1], i) => {
+    const clear = (i + 1 < levels.length ? levels[i + 1][0] - 2 : H - 18) - z - 3;
+    if (palettes[i]) fillShelf(R, f, [x0, x1 - 1, y0 + 1, y1 - 1], z, clear, palettes[i], { rows: 3, gaps: 0.06 });
+  });
+}
+
+function shop() {
+  const R = new Room('shop', 'CORNER SHOP', { w: 900, d: 1100, h: 300, ev: 8.2, kind: 'shop' });
+  const W = 450;
+  const holes = { front: [], back: [], left: [], right: [] };
+  holes.front.push(entryDoor(R, 'front', -250, { glass: true }));
+  holes.front.push(windowIn(R, 'front', -440, -320, 40, 260, { frame: 'steel', sill: false, nits: 2400, transom: 220 }));
+  holes.front.push(windowIn(R, 'front', -170, 440, 40, 260, { frame: 'steel', sill: false, nits: 2400, transom: 220 }));
+  shell(R, { floor: 'terrazzo', ceiling: 'ceiling', walls: { front: 'stucco', back: 'stucco', left: 'stucco', right: 'stucco' }, holes, skirting: 'black_matte' });
+  // the ceiling's tile grid
+  for (let x = 30; x < R.d; x += 60) R.box('trim', [x - 0.8, -W, R.h - 0.6], [x + 0.8, W, R.h], 'tbar');
+  for (let y = -W + 30; y < W; y += 60) R.box('trim', [0, y - 0.8, R.h - 0.6], [R.d, y + 0.8, R.h], 'tbar');
+  // a mat inside the door
+  R.box('floor_bits', [4, -330, 0], [124, -170, 1.2], 'mat');
+
+  // along the left wall: food
+  for (let i = 0; i < 7; i++) stockedShelf(R, 'shelf_steel', 200 + i * 110, -W + 26, 90, [FOOD, FOOD, FOOD, FOOD, i % 3 === 0 ? ['carton'] : null], { tags: true });
+  // the first gondola: the house on one side, food on the other
+  for (let i = 0; i < 5; i++) {
+    stockedShelf(R, 'shelf_steel', 330 + i * 110, -195, -90, [HOUSE, HOUSE, HOUSE, HOUSE, null], { tags: true });
+    stockedShelf(R, 'shelf_steel', 330 + i * 110, -145, 90, [FOOD, FOOD, SWEET, FOOD, null], { tags: true });
+  }
+  // the second: drink, and the house again
+  for (let i = 0; i < 4; i++) {
+    stockedShelf(R, 'shelf_steel', 500 + i * 110, 65, -90, [DRINK, DRINK, DRINK, DRINK, null], { tags: true });
+    stockedShelf(R, 'shelf_steel', 500 + i * 110, 115, 90, [HOUSE, FOOD, DRINK, HOUSE, null], { tags: true });
+  }
+  // chillers along the back and the right wall
+  chillerRun(R, F(R.d, 0, 180), -W + 8, W - 6, [COLD, COLD, SWEET, COLD]);
+  chillerRun(R, F(0, W, -90), 470, 1020, [DRINK, ['jug', 'milk'], DRINK, DRINK]);
+
+  // the counter, the till, and the shelves behind it
+  const cf = F(230, 150, -90);         // local +x -> room -y (the customer's side), local y -> room +x
+  R.fb('counter', cf, [-60, -130, 0], [-3, 130, 8], 'black_matte');
+  R.fb('counter', cf, [-60, -130, 8], [0, 130, 96], 'panels');
+  R.fb('counter', cf, [-62, -133, 96], [3, 133, 100], 'marble');
+  R.fb('counter', cf, [-58, -128, 40], [-56, 128, 42], 'paint_white');
+  R.fblock(cf, [-62, -133, 0], [3, 133, 100], 1);
+  R.fprop('register', cf, -35, 60, 100, 180);                 // its keys face the clerk (local -x)
+  for (let i = 0; i < 4; i++) R.fprop('cigarettes', cf, -8, -100 + i * 6.5, 100, 0);
+  R.fb('counter', cf, [-30, -75, 100], [-4, -35, 101.5], 'steel');                      // a tray of bread
+  R.fprop('buns', cf, -17, -55, 101.5, 90);
+  R.fprop('croissant', cf, -12, -68, 101.5, 15); R.fprop('croissant', cf, -22, -44, 101.5, -10);
+  for (let i = 0; i < 2; i++) stockedShelf(R, 'shelf_display', 160 + i * 110, W - 20, -90,
+    [null, ['cigarettes'], ['cigarettes'], DRINK, ['wine_red', 'fizz'], null], { rows: 2, facings: 4 });
+  R.prop('clock', 215, W - 2.4, 205, -90);
+  R.prop('camera', 40, W - 22, R.h - 26, -40, { solid: false });
+  R.prop('fire_alarm', 1.4, -140, 140, 0);
+  extinguisher(R, F(0, 0, 0), -185);
+  R.prop('wet_sign', 960, -90, 0, 120);
+  // stock waiting to go out, and fruit by the door
+  R.prop('carton', 990, -330, 0, 5); R.prop('carton', 990, -330, 34.2, -8); R.prop('carton', 935, -280, 0, 80);
+  R.prop('crate', 965, -230, 0, 0); R.prop('crate', 965, -230, 26.4, 3);
+  R.box('floor_bits', [150, -60, 0], [250, 40, 58], 'panels');
+  R.block([150, -60, 0], [250, 40, 58], 1);
+  for (let i = 0; i < 2; i++) {
+    const cy = -34 + i * 50, fruit = i ? 'onion' : 'lemon';
+    R.prop('crate_low', 200, cy + 9, 58, 0, { solid: false });
+    for (let k = 0; k < 14; k++) R.prop(fruit, 200 + (R.rand() - 0.5) * 26, cy + 9 + (R.rand() - 0.5) * 34, 60 + (k > 8 ? 7 : 0), R.rand() * 360, { solid: false });
+  }
+  // the lights: rows of panels over the aisles, and one over the counter
+  for (const y of [-300, -30, 250]) for (const x of [260, 560, 860]) panelLight(R, x, y, { lm: 4200, shadow: x === 560 });
+  panelLight(R, 230, 180, { lm: 3800, shadow: true });
+
+  R.spot('counter', 230, 105, { yaw: 90, r: 75 });
+  R.spot('clerk', 230, 300, { yaw: -90, r: 40 });
+  R.shot('in', [70, -250, 165], [700, 50, 120]);
+  R.shot('counter', [600, -40, 170], [200, 300, 100]);
+  R.shot('aisle', [1000, -300, 165], [150, -250, 110]);
+  return R;
+}
+
+// ------------------------------------------------------------------------------------------------------------------ the apartment
+
+function apartment() {
+  const R = new Room('apartment', 'APARTMENT', { w: 800, d: 1000, h: 270, ev: 5.6, kind: 'home' });
+  const W = 400;
+  const holes = { front: [], back: [], left: [], right: [] };
+  holes.front.push(entryDoor(R, 'front', -280));
+  holes.front.push(windowIn(R, 'front', 80, 360, 60, 225, { blinds: 0.55 }));
+  holes.right.push(windowIn(R, 'right', 760, 940, 90, 225, { blinds: 0.35 }));
+  shell(R, { floor: 'parquet', ceiling: 'ceiling', walls: { front: 'stucco_warm', back: 'stucco_warm', left: 'stucco_warm', right: 'brick' }, holes });
+
+  // the bedroom's wall, with a doorway
+  const PX = 680, dy0 = -60, dy1 = 32;
+  for (const [a, b] of [[-W, dy0], [dy1, W]]) { R.box('partition', [PX, a, 0], [PX + 20, b, R.h], 'stucco_warm'); R.block([PX, a, 0], [PX + 20, b, R.h], 0); }
+  R.box('partition', [PX, dy0, 212], [PX + 20, dy1, R.h], 'stucco_warm');
+  doorway(R, 'partition', F(PX + 20, 0, 0), dy0, dy1, { t: 20, leaf: 'door_wood' });
+  for (const [a, b] of [[-W, dy0 - 7], [dy1 + 7, W]]) { R.box('trim', [PX - 1.4, a, 0], [PX, b, 9], 'paint_white'); R.box('trim', [PX + 20, a, 0], [PX + 21.4, b, 9], 'paint_white'); }
+
+  // the kitchen along the left wall
+  const kf = F(0, -W, 90);          // local x: out from the wall (room +y), local y: along it (room -x)... (yaw 90: +x -> +y, +y -> -x)
+  const K = 'kitchen', x0 = 120, x1 = 480, sx0 = 300, sx1 = 351;
+  const run = (a, b) => {          // base units from room x = a to b
+    R.fb(K, kf, [0, -b, 0], [55, -a, 10], 'black_matte');
+    R.fb(K, kf, [0, -b, 10], [58, -a, 88], 'kitchen_wood');
+    for (let x = a; x < b - 1; x += 60) {
+      const e = Math.min(b, x + 60);
+      R.fb(K, kf, [58, -e + 0.25, 10.5], [60, -x - 0.25, 87.5], 'kitchen_wood');
+      R.fc(K, kf, [61.5, -(x + e) / 2, 80], 14, 0.6, 'chrome', { axis: 'y' });
+    }
+  };
+  run(x0, sx0); run(sx1, x1);
+  R.fb(K, kf, [0, -x1, 88], [62, -sx1, 92], 'marble'); R.fb(K, kf, [0, -sx0, 88], [62, -x0, 92], 'marble');
+  R.fblock(kf, [0, -x1, 0], [62, -x0, 92], 1);
+  R.fb(K, kf, [0, -x1, 92], [1.2, -x0, 150], 'tiles_white');
+  // the sink and its tap
+  R.fb(K, kf, [14, -250, 92], [50, -190, 92.4], 'steel'); R.fb(K, kf, [17, -247, 92.4], [47, -193, 92.5], 'black_gloss');
+  R.fc(K, kf, [8, -220, 107], 30, 1.2, 'chrome'); R.fc(K, kf, [17, -220, 121], 18, 1.0, 'chrome', { axis: 'x' });
+  // the cooker, its hood, the wall cupboards and the light under them
+  R.prop('stove', (sx0 + sx1) / 2, -W + 33, 0, 90);
+  R.fb(K, kf, [0, -sx1 - 6, 160], [50, -sx0 + 6, 170], 'steel'); R.fb(K, kf, [0, -sx1 + 12, 170], [26, -sx0 - 12, R.h], 'steel');
+  for (const [a, b] of [[x0, sx0 - 6], [sx1 + 6, x1]]) {
+    R.fb(K, kf, [0, -b, 150], [33, -a, 220], 'kitchen_wood');
+    for (let x = a; x < b - 1; x += 50) { const e = Math.min(b, x + 50); R.fb(K, kf, [33, -e + 0.25, 150.5], [35, -x - 0.25, 219.5], 'kitchen_wood'); R.fc(K, kf, [36.5, -(x + e) / 2, 156], 12, 0.6, 'chrome', { axis: 'y' }); }
+    R.fglow(kf, [26, -b + 3, 149.6], [30, -a - 3, 150], [1, 0.85, 0.65], 900);
+    const m = fpt(kf, 28, -(a + b) / 2, 148);
+    R.lamp({ type: 'rect', at: m, look: [m[0], m[1] + 30, 0], lm: Math.round((b - a) * 2.6), k: 3000, reach: 300, w: b - a - 6, h: 3 });
+  }
+  // the fridge
+  R.fb(K, kf, [0, -545, 0], [64, -482, 192], 'fridge_white'); R.fb(K, kf, [64, -545, 118], [64.5, -482, 119], 'black_matte');
+  R.fc(K, kf, [67, -490, 150], 40, 1.0, 'chrome'); R.fc(K, kf, [67, -490, 80], 50, 1.0, 'chrome');
+  R.fblock(kf, [0, -545, 0], [66, -482, 192], 1);
+  R.spot('fridge', 513, -W + 120, { yaw: -90, r: 70 });
+  // on the worktop
+  R.prop('microwave', 430, -W + 22, 92, 90);
+  R.prop('kettle', 150, -W + 22, 92, 110);
+  R.prop('board', 274, -W + 20, 92, 90 + 8);
+  R.prop('bowl', 376, -W + 36, 92, 0);
+  for (let k = 0; k < 5; k++) R.prop('lemon', 376 + (R.rand() - 0.5) * 12, -W + 36 + (R.rand() - 0.5) * 12, 93 + (k > 2 ? 5 : 0), R.rand() * 360);
+
+  // the table
+  R.prop('dining_table', 560, -190, 0, 0);
+  for (const a of [200, 320, 80]) { const c = Math.cos(rad(a)), s = Math.sin(rad(a)); R.prop('dining_chair', 560 + c * 62, -190 + s * 62, 0, a + 180); }
+  R.prop('vase', 560, -190, 74.6, 0, { scale: 0.7 });
+  hangLamp(R, 'pendant', 560, -190, { lm: 900, k: 2700, type: 'point', reach: 700 });
+
+  // the living room: the sofa facing the television, a rug, a table, an armchair, a lounge chair by the window
+  R.box('floor_bits', [205, 130, 0], [455, 310, 1.0], 'rug');
+  R.prop('sofa', 330, 60, 0, 90);
+  R.prop('pillows', 300, 50, 38, 90, { solid: false, scale: 0.85 });
+  R.prop('coffee_table', 330, 222, 0, 90);
+  R.prop('books', 300, 222, 39, 90, { scale: 0.5, solid: false });
+  R.prop('plant_small', 365, 222, 39, 30, { solid: false });
+  R.prop('armchair', 535, 235, 0, 180);
+  R.prop('lounge_chair', 110, 295, 0, -40);
+  R.prop('side_table', 205, 40, 0, 90);
+  R.prop('desk_lamp', 200, 40, 55, 135, { solid: false });
+  { const a = glowAt('desk_lamp', 200, 40, 55, 135); R.lamp({ type: 'spot', at: a, look: [a[0] + 10, a[1] + 25, 0], lm: 450, k: 2700, reach: 500, cone: 60, shadow: true }); }
+  // the television on the sideboard
+  R.prop('sideboard', 330, W - 27, 0, -90);
+  const tv = F(330, W - 24, -90, 68);          // local +x -> room -y (towards the sofa)
+  R.fb('tv', tv, [-6, -16, 0], [8, 16, 1.5], 'black_gloss'); R.fb('tv', tv, [-3, -3, 1.5], [0, 3, 14], 'black_gloss');
+  R.fb('tv', tv, [-1, -71, 10], [3, 71, 92], 'black_gloss');
+  R.fglow(tv, [3, 58, 10.6], [3.3, 59, 11.2], [1, 0.1, 0.05], 60);          // (it is off: its standby light)
+  R.prop('plant_mid', 485, W - 38, 0, 10);
+  R.prop('plant_big', 640, 355, 0, 0);
+  R.prop('boombox', 250, W - 27, 68, -90, { scale: 0.6, solid: false });
+  // the bookcase on the bedroom wall, pictures, a clock
+  stockedShelf(R, 'shelf_display', PX - 19, 260, 180, [null, null, ['books'], ['books', 'vase'], ['books', 'plant_small'], null], { rows: 1, facings: 1, gaps: 0.2 });
+  R.prop('picture_a', PX - 1, 110, 120, 180);
+  R.prop('picture_b', PX - 2, -250, 135, 180);
+  R.prop('clock', PX - 2.4, -130, 195, 180);
+  R.prop('fire_alarm', 1.4, -170, 150, 0);
+  // the lights
+  for (const [x, y] of [[180, 110], [180, 300], [460, 110], [460, 310], [210, -250], [400, -250]]) downlight(R, x, y, { lm: 520, shadow: y === 110 });
+
+  // the bedroom
+  R.prop('bed', R.d - 104, 150, 0, 180);
+  R.prop('pillows', R.d - 62, 150, 46, 180, { solid: false, scale: 0.9 });
+  R.prop('nightstand', R.d - 23, 257, 0, 180); R.prop('nightstand', R.d - 23, 43, 0, 180);
+  R.prop('alarm_clock', R.d - 20, 30, 68, 200, { solid: false });
+  R.prop('desk_lamp', R.d - 22, 265, 68, 210, { solid: false });
+  { const a = glowAt('desk_lamp', R.d - 22, 265, 68, 210); R.lamp({ type: 'spot', at: a, look: [a[0] - 40, a[1] - 20, 0], lm: 380, k: 2700, reach: 450, cone: 60, shadow: true }); }
+  R.prop('picture_c', R.d - 1.2, 150, 168, 180);
+  R.prop('drawers', 850, -W + 26, 0, 90);
+  R.prop('books', 850, -W + 22, 143, 90, { solid: false });
+  R.prop('plant_small', 820, -W + 25, 188, 0, { solid: false });
+  R.prop('vase', 885, -W + 25, 188, 0, { scale: 0.6, solid: false });
+  R.prop('mirror', PX + 21.4, 250, 95, 0);
+  R.box('floor_bits', [790, -40, 0], [990, 60, 1.0], 'rug');
+  for (const [x, y] of [[800, -200], [800, 150]]) downlight(R, x, y, { lm: 480, k: 2700, shadow: y > 0 });
+
+  R.spot('bed', R.d - 110, 50, { yaw: 180, r: 80 });
+  R.shot('in', [70, -280, 162], [600, 200, 100]);
+  R.shot('living', [600, -50, 165], [200, 350, 80]);
+  R.shot('kitchen', [620, 0, 165], [250, -380, 100]);
+  R.shot('bedroom', [735, -330, 165], [990, 160, 70]);
+  return R;
+}
+
+// ------------------------------------------------------------------------------------------------------------------ the boxing gym
+
+function gym() {
+  const R = new Room('gym', 'BOXING GYM', { w: 1100, d: 1400, h: 450, ev: 6.0, kind: 'gym' });
+  const W = 550;
+  const holes = { front: [], back: [], left: [], right: [] };
+  holes.front.push(entryDoor(R, 'front', -380, { leaf: 'metal_blue', frame: 'paint_grey' }));
+  for (let i = 0; i < 4; i++) holes.left.push(windowIn(R, 'left', 180 + i * 300, 380 + i * 300, 300, 395, { frame: 'black_matte', sill: false, nits: 2000, piece: 'windows' }));
+  shell(R, { floor: 'rubber', ceiling: 'ceiling_dark', walls: { front: 'plaster_grey', back: 'brick', left: 'brick', right: 'plaster_grey' }, holes, skirting: 'black_matte' });
+  // steel beams across, a duct along
+  for (const x of [300, 650, 1000, 1300]) R.box('beams', [x - 10, -W, R.h - 40], [x + 10, W, R.h], 'black_matte');
+  R.cyl('beams', [R.d / 2, 420, R.h - 75], R.d, 26, 'steel', { axis: 'x', n: 24 });
+  R.cyl('beams', [R.d / 2, -500, R.h - 30], R.d, 4, 'paint_grey', { axis: 'x', n: 10 });
+
+  // the ring
+  const rx0 = 650, rx1 = 1250, ry0 = -70, ry1 = 530, H = 90, cx = (rx0 + rx1) / 2, cy = (ry0 + ry1) / 2;
+  R.box('ring', [rx0, ry0, 0], [rx1, ry1, H - 4], 'black_matte');
+  R.box('ring', [rx0 - 2, ry0 - 2, H - 4], [rx1 + 2, ry1 + 2, H], 'canvas');
+  R.block([rx0 - 2, ry0 - 2, 0], [rx1 + 2, ry1 + 2, H], 1);
+  const px0 = rx0 + 30, px1 = rx1 - 30, py0 = ry0 + 30, py1 = ry1 - 30;
+  const posts = [[px0, py0, 'paint_red'], [px1, py0, 'paint_white'], [px1, py1, 'rope_blue'], [px0, py1, 'paint_white']];
+  for (const [x, y, pad] of posts) {
+    R.cyl('ring', [x, y, H + 75], 150, 6, 'steel');
+    R.box('ring', [x - 10, y - 10, H + 15], [x + 10, y + 10, H + 135], pad);
+  }
+  const ropes = ['rope_red', 'rope_white', 'rope_blue', 'rope_red'];
+  [46, 81, 117, 152].forEach((z, i) => {
+    R.cyl('ring', [cx, py0, H + z], px1 - px0, 2.2, ropes[i], { axis: 'x', n: 10 }); R.cyl('ring', [cx, py1, H + z], px1 - px0, 2.2, ropes[i], { axis: 'x', n: 10 });
+    R.cyl('ring', [px0, cy, H + z], py1 - py0, 2.2, ropes[i], { axis: 'y', n: 10 }); R.cyl('ring', [px1, cy, H + z], py1 - py0, 2.2, ropes[i], { axis: 'y', n: 10 });
+  });
+  for (let s = 0; s < 3; s++) R.box('ring', [rx0 - 40 * (s + 1), ry0 + 40, 0], [rx0 - 40 * s, ry0 + 140, H - 22 * (s + 1)], 'black_matte');
+  R.block([rx0 - 120, ry0 + 40, 0], [rx0, ry0 + 140, 30], 1);
+  R.prop('stool', px0 + 25, py0 + 25, H, 45, { solid: false });
+  R.prop('stool', px1 - 25, py1 - 25, H, 225, { solid: false });
+  R.prop('bottle', px0 + 12, py0 + 48, H, 0, { solid: false });
+  R.prop('bottle', px1 - 40, py1 - 10, H, 0, { solid: false });
+
+  // the heavy bags along the left wall
+  for (const x of [240, 400, 560]) {
+    const y = -W + 130;
+    R.cyl('bags', [x, y, 127], 115, 18, 'leather', { n: 22 });
+    R.cyl('bags', [x, y, 187], 4, 18.6, 'black_matte', { n: 22 }); R.cyl('bags', [x, y, 68], 4, 18.6, 'black_matte', { n: 22 });
+    R.cyl('bags', [x, y, (189 + R.h) / 2], R.h - 189, 0.8, 'steel', { n: 6 });
+    R.cyl('bags', [x, y, 192], 5, 3, 'steel', { n: 8 });
+    R.block([x - 20, y - 20, 66], [x + 20, y + 20, 190], 1);
+    R.spot('bag', x, y + 75, { yaw: -90, r: 55 });
+  }
+  // the mirror and the dumbbells by the right wall
+  R.box('mirror', [130, W - 2.5, 30], [620, W - 0.5, 235], 'mirror');
+  R.box('mirror', [127, W - 3.5, 27], [623, W - 2.5, 238], 'black_matte');
+  const rack = F(380, W - 75, -90);          // local +x -> room -y (out into the room)
+  for (const [a, b] of [[-200, -196], [196, 200], [-2, 2]]) { R.fb('rack', rack, [-25, a, 0], [25, b, 85], 'black_matte'); }
+  R.fb('rack', rack, [-22, -200, 40], [18, 200, 43], 'steel'); R.fb('rack', rack, [-18, -200, 75], [22, 200, 78], 'steel');
+  R.fblock(rack, [-25, -200, 0], [25, 200, 85], 1);
+  [[43, 0], [78, 1]].forEach(([z, tier]) => {
+    for (let i = 0; i < 10; i++) {
+      const r = 5 + (tier ? i * 0.35 : i * 0.6), ly = -180 + i * 38.5, half = 7 + r * 0.25;
+      if (Math.abs(ly) < 8) continue;
+      R.fc('rack', rack, [0, ly, z + r], 2 * half + 6, 1.5, 'chrome', { axis: 'x', n: 8 });
+      R.fc('rack', rack, [-half, ly, z + r], 5.5, r, 'rubber_black', { axis: 'x', n: 16 }); R.fc('rack', rack, [half, ly, z + r], 5.5, r, 'rubber_black', { axis: 'x', n: 16 });
+    }
+  });
+  R.spot('weights', 380, W - 160, { yaw: 90, r: 70 });
+  // the lockers inside the door, a bench in front of them
+  const lk = F(0, 0, 0);
+  for (let i = 0; i < 8; i++) {
+    const y0 = 140 + i * 40;
+    R.fb('lockers', lk, [0, y0, 0], [48, y0 + 40, 185], 'metal_blue');
+    R.fb('lockers', lk, [48, y0 + 0.6, 6], [49.5, y0 + 39.4, 182], 'metal_blue');
+    for (let v = 0; v < 4; v++) R.fb('lockers', lk, [49.5, y0 + 10, 150 + v * 5], [49.8, y0 + 30, 151.5 + v * 5], 'black_matte');
+    R.fc('lockers', lk, [50.5, y0 + 34, 110], 12, 0.8, 'chrome');
+  }
+  R.fblock(lk, [0, 140, 0], [50, 460, 185], 1);
+  R.prop('bench', 110, 300, 0, 0);
+  R.prop('boombox', 112, 262, 63, 0, { scale: 0.55, solid: false });
+  R.prop('bottle', 108, 345, 63, 0, { solid: false });
+  R.prop('bench', 500, -W + 30, 0, 90);
+  R.prop('clock', R.d - 2.4, 230, 290, 180, { scale: 1.6 });
+  R.prop('fire_alarm', 1.4, -270, 150, 0);
+  R.prop('power_box', 20, -120, 120, 0);
+  R.prop('plant_mid', 60, 40, 0, 0);
+  // the lights: industrial lamps over the ring, the bags and the weights
+  for (const [x, y] of [[810, 90], [1090, 90], [810, 370], [1090, 370]]) hangLamp(R, 'lamp_hanging', x, y, { lm: 6500, k: 4000, cone: 65 });
+  for (const x of [320, 560]) hangLamp(R, 'lamp_hanging', x, -W + 150, { lm: 5000, k: 4000, cone: 65, shadow: x === 320 });
+  for (const x of [250, 500]) hangLamp(R, 'lamp_hanging', x, W - 160, { lm: 5000, k: 4000, cone: 65 });
+  for (const x of [850, 1150]) hangLamp(R, 'lamp_hanging', x, -320, { lm: 5000, k: 4000, cone: 65, shadow: false });
+  hangLamp(R, 'lamp_hanging', 200, 0, { lm: 4500, k: 4000, cone: 70 });
+  hangLamp(R, 'lamp_hanging', 200, 330, { lm: 4500, k: 4000, cone: 70, shadow: false });
+  // floor mats for stretching, a speed bag on the back wall, water by the lockers
+  R.box('mats', [880, -470, 0], [1080, -370, 4], 'leather_red'); R.box('mats', [1090, -470, 0], [1290, -370, 4], 'mat_blue');
+  R.box('mats', [880, -360, 0], [1080, -260, 4], 'mat_blue'); R.box('mats', [1090, -360, 0], [1290, -260, 4], 'leather_red');
+  const sb = F(R.d, -380, 180);
+  R.fb('speedbag', sb, [0, -40, 228], [62, 40, 234], 'door_wood'); R.fb('speedbag', sb, [0, -6, 170], [5, 6, 234], 'black_matte');
+  R.fb('speedbag', sb, [5, -3, 200], [45, 3, 204], 'black_matte');
+  R.fc('speedbag', sb, [42, 0, 224], 8, 1.2, 'chrome'); R.fc('speedbag', sb, [42, 0, 207], 24, 9, 'leather_red', { n: 18 });
+  R.fblock(sb, [0, -40, 170], [62, 40, 234], 1);
+  R.spot('speedbag', R.d - 110, -380, { yaw: 0, r: 55 });
+  const wc = F(0, 495, 0);
+  R.fb('cooler', wc, [0, -17, 0], [34, 17, 98], 'fridge_white'); R.fb('cooler', wc, [34, -10, 60], [37, 10, 75], 'black_matte');
+  R.fc('cooler', wc, [17, 0, 120], 44, 13, 'water', { n: 20 }); R.fc('cooler', wc, [17, 0, 98.5], 1, 15, 'fridge_white', { n: 20 });
+  R.fblock(wc, [0, -17, 0], [34, 17, 142], 1);
+  extinguisher(R, F(0, 0, 0), -270 + 60);
+
+  R.shot('in', [70, -380, 165], [900, 200, 120]);
+  R.shot('ring', [400, 0, 180], [950, 230, 130]);
+  R.shot('bags', [750, -250, 170], [300, -430, 120]);
+  return R;
+}
+
+// ------------------------------------------------------------------------------------------------------------------ the garage
+
+function garage() {
+  const R = new Room('garage', 'GARAGE', { w: 700, d: 1000, h: 380, ev: 6.3, kind: 'garage' });
+  const W = 350;
+  const holes = { front: [], back: [], left: [], right: [] };
+  holes.front.push(entryDoor(R, 'front', 255, { leaf: 'metal_blue', frame: 'paint_grey' }));
+  holes.front.push({ a0: -330, a1: 160, z0: 0, z1: 290, block: true });
+  for (let i = 0; i < 3; i++) holes.left.push(windowIn(R, 'left', 250 + i * 230, 400 + i * 230, 270, 330, { frame: 'black_matte', sill: false, nits: 1800 }));
+  shell(R, { floor: 'concrete', ceiling: 'ceiling_dark', walls: { front: 'plaster_grey', back: 'plaster_grey', left: 'plaster_grey', right: 'plaster_grey' }, holes, skirting: false });
+  // a darker band low on the walls
+  R.box('trim', [1, -W, 0], [R.d - 1, -W + 0.6, 110], 'paint_dark'); R.box('trim', [1, W - 0.6, 0], [R.d - 1, W, 110], 'paint_dark');
+  R.box('trim', [R.d - 0.6, -W, 0], [R.d, W, 110], 'paint_dark');
+  R.box('trim', [1, -W + 0.6, 109], [R.d - 1, -W + 1.2, 112], 'paint_yellow'); R.box('trim', [1, W - 1.2, 109], [R.d - 1, W - 0.6, 112], 'paint_yellow');
+  R.box('trim', [R.d - 1.2, -W, 109], [R.d - 0.6, W, 112], 'paint_yellow');
+  // the roller shutter, shut, with daylight under it
+  R.box('shutter', [-9, -330, 1.2], [-5, 160, 292], 'shutter');
+  R.box('shutter', [-10, -330, 0], [-4, 160, 1.2], 'black_matte');
+  R.glow([-20, -330, 0], [-19, 160, 2.5], WINDOW_DAY, 1500, { window: true });
+  for (const y of [-338, 160]) R.box('shutter', [-5, y, 0], [5, y + 8, 300], 'steel');
+  R.box('shutter', [0, -340, 292], [45, 170, 335], 'black_matte');
+  // the bay: yellow lines either side
+  for (const y of [-240, 70]) R.box('floor_bits', [120, y - 4, 0], [880, y + 4, 0.3], 'paint_yellow');
+  R.spot('park', 500, -85, { yaw: 0, r: 160 });
+  // the workbench at the back, a board for tools above it
+  R.prop('workbench', R.d - 49, -150, 0, 180);
+  R.box('bench_wall', [R.d - 2.5, -250, 105], [R.d, -50, 205], 'panels');
+  R.prop('drill', R.d - 40, -200, 78.8, 200, { solid: false });
+  R.prop('toolbox', R.d - 30, -100, 78.8, 170, { solid: false });
+  R.prop('spray_cans', R.d - 20, -45, 78.8, 190, { solid: false });
+  R.prop('oil_tin', R.d - 55, -125, 78.8, 160, { solid: false });
+  R.prop('clock', R.d - 2.4, -150, 240, 180);
+  hangLamp(R, 'lamp_hanging', R.d - 60, -150, { lm: 2600, k: 3500, cone: 60 });
+  // shelving and tools along the right wall
+  stockedShelf(R, 'shelf_steel_big', 600, W - 37, -90, [['oil_tin', 'spray_cans', 'toolbox'], ['crate'], ['carton', 'crate_low'], ['carton']], { rows: 1, topClear: 60 });
+  R.prop('tool_chest', 820, W - 22, 0, -90);
+  R.prop('tool_cart', 870, 210, 0, -110);
+  R.prop('generator', 340, W - 45, 0, -90);
+  R.prop('jerrycan', 420, W - 15, 0, -80);
+  R.prop('barrel', R.d - 32, W - 32, 0, 30);
+  R.prop('barrel', R.d - 90, W - 30, 0, 75);
+  R.prop('power_box', 150, -W + 21, 120, 90);
+  R.prop('fire_alarm', 1.4, 180, 150, 0);
+  // a stack of old tyres, shelves for the car's things on the left
+  for (let i = 0; i < 4; i++) R.cyl('tyres', [140 + (i % 2) * 2, -285, 11 + i * 22], 21, 32, 'rubber_black', { n: 24 });
+  R.block([108, -317, 0], [174, -253, 88], 1);
+  for (let i = 0; i < 2; i++) stockedShelf(R, 'shelf_steel_narrow', 780 + i * 62, -W + 26, 90, [['jug', 'cleaner_5l'], HOUSE, ['oil_tin', 'spray_cans'], ['carton'], null], { rows: 1 });
+  // the lights
+  for (const x of [230, 520, 810]) for (const y of [-210, 60]) batten(R, x, y, { lm: 5200, shadow: x === 520 });
+  // a ladder hung on the left wall
+  for (const z of [192, 228]) R.box('ladder', [230, -W + 2, z], [560, -W + 7, z + 5], 'steel');
+  for (let x = 245; x < 560; x += 28) R.cyl('ladder', [x, -W + 4.5, 212.5], 31, 1.3, 'steel', { n: 8 });
+  for (const x of [270, 520]) R.box('ladder', [x - 3, -W, 186], [x + 3, -W + 9, 192], 'black_matte');
+  // tools on the board over the bench (spanners, a hammer, screwdrivers, a saw)
+  const tb = F(R.d - 2.5, -150, 180);          // local x: out of the board, local y: across it (room -y)
+  for (let i = 0; i < 7; i++) R.fb('tools', tb, [0.5, -85 + i * 6, 150 - i * 1.5], [1.1, -82.5 + i * 6, 170 + i * 1.5], 'chrome');
+  R.fb('tools', tb, [0.5, -25, 140], [2.5, -22, 168], 'door_wood'); R.fb('tools', tb, [0.5, -29, 168], [3.5, -18, 172], 'steel');
+  for (let i = 0; i < 4; i++) { R.fc('tools', tb, [2, 0 + i * 7, 180], 10, 1.2, i % 2 ? 'paint_yellow' : 'paint_red', { n: 8 }); R.fc('tools', tb, [2, 0 + i * 7, 169], 12, 0.35, 'chrome', { n: 6 }); }
+  R.fb('tools', tb, [0.5, 40, 120], [0.8, 85, 132], 'steel'); R.fb('tools', tb, [0.5, 32, 121], [2.5, 42, 131], 'door_wood');
+  for (const [a, b] of [[-90, -88], [88, 90]]) R.fb('tools', tb, [0, a, 105], [3, b, 205], 'steel');
+  // a trolley jack by the bay, an oil tray where the engine stands, a battery, an extinguisher by the door
+  R.box('jack', [255, 128, 6], [335, 152, 18], 'paint_red');
+  for (const [x, y] of [[262, 124], [262, 156], [328, 124], [328, 156]]) R.cyl('jack', [x, y, 5], 4, 5, 'black_matte', { axis: 'y', n: 12 });
+  R.cyl('jack', [262, 140, 22], 4, 7, 'steel', { n: 14 }); R.cyl('jack', [385, 140, 19], 100, 1.6, 'paint_red', { axis: 'x', n: 8 });
+  R.block([255, 120, 0], [335, 160, 25], 1);
+  R.box('floor_bits', [700, -125, 0], [780, -45, 1.5], 'black_matte');
+  R.box('battery', [R.d - 120, -230, 0], [R.d - 93, -213, 19], 'black_matte');
+  R.cyl('battery', [R.d - 114, -226, 20], 2, 1.1, 'paint_red', { n: 8 }); R.cyl('battery', [R.d - 99, -226, 20], 2, 1.1, 'black_matte', { n: 8 });
+  extinguisher(R, F(0, 0, 0), 330);
+
+  R.shot('in', [70, 255, 165], [700, -150, 80]);
+  R.shot('bench', [500, 100, 175], [990, -150, 90]);
+  R.shot('shutter', [900, -100, 170], [0, -100, 120]);
+  return R;
+}
+
+// ------------------------------------------------------------------------------------------------------------------ out
+
+export function design() { return [shop(), apartment(), gym(), garage()]; }
+
+export function interiorsJson(rooms) {
+  const used = new Set();
+  for (const R of rooms) for (const p of R.props) used.add(p.key);
+  const cat = catalogJson().models;
+  const models = {};
+  for (const k of [...used].sort()) models[k] = cat[k];
+  const surfaces = {};
+  const usedS = new Set();
+  for (const R of rooms) for (const shapes of Object.values(R.pieces)) for (const s of shapes) usedS.add(s.s);
+  for (const k of [...usedS].sort()) {
+    const sf = SURFACES[k];
+    const o = { maps: surfaceMaps(sf), size: sf.size ?? 2 };
+    for (const f of ['color', 'rough', 'metal', 'bump', 'double']) if (sf[f] !== undefined) o[f] = sf[f];
+    surfaces[k] = o;
+  }
+  const out = { models, surfaces, rooms: {} };
+  for (const R of rooms) out.rooms[R.name] = { pieces: R.pieces };
+  return out;
+}
+
+const c = s => JSON.stringify(s);
+const f1 = v => { const r = r1(v); return (Number.isInteger(r) ? r.toFixed(1) : String(r)) + 'f'; };
+
+export function dataHeader(rooms) {
+  const L = [];
+  L.push('// Sunset City\'s interiors: where everything goes. Made by unreal/tools/interiors/rooms.mjs (do not change it here: change that and run it).');
+  L.push('// Unreal\'s numbers: cm, from the room\'s door (x into the room, y across, z up). SunsetCityInteriors.cpp builds the rooms from it.');
+  L.push('#pragma once');
+  L.push('');
+  L.push('namespace SunsetInteriorData');
+  L.push('{');
+  L.push('\tstruct FProp { const char* Model; float X, Y, Z, Yaw, SX, SY, SZ; };');
+  L.push('\tstruct FBlock { float X0, Y0, Z0, X1, Y1, Z1; int Kind; };          // Kind 0: a wall (stops the camera too), 1: furniture');
+  L.push('\tstruct FLamp { int Type; float X, Y, Z, Pitch, Yaw, Lumens, Kelvin, Reach, Cone, W, H; bool bShadow, bWindow; };          // Type 0 point, 1 spot, 2 panel');
+  L.push('\tstruct FGlow { float X0, Y0, Z0, X1, Y1, Z1, R, G, B, Nits; bool bWindow; };');
+  L.push('\tstruct FSpot { const char* Kind; float X, Y, Z, Yaw, Radius; };');
+  L.push('\tstruct FRoom');
+  L.push('\t{');
+  L.push('\t\tconst char* Name; const char* Title; const char* Kind; float SizeX, SizeY, SizeZ, EV, SpawnX, SpawnY, SpawnYaw;');
+  L.push('\t\tconst char* const* Pieces; int NumPieces; const FProp* Props; int NumProps; const FBlock* Blocks; int NumBlocks;');
+  L.push('\t\tconst FLamp* Lamps; int NumLamps; const FGlow* Glows; int NumGlows; const FSpot* Spots; int NumSpots;');
+  L.push('\t};');
+  L.push('');
+  const T = { point: 0, spot: 1, rect: 2 };
+  for (const R of rooms) {
+    const n = R.name.charAt(0).toUpperCase() + R.name.slice(1);
+    const pieces = Object.keys(R.pieces).filter(k => R.pieces[k].length).sort();
+    L.push(`\tstatic const char* const ${n}Pieces[] = { ${pieces.map(p => c(`SCR_${R.name}_${p}_X`)).join(', ')} };`);
+    L.push(`\tstatic const FProp ${n}Props[] = {`);
+    for (const p of R.props) L.push(`\t\t{ ${c(`SCM_${p.key}_X`)}, ${[...p.at, p.yaw, ...p.scale].map(f1).join(', ')} },`);
+    L.push('\t};');
+    L.push(`\tstatic const FBlock ${n}Blocks[] = {`);
+    for (const b of R.blocks) L.push(`\t\t{ ${[...b.min, ...b.max].map(f1).join(', ')}, ${b.kind} },`);
+    L.push('\t};');
+    L.push(`\tstatic const FLamp ${n}Lamps[] = {`);
+    for (const l of R.lamps) L.push(`\t\t{ ${T[l.type]}, ${[...l.at, l.pitch, l.yaw, l.lm, l.k, l.reach, l.cone, l.w, l.h].map(f1).join(', ')}, ${l.shadow}, ${l.window} },`);
+    L.push('\t};');
+    L.push(`\tstatic const FGlow ${n}Glows[] = {`);
+    for (const g of R.glows) L.push(`\t\t{ ${[...g.min, ...g.max, ...g.color, g.nits].map(f1).join(', ')}, ${g.window} },`);
+    L.push('\t};');
+    L.push(`\tstatic const FSpot ${n}Spots[] = {`);
+    for (const s of R.spots) L.push(`\t\t{ ${c(s.kind)}, ${[...s.at, s.yaw, s.r].map(f1).join(', ')} },`);
+    L.push('\t};');
+    L.push('');
+  }
+  L.push('\tstatic const FRoom Rooms[] = {');
+  for (const R of rooms) {
+    const n = R.name.charAt(0).toUpperCase() + R.name.slice(1);
+    const cnt = a => `${n}${a}, UE_ARRAY_COUNT(${n}${a})`;
+    L.push(`\t\t{ ${c(R.name)}, ${c(R.title)}, ${c(R.kind)}, ${[R.d, R.w, R.h, R.ev, R.spawn.at[0], R.spawn.at[1], R.spawn.yaw].map(f1).join(', ')},`);
+    L.push(`\t\t  ${cnt('Pieces')}, ${cnt('Props')}, ${cnt('Blocks')}, ${cnt('Lamps')}, ${cnt('Glows')}, ${cnt('Spots')} },`);
+  }
+  L.push('\t};');
+  L.push('}');
+  return L.join('\n') + '\n';
+}
+
+// What the browser preview draws: each room from its shots.
+export function previewViews(rooms, made, builtDir, srcDir, w = 960, h = 600) {
+  const root = commonRoot(builtDir, srcDir), url = p => fileUrl(root, path.resolve(builtDir, p));
+  const byToken = Object.fromEntries(made.map(m => [m.token, url(m.path)]));
+  const views = [];
+  for (const R of rooms) {
+    const items = [];
+    for (const p of Object.keys(R.pieces)) { const t = `SCR_${R.name}_${p}_X`; if (byToken[t]) items.push({ gltf: byToken[t], at: [0, 0, 0] }); }
+    for (const p of R.props) { const t = `SCM_${p.key}_X`; if (byToken[t]) items.push({ gltf: byToken[t], at: p.at, yaw: p.yaw, scale: p.scale }); }
+    const lights = R.lamps.map(l => ({ type: l.type, at: l.at, look: l.look, lm: l.lm, k: l.k, r: l.reach, cone: l.cone, shadow: l.shadow }));
+    const glows = R.glows.map(g => ({ min: g.min, max: g.max, color: g.color, nits: g.nits }));
+    for (const s of R.shots) views.push({ name: `${R.name}-${s.name}`, w, h, ev: R.ev, fill: 0.35, camera: { at: s.at, look: s.look, fov: s.fov }, items, lights, glows });
+  }
+  return views;
+}
+
+if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+  const rooms = design();
+  const j = interiorsJson(rooms);
+  fs.writeFileSync(path.join(PLUGIN, 'Interiors', 'interiors.json'), JSON.stringify(j, null, 1) + '\n');
+  fs.writeFileSync(path.join(PLUGIN, 'Source', 'SunsetCityGame', 'Private', 'SunsetCityInteriorData.h'), dataHeader(rooms));
+  const unused = Object.keys(MODELS).filter(k => !j.models[k]);
+  for (const R of rooms) console.log(`${R.name.padEnd(10)} ${Object.keys(R.pieces).length} pieces, ${R.props.length} things, ${R.lamps.length} lights, ${R.glows.length} glows, ${R.blocks.length} blocks`);
+  if (unused.length) console.log('not used: ' + unused.join(' '));
+  if (process.argv[2] === '--views') {
+    // --views <built folder> <downloads folder> <out.json>
+    const made = JSON.parse(fs.readFileSync(path.join(process.argv[3], 'made.json'), 'utf8'));
+    fs.writeFileSync(process.argv[5], JSON.stringify(previewViews(rooms, made, path.resolve(process.argv[3]), path.resolve(process.argv[4]))));
+  }
+}

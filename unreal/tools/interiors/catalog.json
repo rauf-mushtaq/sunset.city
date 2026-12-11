@@ -1,0 +1,503 @@
+{
+ "models": {
+  "shelf_steel": {
+   "id": "steel_frame_shelves_01",
+   "scale": 0.1,
+   "drop": [
+    "glass"
+   ]
+  },
+  "shelf_steel_narrow": {
+   "id": "steel_frame_shelves_02",
+   "drop": [
+    "glass"
+   ]
+  },
+  "shelf_steel_big": {
+   "id": "steel_frame_shelves_03",
+   "drop": [
+    "glass"
+   ]
+  },
+  "shelf_display": {
+   "id": "wooden_display_shelves_01",
+   "drop": [
+    "glass"
+   ]
+  },
+  "register": {
+   "id": "CashRegister_01",
+   "drop": [
+    "glass"
+   ]
+  },
+  "milk": {
+   "id": "long_life_food",
+   "node": "milk",
+   "drop": [
+    "glass"
+   ]
+  },
+  "can_beans": {
+   "id": "long_life_food",
+   "node": "beans",
+   "drop": [
+    "glass"
+   ]
+  },
+  "can_tomatoes": {
+   "id": "long_life_food",
+   "node": "tomatoes",
+   "drop": [
+    "glass"
+   ]
+  },
+  "tin_sardines": {
+   "id": "long_life_food",
+   "node": "sardines",
+   "drop": [
+    "glass"
+   ]
+  },
+  "tin_fish": {
+   "id": "russian_food_cans_01",
+   "node": "can_fish",
+   "scale": 2,
+   "drop": [
+    "glass"
+   ]
+  },
+  "box_salt": {
+   "id": "russian_food_cans_01",
+   "node": "salt_box",
+   "scale": 2,
+   "drop": [
+    "glass"
+   ]
+  },
+  "can_milk": {
+   "id": "russian_food_cans_01",
+   "node": "can_cond",
+   "scale": 2,
+   "drop": [
+    "glass"
+   ]
+  },
+  "wine_red": {
+   "id": "wine_bottles_01",
+   "node": "bordeaux"
+  },
+  "wine_white": {
+   "id": "wine_bottles_01",
+   "node": "alsace"
+  },
+  "wine_rose": {
+   "id": "wine_bottles_01",
+   "node": "burgundy"
+  },
+  "fizz": {
+   "id": "wine_bottles_01",
+   "node": "champagne"
+  },
+  "cleaner": {
+   "id": "multi_cleaner_bottle",
+   "drop": [
+    "glass"
+   ]
+  },
+  "cleaner_pink": {
+   "id": "all_purpose_cleaner",
+   "drop": [
+    "glass"
+   ]
+  },
+  "bleach": {
+   "id": "bleach_bottle",
+   "drop": [
+    "glass"
+   ]
+  },
+  "jug": {
+   "id": "plastic_bottle_gallon",
+   "drop": [
+    "glass"
+   ]
+  },
+  "cleaner_5l": {
+   "id": "multi_cleaner_5_litre",
+   "drop": [
+    "glass"
+   ]
+  },
+  "cigarettes": {
+   "id": "cigarette_pack",
+   "drop": [
+    "glass"
+   ]
+  },
+  "cheese": {
+   "id": "CheeseBox_01",
+   "drop": [
+    "glass"
+   ]
+  },
+  "croissant": {
+   "id": "croissant",
+   "drop": [
+    "glass"
+   ]
+  },
+  "buns": {
+   "id": "hamburger_buns",
+   "drop": [
+    "glass"
+   ]
+  },
+  "cake_berry": {
+   "id": "strawberry_chocolate_cake",
+   "drop": [
+    "glass"
+   ]
+  },
+  "cake_carrot": {
+   "id": "carrot_cake",
+   "drop": [
+    "glass"
+   ]
+  },
+  "lemon": {
+   "id": "lemon",
+   "drop": [
+    "glass"
+   ]
+  },
+  "onion": {
+   "id": "yellow_onion",
+   "drop": [
+    "glass"
+   ]
+  },
+  "carton": {
+   "id": "cardboard_box_01",
+   "drop": [
+    "glass"
+   ]
+  },
+  "crate": {
+   "id": "plastic_crate_01",
+   "drop": [
+    "glass"
+   ]
+  },
+  "crate_low": {
+   "id": "plastic_crate_02",
+   "drop": [
+    "glass"
+   ]
+  },
+  "wet_sign": {
+   "id": "WetFloorSign_01",
+   "drop": [
+    "glass"
+   ]
+  },
+  "camera": {
+   "id": "security_camera_02",
+   "drop": [
+    "glass"
+   ]
+  },
+  "fire_alarm": {
+   "id": "fire_alarm",
+   "drop": [
+    "glass"
+   ]
+  },
+  "clock": {
+   "id": "wall_clock",
+   "drop": [
+    "glass"
+   ]
+  },
+  "sofa": {
+   "id": "sofa_02",
+   "drop": [
+    "glass"
+   ]
+  },
+  "armchair": {
+   "id": "modern_arm_chair_01",
+   "drop": [
+    "glass"
+   ]
+  },
+  "lounge_chair": {
+   "id": "mid_century_lounge_chair",
+   "drop": [
+    "glass"
+   ]
+  },
+  "coffee_table": {
+   "id": "modern_coffee_table_01",
+   "drop": [
+    "glass"
+   ]
+  },
+  "side_table": {
+   "id": "side_table_01",
+   "drop": [
+    "glass"
+   ]
+  },
+  "sideboard": {
+   "id": "modern_wooden_cabinet",
+   "drop": [
+    "glass"
+   ]
+  },
+  "plant_big": {
+   "id": "potted_plant_01",
+   "drop": [
+    "glass"
+   ]
+  },
+  "plant_mid": {
+   "id": "potted_plant_02",
+   "drop": [
+    "glass"
+   ]
+  },
+  "plant_small": {
+   "id": "potted_plant_04",
+   "drop": [
+    "glass"
+   ]
+  },
+  "pillows": {
+   "id": "throw_pillows_01",
+   "drop": [
+    "glass"
+   ]
+  },
+  "pendant": {
+   "id": "modern_ceiling_lamp_01",
+   "glow": {
+    "globe": 900
+   },
+   "drop": [
+    "glass"
+   ]
+  },
+  "desk_lamp": {
+   "id": "desk_lamp_arm_01",
+   "glow": {
+    "light": 3000
+   },
+   "drop": [
+    "glass"
+   ]
+  },
+  "bed": {
+   "id": "GothicBed_01",
+   "drop": [
+    "glass"
+   ]
+  },
+  "nightstand": {
+   "id": "ClassicNightstand_01",
+   "drop": [
+    "glass"
+   ]
+  },
+  "drawers": {
+   "id": "drawer_cabinet",
+   "drop": [
+    "glass"
+   ]
+  },
+  "dining_table": {
+   "id": "round_wooden_table_02",
+   "drop": [
+    "glass"
+   ]
+  },
+  "dining_chair": {
+   "id": "dining_chair_02",
+   "drop": [
+    "glass"
+   ]
+  },
+  "stove": {
+   "id": "electric_stove",
+   "drop": [
+    "glass"
+   ]
+  },
+  "microwave": {
+   "id": "vintage_microwave",
+   "scale": 0.5,
+   "drop": [
+    "glass"
+   ]
+  },
+  "kettle": {
+   "id": "vintage_electric_kettle",
+   "drop": [
+    "glass"
+   ]
+  },
+  "board": {
+   "id": "wooden_cutting_board",
+   "drop": [
+    "glass"
+   ]
+  },
+  "bowl": {
+   "id": "wooden_bowl_01",
+   "drop": [
+    "glass"
+   ]
+  },
+  "books": {
+   "id": "book_encyclopedia_set_01",
+   "drop": [
+    "glass"
+   ]
+  },
+  "picture_a": {
+   "id": "hanging_picture_frame_01",
+   "drop": [
+    "glass"
+   ]
+  },
+  "picture_b": {
+   "id": "hanging_picture_frame_02",
+   "drop": [
+    "glass"
+   ]
+  },
+  "picture_c": {
+   "id": "fancy_picture_frame_01",
+   "drop": [
+    "glass"
+   ]
+  },
+  "mirror": {
+   "id": "ornate_mirror_01",
+   "drop": [
+    "glass"
+   ]
+  },
+  "vase": {
+   "id": "ceramic_vase_02",
+   "drop": [
+    "glass"
+   ]
+  },
+  "alarm_clock": {
+   "id": "alarm_clock_01",
+   "drop": [
+    "glass"
+   ]
+  },
+  "boombox": {
+   "id": "boombox",
+   "drop": [
+    "glass"
+   ]
+  },
+  "bench": {
+   "id": "painted_wooden_bench",
+   "drop": [
+    "glass"
+   ]
+  },
+  "stool": {
+   "id": "metal_stool_02",
+   "drop": [
+    "glass"
+   ]
+  },
+  "bottle": {
+   "id": "plastic_thermos",
+   "drop": [
+    "glass"
+   ]
+  },
+  "lamp_hanging": {
+   "id": "hanging_industrial_lamp",
+   "glow": {
+    "hanging_industrial_lamp": 2500
+   },
+   "drop": [
+    "glass"
+   ]
+  },
+  "tool_cart": {
+   "id": "tool_cart",
+   "drop": [
+    "glass"
+   ]
+  },
+  "tool_chest": {
+   "id": "metal_tool_chest",
+   "drop": [
+    "glass"
+   ]
+  },
+  "toolbox": {
+   "id": "metal_toolbox",
+   "drop": [
+    "glass"
+   ]
+  },
+  "jerrycan": {
+   "id": "metal_jerrycan",
+   "drop": [
+    "glass"
+   ]
+  },
+  "barrel": {
+   "id": "Barrel_01",
+   "drop": [
+    "glass"
+   ]
+  },
+  "generator": {
+   "id": "portable_generator",
+   "drop": [
+    "glass"
+   ]
+  },
+  "power_box": {
+   "id": "power_box_01",
+   "drop": [
+    "glass"
+   ]
+  },
+  "workbench": {
+   "id": "metal_office_desk",
+   "drop": [
+    "glass"
+   ]
+  },
+  "drill": {
+   "id": "Drill_01",
+   "drop": [
+    "glass"
+   ]
+  },
+  "oil_tin": {
+   "id": "oil_tin",
+   "drop": [
+    "glass"
+   ]
+  },
+  "spray_cans": {
+   "id": "spray_paint_bottles",
+   "drop": [
+    "glass"
+   ]
+  }
+ }
+}

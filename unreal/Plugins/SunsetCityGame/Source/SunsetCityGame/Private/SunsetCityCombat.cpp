@@ -303,7 +303,7 @@ void ASunsetCityDirector::Melee(bool bKick)
 		AActor* Who = H.GetActor();
 		if (IsPerson(Who))
 		{
-			const float Dmg = bKnife ? 70.f : bKick ? 40.f : 26.f;
+			const float Dmg = bKnife ? 70.f : (bKick ? 40.f : 26.f) * (1.f + 0.08f * float(GymStrength));          // (stronger from the gym)
 			const FVector Push = F * (bKick ? 420.f : 220.f) + FVector(0, 0, bKick ? 120.f : 40.f);
 			HurtPerson(Who, Dmg, Push, H.ImpactPoint, !bKnife);
 			if (PlayerGun) PlayerGun->Bang(0.15f);

@@ -10,6 +10,8 @@
 //   Get out of their sight long enough and they lose you. A car that stops near you lets out officers on foot (SunsetCityOfficers.cpp).
 //   Busted or wasted: the custody desk (the charges, the fine) or the hospital, then out where the game began.
 //   With your fists, E at a shop front is the shop; J the jobs; M a waypoint on the radar; N the car radio (SunsetCityStreet.cpp, SunsetCityRadio.cpp).
+//   With the interiors installed, E with your fists at a building goes in: corner shops, apartments and garages to buy, boxing gyms to train
+//   in (SunsetCityInteriors.cpp).
 //   9 or F10 changes the graphics preset (Fast, Ultra, Cinematic); H or F1 shows the keys; F2 (or holding Create on the controller) changes them.
 #pragma once
 
@@ -34,6 +36,8 @@ class USkeletalMeshComponent;
 class USunsetArmedAnim;
 class ACharacter;
 class USunsetCityRadio;
+class UAnimSequenceBase;
+struct FHitResult;
 
 USTRUCT()
 struct FSunsetCop
@@ -125,7 +129,7 @@ struct FSunsetBlast
 };
 
 // Something on the radar.
-enum class ESunsetBlip : uint8 { CopRed, CopBlue, CopOff, Officer, Armed, Target, Waypoint, Home };
+enum class ESunsetBlip : uint8 { CopRed, CopBlue, CopOff, Officer, Armed, Target, Waypoint, Home, Garage };
 struct FSunsetBlip
 {
 	FVector2D At = FVector2D::ZeroVector;      // (in the camera's frame: x to the right, y down the screen, in cm from the player)
@@ -178,6 +182,9 @@ struct FSunsetHudState
 	TArray<FString> MenuItems, MenuPrices;
 	TArray<bool> MenuDim;
 	int32 MenuCursor = 0;
+	// the interiors: what E does here (at a door, or inside), and the screen going dark on the way in or out (0..1)
+	FString Prompt;
+	float Fade = 0.f;
 };
 
 UCLASS(NotPlaceable, Transient)
@@ -292,6 +299,33 @@ private:
 	void UpdateRadio(float Real);
 	void FillRadar();
 
+	// interiors (SunsetCityInteriors.cpp): corner shops, apartments, boxing gyms and garages, each room built out of sight under the street
+	void LoadInteriors();
+	void SaveInteriors();
+	bool InteriorKey(APlayerController* PC);
+	void UpdateInterior(APlayerController* PC, float Real);
+	bool DoorAhead(FHitResult& Out) const;
+	void StartDoor(APlayerController* PC, int32 Room, int32 Phase);
+	bool GoIn(APlayerController* PC, int32 Room);
+	void GoOut(APlayerController* PC);
+	void EndInteriorNow();
+	void MovePlayer(APlayerController* PC, const FVector& Loc, float Yaw);
+	bool FindRoomSpot(int32 Room, FVector& Out) const;
+	void HideOutside(bool bHide);
+	void SetStreetSound(float Volume);
+	void BuildRoom(int32 Room);
+	void ClearRoom();
+	void SpawnClerk();
+	int32 SpotHere() const;
+	FString SpotPrompt(int32 Spot) const;
+	void UseSpot(APlayerController* PC, int32 Spot);
+	void UpdateTraining(APlayerController* PC, float Real);
+	float TrainProgress() const;
+	void SpawnKeptCar();
+	void ParkOutside();
+	void BuildInteriorMenu();
+	void InteriorMenuChoose(int32 Index);
+
 	// effects
 	void Tracer(const FVector& From, const FVector& To, bool bPlayer);
 	void UpdateEffects(float Dt);
@@ -327,6 +361,12 @@ private:
 	UPROPERTY() TObjectPtr<UAnimMontage> ProbeMontage = nullptr;
 	UPROPERTY() TSubclassOf<UAnimInstance> OriginalAnimClass;
 	UPROPERTY() TWeakObjectPtr<ACharacter> ArmedChar;
+	UPROPERTY() TObjectPtr<AActor> RoomActor = nullptr;                  // the room you are in (its walls, furniture, lights)
+	UPROPERTY() TMap<FString, TObjectPtr<UStaticMesh>> InteriorMeshes;   // (loaded as the rooms need them)
+	UPROPERTY() TObjectPtr<ACharacter> Clerk = nullptr;
+	UPROPERTY() TObjectPtr<UAnimSequenceBase> ClerkIdle = nullptr;
+	UPROPERTY() TObjectPtr<APawn> KeptCar = nullptr;                     // the car in the garage, while you are in there
+	UPROPERTY() TWeakObjectPtr<APawn> LastCar;                           // the car you were in last (for the garage)
 
 	TSharedPtr<SSunsetCityHud> HudWidget;
 	FSunsetHudState Hud;
@@ -405,4 +445,28 @@ private:
 	FVector JobSpot = FVector::ZeroVector;
 	FVector WaypointAt = FVector::ZeroVector;
 	bool bWaypoint = false;
+	// SunsetCityInteriors.cpp
+	TMap<FString, FString> InteriorPaths;        // (from Saved\SunsetCityInteriors.txt: a mesh's name in SunsetCityInteriorData.h -> its asset)
+	TArray<bool> RoomReady;
+	bool bInteriors = false;
+	TArray<TWeakObjectPtr<USceneComponent>> HiddenOutside;   // (the sun, the sky and the fog, off while you are in)
+	int32 InRoom = -1;                           // the room you are in (-1: out in the street)
+	FVector RoomOrigin = FVector::ZeroVector;
+	int32 DoorPhase = 0, DoorRoom = -1, DoorSkip = 0;   // a fade under way: 1 going in, 2 going out, 3 sleeping, 4 out with the car
+	float DoorTime = 0.f, DoorScan = 0.f, Daylight = 1.f;
+	bool bDoorDone = false;
+	FString DoorPrompt;
+	FIntPoint DoorCell = FIntPoint::ZeroValue, PendingCell = FIntPoint::ZeroValue;     // the door you came in by (its 50 m square), and one whose menu is open
+	FVector DoorAt = FVector::ZeroVector, DoorOut = FVector::ZeroVector, PendingAt = FVector::ZeroVector, PendingOut = FVector::ZeroVector;
+	float DoorOutYaw = 0.f, PendingYaw = 0.f;
+	int32 PendingRoom = -1;
+	bool bOwnHome = false, bOwnGarage = false, bGym = false;      // (kept between games)
+	FIntPoint HomeCell = FIntPoint::ZeroValue, GarageCell = FIntPoint::ZeroValue;
+	FVector HomeDoor = FVector::ZeroVector, GarageDoor = FVector::ZeroVector;
+	float HomeDoorYaw = 0.f, GarageDoorYaw = 0.f;
+	FString StoredCar;                           // the car kept in the garage (its class), or empty
+	int32 GymStrength = 0;                        // from the gym (0 to 10): punches and kicks hurt more
+	float Train = -1.f, TrainBeat = 0.f;         // training under way (seconds), or -1
+	int32 TrainSpot = -1;
+	double LastTrained = -1000.0, LastFridge = -1000.0;
 };
