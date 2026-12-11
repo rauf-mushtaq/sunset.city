@@ -365,6 +365,10 @@ export class PoliceChase {
     if (c.follow && !p.onFoot) {                                                                   // (pulling someone over: don't drive into them)
       const ox = p.x - c.x, oz = p.z - c.z, df = ox * fx + oz * fz, dl = ox * fz - oz * fx;
       if (df > 0 && df < 18 && Math.abs(dl) < 2.9) { speedT = Math.min(speedT, Math.max(0, (df - 5.5) * 1.3)); desired -= (dl >= 0 ? -1 : 1) * 0.45; }
+      // And from further back, no faster than it could stop from, braking gently, short of them if they stopped (going away from it, their own speed on
+      // top). The cap above alone starts 18 m back: at full speed that was too late, and a patrol car coming up on a car that had pulled over ran into it
+      // at 40 km/h, sent it rolling on, and then took that for failing to stop.
+      if (df > 0 && df < 60 && Math.abs(dl) < 4) { const pv = p.worldVel ? p.worldVel() : [Math.sin(p.h || 0) * (p.speed || 0), Math.cos(p.h || 0) * (p.speed || 0)], away = Math.max(0, pv[0] * fx + pv[1] * fz); speedT = Math.min(speedT, away + Math.sqrt(2 * 9 * Math.max(0, df - 5.5))); }
     }
     for (const o of this.cops) {
       if (o === c) continue; const ox = o.x - c.x, oz = o.z - c.z; if (ox * ox + oz * oz > 196) continue;
