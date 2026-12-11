@@ -37,6 +37,8 @@ namespace SunsetLyra
 void ASunsetCityDirector::LoadLyra()
 {
 	Lyra.Reset();
+	bLyraList = false;
+	LyraListed = LyraNotLoaded = LyraWrongKind = 0;
 	const FString File = FPaths::Combine(FPaths::ProjectSavedDir(), TEXT("SunsetCityLyra.txt"));
 	TArray<FString> Lines;
 	if (!FFileHelper::LoadFileToStringArray(Lines, *File))
@@ -50,10 +52,18 @@ void ASunsetCityDirector::LoadLyra()
 		FString Key, Path;
 		const FString Line = Raw.TrimStartAndEnd();
 		if (Line.IsEmpty() || Line.StartsWith(TEXT("#")) || !Line.Split(TEXT("="), &Key, &Path)) continue;
+		++LyraListed;
 		UObject* O = LoadObject<UObject>(nullptr, *Path.TrimStartAndEnd());
-		if (O) Lyra.Add(Key.TrimStartAndEnd(), O);
-		UE_LOG(LogTemp, Log, TEXT("Sunset City: Lyra %s = %s%s"), *Key, *Path, O ? TEXT("") : TEXT(" (could not be loaded)"));
+		// (the guns and the body are meshes; everything else is an animation: anything else was the wrong file, picked by its name)
+		const bool bMesh = Key.StartsWith(TEXT("Gun")) || Key.StartsWith(TEXT("Body"));
+		const bool bKind = O && (bMesh ? O->IsA<USkeletalMesh>() : O->IsA<UAnimSequenceBase>());
+		if (!O) ++LyraNotLoaded;
+		else if (!bKind) ++LyraWrongKind;
+		if (bKind) Lyra.Add(Key.TrimStartAndEnd(), O);
+		UE_LOG(LogTemp, Log, TEXT("Sunset City: Lyra %s = %s%s"), *Key, *Path, !O ? TEXT(" (could not be loaded)") : bKind ? TEXT("") : TEXT(" (the wrong kind of asset: left out)"));
 	}
+	bLyraList = true;
+	UE_LOG(LogTemp, Log, TEXT("Sunset City: Lyra: %d listed, %d loaded, %d could not be loaded, %d the wrong kind"), LyraListed, Lyra.Num(), LyraNotLoaded, LyraWrongKind);
 	LoadMyMoves();
 }
 

@@ -9,10 +9,11 @@
 //   arrest you (stay still next to one and you are busted); from two stars they shoot, but only when they can see you: never through a wall.
 //   Get out of their sight long enough and they lose you. A car that stops near you lets out officers on foot (SunsetCityOfficers.cpp).
 //   Busted or wasted: the custody desk (the charges, the fine) or the hospital, then out where the game began.
-//   With your fists, E at a shop front is the shop; J the jobs; M a waypoint on the radar; N the car radio (SunsetCityStreet.cpp, SunsetCityRadio.cpp).
+//   With your fists, E at a shop front is the shop; J the jobs; B a waypoint on the radar; N the car radio (SunsetCityStreet.cpp, SunsetCityRadio.cpp).
 //   With the interiors installed, E with your fists at a building goes in: corner shops, apartments and garages to buy, boxing gyms to train
 //   in (SunsetCityInteriors.cpp).
-//   9 or F10 changes the graphics preset (Fast, Ultra, Cinematic); H or F1 shows the keys; F2 (or holding Create on the controller) changes them.
+//   9 or F10 changes the graphics preset (Fast, Ultra, Cinematic); H or F1 shows the keys; M (or F2, or holding Create on the controller) opens
+//   SETTINGS: the graphics, and every key and button.
 #pragma once
 
 #include "CoreMinimal.h"
@@ -356,6 +357,10 @@ private:
 	UPROPERTY() TObjectPtr<UStaticMeshComponent> GunModel = nullptr;
 	UPROPERTY() TWeakObjectPtr<AActor> Hostage;
 	UPROPERTY() TMap<FString, TObjectPtr<UObject>> Lyra;
+	bool bLyraList = false;                      // (Saved\SunsetCityLyra.txt was there)
+	int32 LyraListed = 0, LyraNotLoaded = 0, LyraWrongKind = 0;
+	FString StartNote;                           // what is missing, said on screen a few seconds after the start (Lyra's models, the rooms)
+	float StartNoteIn = -1.f;
 	UPROPERTY() TObjectPtr<USkeletalMeshComponent> GunSkel = nullptr;
 	UPROPERTY() TObjectPtr<UAnimMontage> HoldMontage = nullptr;
 	UPROPERTY() TObjectPtr<UAnimMontage> ProbeMontage = nullptr;
@@ -370,7 +375,7 @@ private:
 
 	TSharedPtr<SSunsetCityHud> HudWidget;
 	FSunsetHudState Hud;
-	FSunsetControls Controls;          // the keys and controller buttons, changeable in game (F2): SunsetCityBinds.cpp
+	FSunsetControls Controls;          // the keys and controller buttons, changeable in game (M: SETTINGS): SunsetCityBinds.cpp
 
 	// the player, this frame
 	FVector PlayerLoc = FVector::ZeroVector, PlayerEye = FVector::ZeroVector, PlayerVel = FVector::ZeroVector, PlayerGround = FVector::ZeroVector;

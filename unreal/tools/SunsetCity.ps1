@@ -13,8 +13,11 @@
 #   5. Building City Sample's code with the plugin (only when something changed).
 #   6. Gun models and animations from Epic's free Lyra Starter Game, if a Lyra project is there (copied into City Sample's Content; the
 #      game falls back to simple shapes without them).
-#   7. A "Sunset City" icon on the desktop, and the game: City Sample's small city, with the game on top.
-# If a step fails, what is needed to fix it goes into "Sunset City - send this to Claude.txt" on the desktop and onto the clipboard.
+#   7. Your own moves (motion capture), and the interiors (Poly Haven's free models, made into City Sample assets by the editor).
+#   8. A checkup: what the game has (Lyra's models, the rooms) and what the last game said about them, in <Sunset City's folder>\checkup.txt.
+#   9. A "Sunset City" icon on the desktop, and the game: City Sample's small city, with the game on top.
+# If a step fails, or the checkup finds something missing, what is needed to fix it goes into "Sunset City - send this to Claude.txt" on the
+# desktop and onto the clipboard.
 #
 # Options: -Project <path to the .uproject> (a City Sample somewhere it is not found), -Big (the big city: needs 64 GB of memory),
 # -Rebuild (build again even if nothing changed), -NoPlay (set up only).
@@ -37,6 +40,7 @@ $Unattended = ($env:SC_UNATTENDED -eq '1')
 $FabPage = 'https://www.fab.com/listings/4898e707-7855-404b-af0e-a505ee690e68'
 $PluginName = 'SunsetCityGame'
 $MinMinor = 5
+$script:SetupNotes = New-Object Collections.Generic.List[string]          # (what a step that does not stop the rest could not do: for the checkup)
 
 # ------------------------------------------------------------------ talking to the person at the PC
 
@@ -315,6 +319,12 @@ function Install-BuildTools([string]$ScHome) {
     if ($code -ne 0) { throw ('Visual Studio Build Tools did not install (the installer stopped with code ' + $code + '). Its logs are the dd_*.log files in ' + $env:TEMP + '.') }
 }
 
+function Get-DocumentFolders {
+    $d = @([Environment]::GetFolderPath('MyDocuments'))
+    if ($env:USERPROFILE) { $d += @((Join-Path $env:USERPROFILE 'Documents'), (Join-Path $env:USERPROFILE 'OneDrive\Documents')) }
+    return @($d | Where-Object { $_ })
+}
+
 function Get-EngineVersion([string]$Root) {
     try {
         $v = Get-Content -Raw -LiteralPath (Join-Path $Root 'Engine\Build\Build.version') -ErrorAction Stop | ConvertFrom-Json
@@ -442,7 +452,7 @@ function Find-CitySample([string[]]$Extra) {
         if (Test-CitySample $p) { return $p }
     }
     $dirs = New-Object Collections.Generic.List[string]
-    foreach ($d in @([Environment]::GetFolderPath('MyDocuments'), (Join-Path $env:USERPROFILE 'Documents'), (Join-Path $env:USERPROFILE 'OneDrive\Documents'))) {
+    foreach ($d in (Get-DocumentFolders)) {
         if ($d) { $dirs.Add((Join-Path $d 'Unreal Projects')) }
     }
     $skip = '^(Windows|Program Files|Program Files \(x86\)|ProgramData|\$Recycle\.Bin|System Volume Information|Recovery|PerfLogs)$'
@@ -532,17 +542,61 @@ foreach ($w in @('Pistol', 'Rifle')) {
     }
 }
 
+# What kind of asset each key must be: the guns and the body are skeletal meshes, the AM_ ones montages, the rest animation sequences.
+# (A name alone can pick the wrong file: '*Pistol*' also matches Lyra's pistol blueprints and item definitions.)
+function Get-LyraKind([string]$Key) {
+    if ($Key -like 'Gun*' -or $Key -like 'Body*') { return 'mesh' }
+    if (@($LyraWants[$Key] | Where-Object { $_ -like 'AM_*' }).Count -gt 0) { return 'montage' }
+    return 'sequence'
+}
+
+function Get-AssetKindScore([string]$File, [string]$Kind) {
+    # 2: certainly that kind; 1: probably; 0: not (or cannot tell). Read from the package's name table, where each name is written whole
+    # between a zero byte (the end of its length) and its own zero byte: the class of the asset is there, and the classes of what it uses.
+    try {
+        $fs = [IO.File]::OpenRead($File)
+        try {
+            $buf = New-Object byte[] ([Math]::Min([int64]262144, $fs.Length))
+            $n = $fs.Read($buf, 0, $buf.Length)
+        } finally { $fs.Dispose() }
+        $t = [Text.Encoding]::GetEncoding(28591).GetString($buf, 0, $n)
+    } catch { return 0 }
+    $has = { param($name) $t.Contains([string][char]0 + $name + [string][char]0) }
+    if (& $has 'BlueprintGeneratedClass') { return 0 }
+    switch ($Kind) {
+        'mesh' {
+            if (-not (& $has 'SkeletalMesh')) { return 0 }
+            if ((& $has 'AnimSequence') -or (& $has 'AnimMontage')) { return 0 }
+            if (& $has 'SkeletalMeshLODInfo') { return 2 }
+            return 1
+        }
+        'montage' {
+            if (-not (& $has 'AnimMontage')) { return 0 }
+            if (& $has 'SlotAnimationTrack') { return 2 }
+            return 1
+        }
+        default {
+            if (-not (& $has 'AnimSequence')) { return 0 }
+            foreach ($no in @('AnimMontage', 'BlendSpace', 'BlendSpace1D', 'AimOffsetBlendSpace', 'AnimBlueprint', 'AnimBlueprintGeneratedClass', 'PoseAsset')) { if (& $has $no) { return 0 } }
+            return 2
+        }
+    }
+}
+
 function Test-Lyra([string]$UProject) {
+    # Lyra Starter Game, by its name or (made under another name) by its folders: the heroes' mannequin and the weapons.
     if (-not $UProject -or -not (Test-Path -LiteralPath $UProject -PathType Leaf)) { return $false }
     $c = Join-Path (Split-Path -Parent $UProject) 'Content'
-    return ((Split-Path -Leaf $UProject) -like 'Lyra*.uproject') -and (Test-Path -LiteralPath (Join-Path $c 'Characters') -PathType Container)
+    if (-not (Test-Path -LiteralPath (Join-Path $c 'Characters') -PathType Container)) { return $false }
+    if ((Split-Path -Leaf $UProject) -like 'Lyra*.uproject') { return $true }
+    return (Test-Path -LiteralPath (Join-Path $c 'Characters\Heroes\Mannequin') -PathType Container) -and (Test-Path -LiteralPath (Join-Path $c 'Weapons') -PathType Container)
 }
 
 function Find-Lyra([string]$Near) {
     # A Lyra Starter Game project: next to City Sample's folder, in Documents\Unreal Projects, or in the top two folder levels of each drive.
     $dirs = New-Object Collections.Generic.List[string]
-    if ($Near) { $dirs.Add((Split-Path -Parent $Near)) }
-    foreach ($d in @([Environment]::GetFolderPath('MyDocuments'), (Join-Path $env:USERPROFILE 'Documents'), (Join-Path $env:USERPROFILE 'OneDrive\Documents'))) {
+    if ($Near) { $dirs.Add((Split-Path -Parent (Split-Path -Parent $Near))); $dirs.Add((Split-Path -Parent $Near)) }
+    foreach ($d in (Get-DocumentFolders)) {
         if ($d) { $dirs.Add((Join-Path $d 'Unreal Projects')) }
     }
     foreach ($drv in @(Get-PSDrive -PSProvider FileSystem -ErrorAction SilentlyContinue)) {
@@ -553,7 +607,7 @@ function Find-Lyra([string]$Near) {
     foreach ($d in $dirs) {
         if (-not (Test-Path -LiteralPath $d)) { continue }
         foreach ($sub in @(@(Get-Item -LiteralPath $d) + @(Get-ChildItem -LiteralPath $d -Directory -ErrorAction SilentlyContinue))) {
-            foreach ($u in @(Get-ChildItem -LiteralPath $sub.FullName -Filter 'Lyra*.uproject' -File -ErrorAction SilentlyContinue)) {
+            foreach ($u in @(Get-ChildItem -LiteralPath $sub.FullName -Filter '*.uproject' -File -ErrorAction SilentlyContinue | Sort-Object { -not ($_.Name -like 'Lyra*') })) {
                 if (Test-Lyra $u.FullName) { return $u.FullName }
             }
         }
@@ -572,15 +626,30 @@ function Copy-LyraAssets([string]$LyraContent, [string]$CityContent) {
     # Sample's Content, never over a file that is already there. Returns the found assets: key -> /Game/Path/Name.Name
     $found = [ordered]@{}
     $all = @(Get-ChildItem -LiteralPath $LyraContent -Recurse -File -Include '*.uasset' -ErrorAction SilentlyContinue)
+    $firsts = [ordered]@{}
+    $scored = $false
     foreach ($k in $LyraWants.Keys) {
+        # the first spelling's shortest name that is certainly the right kind of asset, else one that probably is
+        $kind = Get-LyraKind $k
+        $best = $null; $maybe = $null
         foreach ($pat in $LyraWants[$k]) {
-            $hit = @($all | Where-Object { $_.BaseName -like $pat } | Sort-Object { $_.BaseName.Length } | Select-Object -First 1)
-            if ($hit.Count -gt 0) {
-                $rel = $hit[0].FullName.Substring($LyraContent.Length).TrimStart('\', '/') -replace '\\', '/' -replace '\.uasset$', ''
-                $found[$k] = '/Game/' + $rel + '.' + $hit[0].BaseName
-                break
+            foreach ($f in @($all | Where-Object { $_.BaseName -like $pat } | Sort-Object { $_.BaseName.Length } | Select-Object -First 25)) {
+                if (-not $firsts.Contains($k)) { $firsts[$k] = $f }
+                $score = Get-AssetKindScore $f.FullName $kind
+                if ($score -ge 2) { $best = $f; break }
+                if ($score -ge 1 -and -not $maybe) { $maybe = $f }
             }
+            if ($best) { break }
         }
+        $hit = $best
+        if (-not $hit) { $hit = $maybe }
+        if ($hit) { $scored = $true; $found[$k] = $hit }
+    }
+    if (-not $scored) { foreach ($k in $firsts.Keys) { $found[$k] = $firsts[$k] } }          # (no kind could be read in any file: the first name found, as before)
+    foreach ($k in @($found.Keys)) {
+        $f = $found[$k]
+        $rel = $f.FullName.Substring($LyraContent.Length).TrimStart('\', '/') -replace '\\', '/' -replace '\.uasset$', ''
+        $found[$k] = '/Game/' + $rel + '.' + $f.BaseName
     }
     $queue = New-Object Collections.Generic.Queue[string]
     $seen = New-Object 'Collections.Generic.HashSet[string]' ([StringComparer]::OrdinalIgnoreCase)
@@ -614,8 +683,10 @@ function Install-LyraAssets([string]$CityUProject, $State, [string]$ScHome) {
     $cityDir = Split-Path -Parent $CityUProject
     $manifest = Join-Path $cityDir 'Saved\SunsetCityLyra.txt'
     $lyra = Find-Lyra $CityUProject
+    $script:LyraProject = $lyra
     if (-not $lyra) {
         if (-not (Test-Path -LiteralPath $manifest)) {
+            $script:SetupNotes.Add('Lyra Starter Game was not found (looked next to City Sample, in Documents\Unreal Projects and in folders named Unreal, Projects, Epic or Games at the top of each drive).')
             Say 'For real gun models and arm animations, the game uses Epic''s free Lyra Starter Game (about 10 GB):' Yellow
             Say '  In the Epic Games Launcher: Unreal Engine, Library, find "Lyra Starter Game" (in Fab Library), click "Create Project",' Yellow
             Say '  choose the same folder City Sample is in (' + (Split-Path -Parent $cityDir) + ') and version 5.6. Then double-click Sunset City again.' Yellow
@@ -623,7 +694,7 @@ function Install-LyraAssets([string]$CityUProject, $State, [string]$ScHome) {
         }
         return
     }
-    $fp = Get-StringHash ($lyra + '|' + (($LyraWants.Keys) -join ',') + '|3')
+    $fp = Get-StringHash ($lyra + '|' + (($LyraWants.Keys) -join ',') + '|4')
     if ($State['Lyra'] -eq $fp -and (Test-Path -LiteralPath $manifest)) { Say 'Gun models and animations from Lyra: already there.' Green; return }
     Title ('Copying gun models and animations from Lyra (' + (Split-Path -Parent $lyra) + ')')
     $found = Copy-LyraAssets (Join-Path (Split-Path -Parent $lyra) 'Content') (Join-Path $cityDir 'Content')
@@ -633,7 +704,7 @@ function Install-LyraAssets([string]$CityUProject, $State, [string]$ScHome) {
     New-Item -ItemType Directory -Force -Path (Split-Path -Parent $manifest) | Out-Null
     Set-Content -LiteralPath $manifest -Value $lines -Encoding ASCII
     $missing = @($LyraWants.Keys | Where-Object { -not $found.Contains($_) })
-    if ($missing.Count -gt 0) { Say ('(Not found in Lyra: ' + ($missing -join ', ') + '.)') Yellow }
+    if ($missing.Count -gt 0) { Say ('(Not found in Lyra: ' + ($missing -join ', ') + '.)') Yellow; $script:SetupNotes.Add('Not found in Lyra (' + $lyra + '): ' + ($missing -join ', ')) }
     Say ('Gun models and animations: ' + $found.Count + ' of ' + $LyraWants.Count + ' found.') Green
     $State['Lyra'] = $fp
     Save-State $ScHome $State
@@ -785,6 +856,22 @@ function Get-Md5([string]$Path) {
     try { return (Get-FileHash -LiteralPath $Path -Algorithm MD5).Hash.ToLower() } catch { return '' }
 }
 
+function Get-InteriorsFingerprint([string]$UProject, [string]$Engine, [string]$PluginDir) {
+    $src = Join-Path $PluginDir 'Interiors'
+    $fp = Get-StringHash ((@('downloads.txt', 'interiors.json', 'sunset_interiors.py') | ForEach-Object { (Get-FileHash -LiteralPath (Join-Path $src $_) -Algorithm SHA256).Hash }) -join '|')
+    return (Get-StringHash ($fp + '|' + $Engine + '|' + $UProject + '|1'))
+}
+
+# The lines of the editor's log that say what went wrong (Python's error and where it was, the editor's errors).
+function Get-ImportErrors([string]$Log, [int]$Max = 12) {
+    if (-not (Test-Path -LiteralPath $Log)) { return @() }
+    $all = @(Get-Content -LiteralPath $Log -ErrorAction SilentlyContinue)
+    $tb = -1
+    for ($i = $all.Count - 1; $i -ge 0; $i--) { if ($all[$i] -match 'Traceback \(most recent call last\)') { $tb = $i; break } }
+    if ($tb -ge 0) { return @($all[$tb..([Math]::Min($all.Count - 1, $tb + 30))] | Where-Object { $_ -match '\S' } | Select-Object -Last $Max) }
+    return @($all | Where-Object { $_ -match '(?i)\berror\b|fatal|exception|assertion failed' } | Select-Object -Last $Max)
+}
+
 function Install-Interiors([string]$UProject, [string]$Engine, [string]$PluginDir, $State, [string]$ScHome) {
     $src = Join-Path $PluginDir 'Interiors'
     $list = Join-Path $src 'downloads.txt'
@@ -793,9 +880,14 @@ function Install-Interiors([string]$UProject, [string]$Engine, [string]$PluginDi
     foreach ($f in @($list, $rooms, $script)) { if (-not (Test-Path -LiteralPath $f -PathType Leaf)) { throw ('the plugin has no ' + $f + '.') } }
     $cityDir = Split-Path -Parent $UProject
     $report = Join-Path $cityDir 'Saved\SunsetCityInteriors.txt'
-    $fp = Get-StringHash ((@($list, $rooms, $script) | ForEach-Object { (Get-FileHash -LiteralPath $_ -Algorithm SHA256).Hash }) -join '|')
-    $fp = Get-StringHash ($fp + '|' + $Engine + '|' + $UProject + '|1')
+    $fp = Get-InteriorsFingerprint $UProject $Engine $PluginDir
     if ($State['Interiors'] -eq $fp -and (Test-Path -LiteralPath $report)) { Say 'The interiors: already there.' Green; return }
+    # (the editor's part failed last time with these same files: it takes up to half an hour and would fail the same way, so it waits for a fix)
+    if ($State['InteriorsFailed'] -eq $fp -and -not $Rebuild) {
+        Say ('The interiors: not tried again (the editor could not make them last time; details in ' + (Join-Path $ScHome 'interiors.log') + '). They are tried again when a fix comes.') Yellow
+        $script:SetupNotes.Add('The interiors were not tried again: the editor could not make them last time, with the same files.')
+        return
+    }
 
     # 1. the files
     $todo = New-Object Collections.Generic.List[object]
@@ -862,17 +954,26 @@ sunset_interiors.run_in_unreal(r"__CACHE__", r"__JSON__", r"__REPORT__")
     $cmd = Join-Path $Engine 'Engine\Binaries\Win64\UnrealEditor-Cmd.exe'
     $log = Join-Path $ScHome 'interiors.log'
     $args2 = '"' + $UProject + '" -run=pythonscript -script="' + $py + '" -unattended -nop4 -nosplash -nullrhi -stdout -FullStdOutLogOutput'
+    if (-not (Test-Path -LiteralPath $cmd -PathType Leaf)) { throw ('the engine has no ' + $cmd + '.') }
     $p = Start-Process -FilePath $cmd -ArgumentList $args2 -NoNewWindow -PassThru -RedirectStandardOutput $log -RedirectStandardError ($log + '.err')
     $null = $p.Handle
     $t0 = Get-Date
+    $timedOut = $false
     while (-not $p.WaitForExit(3000)) {
         $last = ''
         try { $last = @(Get-Content -LiteralPath $log -Tail 40 -ErrorAction SilentlyContinue | Where-Object { $_ -match 'Sunset City interiors: importing' } | Select-Object -Last 1) -join '' } catch { }
         if ($last -match 'importing (\d+ of \d+)') { $last = ': ' + $Matches[1] } else { $last = '' }
         Show-Status ('  [' + [int]((Get-Date) - $t0).TotalMinutes + ' min] importing' + $last + ' ...')
+        if (((Get-Date) - $t0).TotalMinutes -gt 120) { $timedOut = $true; try { $p.Kill() } catch { }; break }
     }
     End-Status
-    if (-not (Test-Path -LiteralPath $report)) { throw ('the editor finished (code ' + $p.ExitCode + ') without listing what it made.') }
+    if (-not (Test-Path -LiteralPath $report)) {
+        $State['InteriorsFailed'] = $fp
+        Save-State $ScHome $State
+        $why = @(Get-ImportErrors $log 4)
+        $code = $(if ($timedOut) { 'stopped after two hours' } else { 'code ' + $p.ExitCode })
+        throw ('the editor finished (' + $code + ') without listing what it made.' + $(if ($why.Count -gt 0) { ' It said: ' + (($why | ForEach-Object { $_.Trim() }) -join ' / ') } else { '' }))
+    }
     $lines = @(Get-Content -LiteralPath $report)
     $made = @($lines | Where-Object { $_ -match '^#made ' } | Select-Object -First 1)
     $warn = @($lines | Where-Object { $_.StartsWith('#warning') })
@@ -883,6 +984,7 @@ sunset_interiors.run_in_unreal(r"__CACHE__", r"__JSON__", r"__REPORT__")
         Say ')' Yellow
     }
     $State['Interiors'] = $fp
+    $State.Remove('InteriorsFailed')
     Save-State $ScHome $State
 }
 
@@ -925,6 +1027,123 @@ function Write-Report([string]$Step, [string]$Message, [string]$Log, $Info) {
     Set-Content -LiteralPath $out -Value $t.ToString() -Encoding UTF8
     try { Set-Clipboard -Value $t.ToString() } catch { }
     return $out
+}
+
+# ------------------------------------------------------------------ the checkup
+
+# The newest log of the game itself (City Sample's Saved\Logs, the ones started with -game: the editor's own runs write there too).
+function Find-GameLog([string]$ProjectDir) {
+    $logs = @(Get-ChildItem -LiteralPath (Join-Path $ProjectDir 'Saved\Logs') -Filter '*.log' -File -ErrorAction SilentlyContinue | Sort-Object LastWriteTimeUtc -Descending)
+    foreach ($l in ($logs | Select-Object -First 12)) {
+        $head = @(Get-Content -LiteralPath $l.FullName -TotalCount 80 -ErrorAction SilentlyContinue)
+        if (@($head | Where-Object { $_ -match 'Command ?Line:' -and $_ -match '(?i)(^|\s)-game(\s|$)' }).Count -gt 0) { return $l.FullName }
+    }
+    return $null
+}
+
+# What the game has (Lyra's gun models and animations, the rooms) and what the last game said about them. Always written to <Sunset City's
+# folder>\checkup.txt; when something is missing, also to the desktop (and the clipboard) to send. Returns what is missing.
+function Write-Checkup([string]$UProject, [string]$ScHome, [string]$OutFile = '') {
+    $cityDir = Split-Path -Parent $UProject
+    $content = Join-Path $cityDir 'Content'
+    $missing = New-Object Collections.Generic.List[string]
+    $t = New-Object Text.StringBuilder
+    $add = { param($line) [void]$t.AppendLine($line) }
+    & $add ('Sunset City checkup, ' + (Get-Date -Format 'yyyy-MM-dd HH:mm') + '   Windows: ' + [Environment]::OSVersion.VersionString)
+    & $add ('City Sample: ' + $UProject)
+
+    # Lyra
+    & $add ''
+    & $add '--- Gun models and animations (from Lyra Starter Game)'
+    & $add ('Lyra project: ' + $(if ($script:LyraProject) { $script:LyraProject } else { 'not found' }))
+    $manifest = Join-Path $cityDir 'Saved\SunsetCityLyra.txt'
+    if (Test-Path -LiteralPath $manifest) {
+        $entries = @(Get-Content -LiteralPath $manifest | Where-Object { $_ -and -not $_.StartsWith('#') -and $_.Contains('=') })
+        $gone = New-Object Collections.Generic.List[string]
+        foreach ($e in $entries) {
+            $k = $e.Substring(0, $e.IndexOf('='))
+            $v = $e.Substring($e.IndexOf('=') + 1).Trim()
+            $pkg = $v -replace '\.[^./]+$', ''
+            $file = $(if ($pkg.StartsWith('/Game/')) { Join-Path $content (($pkg.Substring(6) -replace '/', '\') + '.uasset') } else { '' })
+            $ok = $file -and (Test-Path -LiteralPath $file -PathType Leaf)
+            & $add ('  ' + $k + ' = ' + $v + $(if ($ok) { '' } else { '   (NOT in City Sample''s Content)' }))
+            if (-not $ok) { $gone.Add($k) }
+        }
+        & $add ('Saved\SunsetCityLyra.txt: ' + $entries.Count + ' of ' + $LyraWants.Count + ' found in Lyra')
+        if ($entries.Count -eq 0) { $missing.Add('Lyra was found, but none of the gun models and animations the game wants were in it.') }
+        elseif ($gone.Count -gt 0) { $missing.Add('' + $gone.Count + ' of the gun models and animations from Lyra are not in City Sample''s Content: ' + ($gone -join ', ') + '.') }
+    } else {
+        & $add 'Saved\SunsetCityLyra.txt: not there'
+        $missing.Add('No gun models or animations: Lyra Starter Game was not found, so nothing was copied from it.')
+    }
+
+    # the interiors
+    & $add ''
+    & $add '--- The interiors (rooms to go into)'
+    $report = Join-Path $cityDir 'Saved\SunsetCityInteriors.txt'
+    $ilog = Join-Path $ScHome 'interiors.log'
+    if (Test-Path -LiteralPath $report) {
+        $lines = @(Get-Content -LiteralPath $report)
+        $made = @($lines | Where-Object { $_ -match '^#made ' } | Select-Object -First 1)
+        $axes = @($lines | Where-Object { $_ -match '^#axes ' } | Select-Object -First 1)
+        $warn = @($lines | Where-Object { $_.StartsWith('#warning') })
+        & $add ('Saved\SunsetCityInteriors.txt: ' + $(if ($made.Count) { $made[0].Substring(1) } else { 'no #made line' }) + $(if ($axes.Count) { ', ' + $axes[0].Substring(1) } else { '' }) + ', ' + $warn.Count + ' notes')
+        foreach ($w in ($warn | Select-Object -First 25)) { & $add ('  ' + $w.Substring(9)) }
+        if ($made.Count -and $made[0] -match '^#made (\d+) of (\d+)' -and [int]$Matches[1] -lt [int]$Matches[2]) { $missing.Add('The interiors: only ' + $Matches[1] + ' of ' + $Matches[2] + ' models came in.') }
+    } else {
+        & $add 'Saved\SunsetCityInteriors.txt: not there'
+        $missing.Add('No rooms to go into: the interiors were not made.')
+    }
+    if (Test-Path -LiteralPath $ilog) {
+        $il = @(Get-Content -LiteralPath $ilog -ErrorAction SilentlyContinue)
+        & $add ('interiors.log (' + $il.Count + ' lines), what it says about them:')
+        foreach ($l in @($il | Where-Object { $_ -match 'Sunset City interiors|LogPython' } | Select-Object -Last 40)) { & $add ('  ' + $l) }
+        foreach ($l in @(Get-ImportErrors $ilog 20)) { & $add ('  > ' + $l) }
+        & $add '  ... the end of it:'
+        foreach ($l in @($il | Select-Object -Last 15)) { & $add ('  ' + $l) }
+    }
+    if (Test-Path -LiteralPath ($ilog + '.err')) {
+        $err = @(Get-Content -LiteralPath ($ilog + '.err') -ErrorAction SilentlyContinue | Where-Object { $_ -match '\S' } | Select-Object -First 20)
+        if ($err.Count) { & $add 'interiors.log.err:'; foreach ($l in $err) { & $add ('  ' + $l) } }
+    }
+
+    # the last game
+    & $add ''
+    $gl = Find-GameLog $cityDir
+    if ($gl) {
+        & $add ('--- The last game (' + $gl + ', ' + (Get-Item -LiteralPath $gl).LastWriteTime.ToString('yyyy-MM-dd HH:mm') + ')')
+        $hits = @(Select-String -LiteralPath $gl -Pattern 'Sunset City' -SimpleMatch -ErrorAction SilentlyContinue | Select-Object -First 120)
+        foreach ($h in $hits) { & $add ('  ' + $h.Line) }
+        $fails = @(Select-String -LiteralPath $gl -Pattern 'Failed to (load|find) .*(/Game/(Characters|Weapons|Animations|Animation|SunsetCity|Audio|Effects)|SunsetCity)' -ErrorAction SilentlyContinue | Select-Object -First 25)
+        foreach ($h in $fails) { & $add ('  ' + $h.Line) }
+        $bad = @($hits | Where-Object { $_.Line -match 'could not be loaded|wrong kind|not there|left out|no room out of sight' })
+        if ($bad.Count -gt 0) { $missing.Add('The last game could not load or use everything it wanted (' + $bad.Count + ' lines about it below, under "The last game").') }
+    } else {
+        & $add '--- The last game: no log of it (not played yet since the logs were cleared)'
+    }
+
+    if ($script:SetupNotes.Count -gt 0) {
+        & $add ''
+        & $add '--- Notes from setting up'
+        foreach ($n in $script:SetupNotes) { & $add ('  ' + $n) }
+    }
+
+    $text = $t.ToString()
+    if ($missing.Count -gt 0) {
+        $text = 'Sunset City: what is missing' + [Environment]::NewLine + (($missing | ForEach-Object { '  - ' + $_ }) -join [Environment]::NewLine) + [Environment]::NewLine + [Environment]::NewLine + $text
+    }
+    Set-Content -LiteralPath (Join-Path $ScHome 'checkup.txt') -Value $text -Encoding UTF8
+    if ($missing.Count -gt 0) {
+        if (-not $OutFile) { $OutFile = Join-Path ([Environment]::GetFolderPath('Desktop')) 'Sunset City - send this to Claude.txt' }
+        Set-Content -LiteralPath $OutFile -Value $text -Encoding UTF8
+        try { Set-Clipboard -Value $text } catch { }
+        Title 'Checkup: something is missing'
+        foreach ($m in $missing) { Say ('  - ' + $m) Yellow }
+        Say ('The details are in "' + $OutFile + '" (and on the clipboard): paste it into the chat with Claude to have it fixed.') Yellow
+    } else {
+        Say 'Checkup: the gun models, the animations and the rooms are all there.' Green
+    }
+    return $missing.ToArray()
 }
 
 function New-Shortcut([string]$Name, [string]$Target, [string]$Arguments, [string]$Icon) {
@@ -1010,13 +1229,16 @@ function Invoke-Main {
         } else { Say 'Already built from these files.' Green }
 
         $step = 'gun models from Lyra'
-        try { Install-LyraAssets $up $State $ScHome } catch { End-Status; Say ('(Gun models and animations from Lyra could not be copied: ' + $_.Exception.Message + ' The game carries on with simple shapes.)') Yellow }
+        try { Install-LyraAssets $up $State $ScHome } catch { End-Status; $script:SetupNotes.Add('Lyra: ' + $_.Exception.Message); Say ('(Gun models and animations from Lyra could not be copied: ' + $_.Exception.Message + ' The game carries on with simple shapes.)') Yellow }
 
         $step = 'your own moves'
-        try { Install-MyMoves $up $eng.Root $State $ScHome } catch { End-Status; Say ('(Your own moves could not be imported: ' + $_.Exception.Message + ' Details in ' + (Join-Path $ScHome 'moves.log') + '. The game carries on without them.)') Yellow }
+        try { Install-MyMoves $up $eng.Root $State $ScHome } catch { End-Status; $script:SetupNotes.Add('Your own moves: ' + $_.Exception.Message); Say ('(Your own moves could not be imported: ' + $_.Exception.Message + ' Details in ' + (Join-Path $ScHome 'moves.log') + '. The game carries on without them.)') Yellow }
 
         $step = 'the interiors'
-        try { Install-Interiors $up $eng.Root $pdir $State $ScHome } catch { End-Status; Say ('(The interiors could not be set up: ' + $_.Exception.Message + ' Details in ' + (Join-Path $ScHome 'interiors.log') + '. The game carries on without them: E at a shop front opens the shop.)') Yellow }
+        try { Install-Interiors $up $eng.Root $pdir $State $ScHome } catch { End-Status; $script:SetupNotes.Add('The interiors: ' + $_.Exception.Message); Say ('(The interiors could not be set up: ' + $_.Exception.Message + ' Details in ' + (Join-Path $ScHome 'interiors.log') + '. The game carries on without them: E at a shop front opens the shop.)') Yellow }
+
+        $step = 'the checkup'
+        try { $null = Write-Checkup $up $ScHome } catch { End-Status; Say ('(The checkup could not be written: ' + $_.Exception.Message + ')') Yellow }
 
         $step = 'the desktop icon'
         $bat = Join-Path $ScHome 'SunsetCity.bat'
@@ -1031,7 +1253,7 @@ function Invoke-Main {
         if ($Big -or -not $map) { $big2 = Find-CityMap $pdir 'Big_City_LVL'; if ($big2) { $map = $big2 } }
         Title 'Starting Sunset City'
         Say 'The first time, the engine prepares City Sample''s shaders and data before the city appears: that can take a long time.'
-        Say 'Keys: WASD and the mouse, C gets in and out of cars, 1-5 weapons, left mouse shoots, right mouse aims, G grenade, T hostage, E at a building goes in (or holds it up, with a gun), 9 graphics, H the keys.'
+        Say 'Keys: WASD and the mouse, C gets in and out of cars, 1-5 weapons, left mouse shoots, right mouse aims, G grenade, T hostage, E at a building goes in (or holds it up, with a gun), H the keys, M settings.'
         # The first few starts the engine prepares City Sample's shaders (it can be an hour) and a full-screen game window stays black all that
         # time, which looks like a crash: so until the city has been seen, it opens in a window with the engine's log beside it, showing progress.
         $mode = ' -fullscreen'

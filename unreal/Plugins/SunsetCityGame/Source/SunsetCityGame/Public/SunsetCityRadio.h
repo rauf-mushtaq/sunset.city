@@ -4,7 +4,7 @@
 //   LOW TIDE     lo-fi: soft seventh chords on an electric piano, a lazy swung beat, vinyl crackle, 78 a minute
 //   NIGHT SHIFT  deep house: four on the floor, open hats on the off-beat, stabbed chords and a sub bass, 120 a minute
 // Each bar the chord comes from the station's progression; the melody walks the scale, and parts drop in and out every few bars. It plays in a
-// car and fades out on foot. N (changeable in CONTROLS) goes to the next station; the choice is kept.
+// car and fades out on foot. N (changeable in SETTINGS) goes to the next station; the choice is kept.
 #pragma once
 
 #include "CoreMinimal.h"

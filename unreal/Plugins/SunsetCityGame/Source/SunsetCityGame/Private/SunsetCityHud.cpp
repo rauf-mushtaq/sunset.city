@@ -217,7 +217,21 @@ int32 SSunsetCityHud::OnPaint(const FPaintArgs& Args, const FGeometry& G, const 
 	}
 	if (S.SmallTime > 0.f && !S.Small.IsEmpty())
 	{
-		Text(S.Small, float(Size.X) * 0.5f, float(Size.Y) * 0.34f + 120.f * K, Font("Regular", 24.f), FLinearColor(1.f, 1.f, 1.f, FMath::Clamp(S.SmallTime, 0.f, 1.f)), 0.5f, L2);
+		// (a long note is broken into lines at spaces, to fit 80% of the screen)
+		const FSlateFontInfo F = Font("Regular", 24.f);
+		const float MaxW = float(Size.X) * 0.8f;
+		TArray<FString> Words, Rows;
+		S.Small.ParseIntoArray(Words, TEXT(" "), true);
+		FString Row;
+		for (const FString& Wd : Words)
+		{
+			const FString Try = Row.IsEmpty() ? Wd : Row + TEXT(" ") + Wd;
+			if (!Row.IsEmpty() && float(Measure->Measure(Try, F).X) > MaxW) { Rows.Add(Row); Row = Wd; }
+			else Row = Try;
+		}
+		if (!Row.IsEmpty()) Rows.Add(Row);
+		float Y = float(Size.Y) * 0.34f + 120.f * K;
+		for (const FString& R : Rows) { Text(R, float(Size.X) * 0.5f, Y, F, FLinearColor(1.f, 1.f, 1.f, FMath::Clamp(S.SmallTime, 0.f, 1.f)), 0.5f, L2); Y += 34.f * K; }
 	}
 
 	// after BUSTED or WASTED: the custody desk (or the hospital) over a dark screen, then out on the street
@@ -283,7 +297,7 @@ int32 SSunsetCityHud::OnPaint(const FPaintArgs& Args, const FGeometry& G, const 
 			TEXT("Grenade: ") + L(ESunsetAct::Grenade) + TEXT("        Duck: ") + L(ESunsetAct::Duck) + TEXT("        Hostage: ") + L(ESunsetAct::Hostage),
 			TEXT("At a building: ") + L(ESunsetAct::HoldUp) + TEXT(" (fists: go in, or buy; a gun out: hold it up)        Graphics: ") + L(ESunsetAct::Graphics) + TEXT("        This: ") + L(ESunsetAct::Help),
 			TEXT("Jobs: ") + L(ESunsetAct::Jobs) + TEXT("        Mark a waypoint where you look: ") + L(ESunsetAct::Mark) + TEXT("        Radio (in a car): ") + L(ESunsetAct::Radio),
-			TEXT("F2, or hold ") + C.KeyName(EKeys::Gamepad_Special_Left) + TEXT(" on the controller: change any of these, and City Sample's own"),
+			TEXT("M (or F2, or hold ") + C.KeyName(EKeys::Gamepad_Special_Left) + TEXT(" on the controller): SETTINGS, the graphics and any of these keys, and City Sample's own"),
 		};
 		const int32 NLines = Lines.Num();
 		const FSlateFontInfo F = Font("Regular", 18.f);
@@ -293,7 +307,7 @@ int32 SSunsetCityHud::OnPaint(const FPaintArgs& Args, const FGeometry& G, const 
 		Text(TEXT("Graphics: ") + S.Preset, Right, 130.f * K, Font("Regular", 16.f), FLinearColor(1.f, 1.f, 1.f, 0.8f), 1.f, L1);
 	}
 
-	// CONTROLS (F2): a list over a darkened, paused game
+	// SETTINGS (M): a list over a darkened, paused game
 	if (C.bOpen)
 	{
 		const int32 L3 = L2 + 6;
@@ -301,12 +315,12 @@ int32 SSunsetCityHud::OnPaint(const FPaintArgs& Args, const FGeometry& G, const 
 		Box(0.f, 0.f, float(Size.X), float(Size.Y), FLinearColor(0.02f, 0.01f, 0.05f, 0.78f), L3);
 		const float W = FMath::Min(float(Size.X) - 80.f * K, 1500.f * K), X0 = (float(Size.X) - W) * 0.5f;
 		float Y = 60.f * K;
-		Text(TEXT("CONTROLS"), X0, Y, Font("Bold", 40.f), Bright, 0.f, L3 + 1);
+		Text(TEXT("SETTINGS"), X0, Y, Font("Bold", 40.f), Bright, 0.f, L3 + 1);
 		Text(C.Page == 0 ? TEXT("[ SUNSET CITY ]      City Sample") : TEXT("Sunset City      [ CITY SAMPLE ]"), X0 + W, Y + 14.f * K, Font("Bold", 20.f), Orange, 1.f, L3 + 1);
 		Y += 64.f * K;
 		const bool bPs = C.bPs;
-		const FString Help = C.bWaiting ? TEXT("Press the new key or button now (F2: leave it as it is)")
-			: FString::Printf(TEXT("Up / down: pick    Left / right: column    Enter or %s: change    Backspace or %s: clear    %s: as it came    Tab or %s / %s: other page    F2 or %s: done"),
+		const FString Help = C.bWaiting ? TEXT("Press the new key or button now (M: leave it as it is)")
+			: FString::Printf(TEXT("Up / down: pick    Left / right: column    Enter or %s: change    Backspace or %s: clear    %s: as it came    Tab or %s / %s: other page    M or %s: done"),
 				bPs ? TEXT("Cross") : TEXT("A"), bPs ? TEXT("Square") : TEXT("X"), bPs ? TEXT("Triangle") : TEXT("Y"), bPs ? TEXT("L1") : TEXT("LB"), bPs ? TEXT("R1") : TEXT("RB"), bPs ? TEXT("Circle") : TEXT("B"));
 		Text(Help, X0, Y, Font("Regular", 16.f), Dim, 0.f, L3 + 1);
 		Y += 30.f * K;

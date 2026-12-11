@@ -99,7 +99,7 @@ ASunsetCityDirector::ASunsetCityDirector()
 {
 	PrimaryActorTick.bCanEverTick = true;
 	PrimaryActorTick.TickGroup = TG_PrePhysics;
-	PrimaryActorTick.bTickEvenWhenPaused = true;          // (for the CONTROLS screen, which pauses the game: nothing else runs while paused)
+	PrimaryActorTick.bTickEvenWhenPaused = true;          // (for SETTINGS, which pauses the game: nothing else runs while paused)
 	RootComponent = CreateDefaultSubobject<USceneComponent>(TEXT("Root"));
 }
 
@@ -141,7 +141,22 @@ void ASunsetCityDirector::BeginPlay()
 		VC->AddViewportWidgetContent(HudWidget.ToSharedRef(), 5);
 	}
 	SearchRetry = 4.f;
-	Say(TEXT("SUNSET CITY"), FString::Printf(TEXT("Graphics: %s.  %s: the keys.  F2: change them"), *Hud.Preset, *Controls.Label(ESunsetAct::Help)));
+	Say(TEXT("SUNSET CITY"), FString::Printf(TEXT("Graphics: %s.  %s: the keys.  M: settings"), *Hud.Preset, *Controls.Label(ESunsetAct::Help)));
+
+	// What is missing, and why: said on screen a few seconds in (the one-click window says more, and puts it on the desktop).
+	TArray<FString> Missing;
+	if (!bLyraList) Missing.Add(TEXT("no gun models or arm animations (Lyra Starter Game was not found when the game was set up)"));
+	else if (LyraListed == 0) Missing.Add(TEXT("no gun models or arm animations (Lyra was found, but not what the game wants from it)"));
+	else if (LyraNotLoaded + LyraWrongKind > 0)
+		Missing.Add(FString::Printf(TEXT("%d of %d gun models and animations from Lyra did not load"), LyraNotLoaded + LyraWrongKind, LyraListed));
+	if (!bInteriors)
+		Missing.Add(InteriorPaths.Num() == 0 ? TEXT("no rooms to go into (the interiors are not set up)") : TEXT("the rooms' models did not all come in, so the doors stay shut"));
+	if (Missing.Num() > 0)
+	{
+		StartNote = TEXT("Missing: ") + FString::Join(Missing, TEXT("; ")) + TEXT(". Close the game and double-click Sunset City: its window says why, and puts it on the desktop to send.");
+		StartNoteIn = 5.f;
+		UE_LOG(LogTemp, Warning, TEXT("Sunset City: %s"), *StartNote);
+	}
 }
 
 void ASunsetCityDirector::EndPlay(const EEndPlayReason::Type Reason)
@@ -185,10 +200,15 @@ void ASunsetCityDirector::Tick(float Dt)
 	UWorld* W = GetWorld();
 	APlayerController* PC = W ? W->GetFirstPlayerController() : nullptr;
 	if (!PC) return;
-	if (Controls.Tick(PC)) return;          // (the CONTROLS screen is open: the game is paused)
+	if (Controls.Tick(PC)) { Hud.Preset = FSunsetCityGraphics::Name(FSunsetCityGraphics::Saved()); return; }          // (SETTINGS is open: the game is paused)
 	if (MenuTick(PC) || W->IsPaused()) return;          // (the shop or the jobs are open, or the game is paused)
 	const AWorldSettings* WS = W->GetWorldSettings();
 	const float Real = Dt / FMath::Max(0.01f, WS ? WS->GetEffectiveTimeDilation() : 1.f);
+	if (StartNoteIn > 0.f)
+	{
+		StartNoteIn -= Real;
+		if (StartNoteIn <= 0.f) { Note(StartNote); Hud.SmallTime = 15.f; }
+	}
 
 	// City Sample sets its own graphics settings as it starts: put the preset back once it has.
 	if (Reapplied >= 0.f)

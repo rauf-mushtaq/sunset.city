@@ -343,7 +343,7 @@ void ASunsetCityDirector::MarkWaypoint()
 	if (GetWorld()->LineTraceSingleByChannel(H, CamLoc, CamLoc + Dir * 30000.f, ECC_Visibility, Q)) WaypointAt = H.ImpactPoint;
 	else { WaypointAt = CamLoc + Dir * 30000.f; WaypointAt.Z = PlayerLoc.Z; }
 	bWaypoint = true;
-	Note(FString::Printf(TEXT("Waypoint marked, %d m away (M again clears it)"), FMath::RoundToInt(float(FVector::Dist2D(WaypointAt, PlayerLoc)) / 100.f)));
+	Note(FString::Printf(TEXT("Waypoint marked, %d m away (%s again clears it)"), FMath::RoundToInt(float(FVector::Dist2D(WaypointAt, PlayerLoc)) / 100.f), *Controls.Label(ESunsetAct::Mark)));
 }
 
 void ASunsetCityDirector::UpdateRadio(float Real)

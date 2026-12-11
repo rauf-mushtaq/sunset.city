@@ -1,4 +1,5 @@
 #include "SunsetCityBinds.h"
+#include "SunsetCityGraphics.h"
 
 #include "Engine/LocalPlayer.h"
 #include "Engine/World.h"
@@ -32,7 +33,7 @@ namespace SunsetControls
 			{ TEXT("Duck"), TEXT("Duck"), EKeys::LeftControl, FKey(), EKeys::Gamepad_RightThumbstick },
 			{ TEXT("Help"), TEXT("Show the keys"), EKeys::F1, EKeys::H, FKey() },
 			{ TEXT("Graphics"), TEXT("Change the graphics"), EKeys::F10, EKeys::Nine, FKey() },
-			{ TEXT("Mark"), TEXT("Mark the spot you look at on the radar"), EKeys::M, FKey(), FKey() },
+			{ TEXT("Mark"), TEXT("Mark the spot you look at on the radar"), EKeys::B, FKey(), FKey() },          // (M was this, until M opened SETTINGS)
 			{ TEXT("Jobs"), TEXT("Jobs (the phone)"), EKeys::J, FKey(), FKey() },
 			{ TEXT("Radio"), TEXT("Next radio station"), EKeys::N, FKey(), FKey() },
 		};
@@ -47,10 +48,12 @@ namespace SunsetControls
 	}
 	static FString KeyToText(const FKey& K) { return K.IsValid() ? K.GetFName().ToString() : FString(TEXT("None")); }
 	static FKey TextToKey(const FString& S) { const FKey K{ FName(*S.TrimStartAndEnd()) }; return K.IsValid() ? K : FKey(); }
-	// keys that can be chosen: not the sticks' and the mouse's movement, not touches, not the one that opens and closes the screen
+	// the keys that open and close SETTINGS
+	static bool IsSettingsKey(const FKey& K) { return K == EKeys::M || K == EKeys::F2; }
+	// keys that can be chosen: not the sticks' and the mouse's movement, not touches, not the ones that open and close the screen
 	static bool Choosable(const FKey& K)
 	{
-		return K.IsValid() && !K.IsAxis1D() && !K.IsAxis2D() && !K.IsAxis3D() && !K.IsTouch() && !K.IsGesture() && K != EKeys::F2
+		return K.IsValid() && !K.IsAxis1D() && !K.IsAxis2D() && !K.IsAxis3D() && !K.IsTouch() && !K.IsGesture() && !IsSettingsKey(K)
 			&& K != EKeys::AnyKey && K != EKeys::Escape;
 	}
 }
@@ -72,6 +75,17 @@ void FSunsetControls::Load()
 			for (int32 s = 0; s < 3 && s < Parts.Num(); ++s) Keys[i][s] = TextToKey(Parts[s]);
 		}
 	}
+	// A saved key that can no longer be chosen (M, kept before M opened SETTINGS) goes back to what that action came with, if nothing else has it.
+	for (int32 i = 0; i < NumActs; ++i)
+		for (int32 s = 0; s < 3; ++s)
+		{
+			if (!Keys[i][s].IsValid() || Choosable(Keys[i][s])) continue;
+			const FDef& D = Def(i);
+			const FKey Was = s == 0 ? D.Key : s == 1 ? D.Key2 : D.Pad;
+			bool bTaken = false;
+			for (int32 j = 0; j < NumActs; ++j) for (int32 t = 0; t < 3; ++t) bTaken |= Keys[j][t] == Was;
+			Keys[i][s] = bTaken ? FKey() : Was;
+		}
 	if (GConfig) GConfig->GetBool(Section, TEXT("PlayStationNames"), bPs, GGameUserSettingsIni);
 	Remaps.Reset();
 	TArray<FString> Saved;
@@ -228,7 +242,7 @@ void FSunsetControls::Gather()
 
 // ------------------------------------------------------------------------------------------------------------------------ the screen
 
-int32 FSunsetControls::NumRows() const { return Page == 0 ? NumActs + 2 : CsRows.Num() + 1; }
+int32 FSunsetControls::NumRows() const { return Page == 0 ? FirstAct + NumActs + 1 : CsRows.Num() + 1; }
 
 void FSunsetControls::Build()
 {
@@ -246,11 +260,16 @@ void FSunsetControls::Build()
 			L.NumCells = 1; L.Cells[0] = bPs ? TEXT("PlayStation") : TEXT("Xbox");
 			Pick(Lines.Num() - 1);
 		}
+		{
+			FSunsetControlsLine& L = Add(TEXT("Graphics (Fast, Ultra, Cinematic)"), false, true);
+			L.NumCells = 1; L.Cells[0] = FSunsetCityGraphics::Name(FSunsetCityGraphics::Saved());
+			Pick(Lines.Num() - 1);
+		}
 		for (int32 i = 0; i < NumActs; ++i)
 		{
 			FSunsetControlsLine& L = Add(Def(i).Name, false, true);
 			L.NumCells = 3;
-			for (int32 s = 0; s < 3; ++s) L.Cells[s] = bWaiting && Row == i + 1 && Col == s ? FString(TEXT("press...")) : KeyName(Keys[i][s]);
+			for (int32 s = 0; s < 3; ++s) L.Cells[s] = bWaiting && Row == i + FirstAct && Col == s ? FString(TEXT("press...")) : KeyName(Keys[i][s]);
 			Pick(Lines.Num() - 1);
 		}
 		Add(TEXT("Put them all back as they came"), false, true);
@@ -296,7 +315,7 @@ void FSunsetControls::Assign(APlayerController* PC, const FKey& K)
 	bWaiting = false;
 	if (Page == 0)
 	{
-		const int32 A = Row - 1;
+		const int32 A = Row - FirstAct;
 		if (A < 0 || A >= NumActs) return;
 		const bool bPad = Col == 2;
 		if (K.IsGamepadKey() != bPad) { Note(bPad ? TEXT("That one is for a controller button") : TEXT("That one is for a key (the controller button is in the last column)")); return; }
@@ -345,14 +364,14 @@ bool FSunsetControls::Tick(APlayerController* PC)
 	{
 		const UWorld* W = PC->GetWorld();
 		CreateHeld = PC->IsInputKeyDown(EKeys::Gamepad_Special_Left) ? CreateHeld + Dt : 0.f;
-		if (W && !W->IsPaused() && (P(EKeys::F2) || CreateHeld > 1.f)) { CreateHeld = -100.f; Open(PC); return true; }
+		if (W && !W->IsPaused() && (P(EKeys::M) || P(EKeys::F2) || CreateHeld > 1.f)) { CreateHeld = -100.f; Open(PC); return true; }
 		return false;
 	}
 
 	if (bWaiting)
 	{
 		WaitTime += Dt;
-		if (P(EKeys::F2) || WaitTime > 8.f) { bWaiting = false; Note(TEXT("Not changed")); Build(); return true; }
+		if (P(EKeys::M) || P(EKeys::F2) || WaitTime > 8.f) { bWaiting = false; Note(TEXT("Not changed")); Build(); return true; }
 		if (WaitTime < 0.15f) { Build(); return true; }          // (not the press that started it)
 		TArray<FKey> All;
 		EKeys::GetAllKeys(All);
@@ -379,6 +398,12 @@ bool FSunsetControls::Tick(APlayerController* PC)
 	if (P(EKeys::Enter) || P(EKeys::SpaceBar) || P(EKeys::Gamepad_FaceButton_Bottom))
 	{
 		if (Page == 0 && Row == 0) { bPs = !bPs; Save(); }
+		else if (Page == 0 && Row == 1)
+		{
+			const int32 Next = (FSunsetCityGraphics::Saved() + 1) % 3;
+			FSunsetCityGraphics::Apply(PC->GetWorld(), Next);
+			Note(FString::Printf(TEXT("Graphics: %s"), FSunsetCityGraphics::Name(Next)));
+		}
 		else if (bLast)
 		{
 			if (Page == 0) { for (int32 i = 0; i < NumActs; ++i) { const FDef& D = Def(i); Keys[i][0] = D.Key; Keys[i][1] = D.Key2; Keys[i][2] = D.Pad; } Note(TEXT("Sunset City's controls are back as they came")); }
@@ -389,15 +414,15 @@ bool FSunsetControls::Tick(APlayerController* PC)
 			Note(TEXT("A stick or a trigger's travel stays where it is"));
 		else { bWaiting = true; WaitTime = 0.f; }
 	}
-	else if (Page == 0 && Row >= 1 && !bLast && (P(EKeys::BackSpace) || P(EKeys::Delete) || P(EKeys::Gamepad_FaceButton_Left)))
+	else if (Page == 0 && Row >= FirstAct && !bLast && (P(EKeys::BackSpace) || P(EKeys::Delete) || P(EKeys::Gamepad_FaceButton_Left)))
 	{
-		Keys[Row - 1][Col] = FKey(); Save();
+		Keys[Row - FirstAct][Col] = FKey(); Save();
 	}
-	else if (Page == 0 && Row >= 1 && !bLast && P(EKeys::Gamepad_FaceButton_Top))
+	else if (Page == 0 && Row >= FirstAct && !bLast && P(EKeys::Gamepad_FaceButton_Top))
 	{
-		const FDef& D = Def(Row - 1); Keys[Row - 1][0] = D.Key; Keys[Row - 1][1] = D.Key2; Keys[Row - 1][2] = D.Pad; Save();
+		const FDef& D = Def(Row - FirstAct); Keys[Row - FirstAct][0] = D.Key; Keys[Row - FirstAct][1] = D.Key2; Keys[Row - FirstAct][2] = D.Pad; Save();
 	}
-	else if (P(EKeys::F2) || P(EKeys::Gamepad_FaceButton_Right))
+	else if (P(EKeys::M) || P(EKeys::F2) || P(EKeys::Gamepad_FaceButton_Right))
 	{
 		Close(PC);
 		return true;

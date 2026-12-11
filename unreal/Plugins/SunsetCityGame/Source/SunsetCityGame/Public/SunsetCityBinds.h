@@ -1,5 +1,5 @@
-// The controls, changed in game and kept: F2 (or holding Create / View on the controller for a second) opens CONTROLS, with two pages:
-//   SUNSET CITY: the game's own actions (shooting, aiming, reloading, kicking, grenades, hostages, hold-ups, ducking...), two keys and a
+// SETTINGS, changed in game and kept: M (or F2, or holding Create / View on the controller for a second) opens it, and M closes it. Two pages:
+//   SUNSET CITY: the controller's button names, the graphics (Fast, Ultra, Cinematic), and the game's own actions (shooting, aiming, reloading, kicking, grenades, hostages, hold-ups, ducking...), two keys and a
 //     controller button each, saved in GameUserSettings.ini, section [SunsetCity.Controls].
 //   CITY SAMPLE: City Sample's own controls (walking, driving, the car door, the drone...), read from its input mapping contexts. A change is
 //     made to them in memory while the game runs, saved in the same section, made again each time the game starts, and taken back out when it
@@ -16,7 +16,7 @@ class UInputAction;
 
 enum class ESunsetAct : uint8 { Fire, Aim, Reload, Kick, Grenade, Hostage, HoldUp, NextWeapon, PrevWeapon, Duck, Help, Graphics, Mark, Jobs, Radio, Count };
 
-// One line of the CONTROLS screen, as the HUD draws it.
+// One line of the SETTINGS screen, as the HUD draws it.
 struct FSunsetControlsLine
 {
 	FString Label;
@@ -30,6 +30,7 @@ struct FSunsetControlsLine
 struct SUNSETCITYGAME_API FSunsetControls
 {
 	static constexpr int32 NumActs = int32(ESunsetAct::Count);
+	static constexpr int32 FirstAct = 2;          // (the first page's rows: the button names, the graphics, then the actions)
 	FKey Keys[NumActs][3];        // key, second key, controller button
 
 	void Load();
@@ -42,7 +43,7 @@ struct SUNSETCITYGAME_API FSunsetControls
 	// City Sample's own controls: the saved changes are made on the first frame with a player, and taken back out when the game stops.
 	void RestoreCitySample();
 
-	// The CONTROLS screen. Returns true while it is open (the game is paused then, and takes no keys).
+	// The SETTINGS screen. Returns true while it is open (the game is paused then, and takes no keys).
 	bool Tick(APlayerController* PC);
 
 	bool bOpen = false;
