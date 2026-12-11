@@ -48,7 +48,10 @@ try {
 
   console.log('finding the way to the back');
   const nav = await ev(() => {
-    const g = window.__game, H = g.heist, R = H.room, c = H.actors.find(a => a.cop); g.walker.place(R.ox - 22.75, R.oz + 44, 0); c.goal = { x: R.ox + 9, z: R.oz + 34 };          // (you shut in a vault, out of the way) c.lookT = 0; c.hurry = true; c.found = null;
+    const g = window.__game, H = g.heist, R = H.room, c = H.actors.find(a => a.cop); g.walker.place(R.ox - 22.75, R.oz + 44, 0);          // (you shut in a vault, out of the way)
+    // Sent there the way the game sends him (as when a shot is heard): not left in the middle of stopping to look round, which ends by dropping his goal.
+    // (These were once inside the comment above and so never ran: then about one run in four he wandered off instead, and the check failed by chance.)
+    c.goal = { x: R.ox + 9, z: R.oz + 34 }; c.lookT = 0; c.hurry = true; c.found = null;
     const z0 = c.z; let best = 1e9, t = 0;
     for (let i = 0; i < 60 * 30 && best > 1.5; i++) { g.tick(1 / 60); t += 1 / 60; best = Math.min(best, Math.hypot(c.x - (R.ox + 9), c.z - (R.oz + 34))); if (c.state !== 'search') break; c.notice = 0; }
     return { best: +best.toFixed(2), t: +t.toFixed(1), z0: +(z0 - R.oz).toFixed(1), z: +(c.z - R.oz).toFixed(1), state: c.state };
