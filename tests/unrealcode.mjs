@@ -5,6 +5,8 @@
 //   2. The car radio's music (SunsetCityRadio.cpp is plain C++ on the audio thread) compiles against stand-in Unreal headers (unreal/Tests/cpp/stub)
 //      with warnings as errors, and its three stations play: never silent for long, never past full scale, no NaN, quiet when off.
 //      Skipped (and said so) when there is no C++ compiler.
+//   3. Each .cpp includes the header of every Unreal class it uses whole (Unreal compiles a changed file on its own, so a forward declaration is not
+//      enough there). A text check, for the classes the plugin uses.
 import fs from 'node:fs';
 import path from 'node:path';
 import os from 'node:os';
@@ -66,6 +68,85 @@ function shadows() {
 console.log('names');
 const found = shadows();
 check('no local, parameter or loop variable in a member function hides a member of its class', found.length === 0, found.join('\n         '));
+
+// 3. Each .cpp includes the header of every Unreal class it uses whole (calls through, casts to, spawns, iterates). Unreal compiles a changed file on
+//    its own, so a class that only a forward declaration ("class ACharacter;") names is an error there, even if it built before inside a unity file
+//    (that is how SunsetCityStreet.cpp stopped a build: Off.Body->GetActorLocation(), with Body a TObjectPtr<ACharacter> and Character.h not included).
+//    A text check: the classes below, used through a field of the plugin's headers, a local, a getter, or by name in Cast<>, NewObject<>, etc.
+const HEADERS = {
+  APawn: ['GameFramework/Pawn.h', 'GameFramework/Character.h'],
+  ACharacter: ['GameFramework/Character.h'],
+  APlayerController: ['GameFramework/PlayerController.h'],
+  APlayerCameraManager: ['Camera/PlayerCameraManager.h'],
+  AWorldSettings: ['GameFramework/WorldSettings.h'],
+  UWorld: ['Engine/World.h'],
+  UCharacterMovementComponent: ['GameFramework/CharacterMovementComponent.h'],
+  UChaosVehicleMovementComponent: ['ChaosVehicleMovementComponent.h'],
+  USkeletalMeshComponent: ['Components/SkeletalMeshComponent.h'],
+  UStaticMeshComponent: ['Components/StaticMeshComponent.h', 'Components/InstancedStaticMeshComponent.h'],
+  UInstancedStaticMeshComponent: ['Components/InstancedStaticMeshComponent.h'],
+  UCapsuleComponent: ['Components/CapsuleComponent.h'],
+  UBoxComponent: ['Components/BoxComponent.h'],
+  UPointLightComponent: ['Components/PointLightComponent.h', 'Components/SpotLightComponent.h'],
+  USpotLightComponent: ['Components/SpotLightComponent.h'],
+  URectLightComponent: ['Components/RectLightComponent.h'],
+  UDirectionalLightComponent: ['Components/DirectionalLightComponent.h'],
+  USkyLightComponent: ['Components/SkyLightComponent.h'],
+  UPostProcessComponent: ['Components/PostProcessComponent.h'],
+  UStaticMesh: ['Engine/StaticMesh.h'],
+  USkeletalMesh: ['Engine/SkeletalMesh.h'],
+  UMaterialInstanceDynamic: ['Materials/MaterialInstanceDynamic.h'],
+  UAnimMontage: ['Animation/AnimMontage.h'],
+  UAnimSequenceBase: ['Animation/AnimSequenceBase.h', 'Animation/AnimMontage.h', 'Animation/AnimSequence.h'],
+  UAnimInstance: ['Animation/AnimInstance.h'],
+};
+const GETTERS = { GetCharacterMovement: 'UCharacterMovementComponent', GetMesh: 'USkeletalMeshComponent', GetCapsuleComponent: 'UCapsuleComponent',
+  GetAnimInstance: 'UAnimInstance', GetWorld: 'UWorld', GetWorldSettings: 'AWorldSettings', GetFirstPlayerController: 'APlayerController', GetPawn: 'APawn' };
+
+function includes() {
+  const strip = s => s.replace(/\/\/.*$/gm, '').replace(/\/\*[\s\S]*?\*\//g, '');
+  const strings = s => s.replace(/"(?:\\.|[^"\\])*"/g, '""');
+  const all = [];
+  for (const d of ['Public', 'Private']) for (const f of fs.readdirSync(path.join(src, d))) all.push(path.join(src, d, f));
+  const own = Object.fromEntries(all.filter(f => f.endsWith('.h')).map(f => [path.basename(f), f]));
+  const incOf = f => [...strip(fs.readFileSync(f, 'utf8')).matchAll(/#include\s+"([^"]+)"/g)].map(m => m[1]);
+  const closure = f => {
+    const seen = new Set(), todo = incOf(f);
+    while (todo.length) { const i = todo.pop(); if (seen.has(i)) continue; seen.add(i); if (own[i]) todo.push(...incOf(own[i])); }
+    return seen;
+  };
+  // the fields of the plugin's structs and classes: name -> class (a name with two classes is left out)
+  const fields = {};
+  for (const h of Object.values(own)) {
+    const s = strings(strip(fs.readFileSync(h, 'utf8')));
+    for (const m of s.matchAll(/\b(?:TObjectPtr|TWeakObjectPtr)<\s*(\w+)\s*>\s+(\w+)\s*[;=,{]/g)) (fields[m[2]] ??= new Set()).add(m[1]);
+    for (const m of s.matchAll(/\b([AU][A-Z]\w*)\s*\*\s*(\w+)\s*(?:=\s*nullptr\s*)?;/g)) (fields[m[2]] ??= new Set()).add(m[1]);
+  }
+  const missing = [];
+  for (const f of all.filter(f => f.endsWith('.cpp'))) {
+    const s = strings(strip(fs.readFileSync(f, 'utf8')));
+    const inc = closure(f);
+    const need = new Map();          // class -> the first place it is used whole
+    const use = (cls, at) => { if (HEADERS[cls] && !need.has(cls)) need.set(cls, s.slice(Math.max(0, at - 30), at + 40).replace(/\s+/g, ' ').trim()); };
+    for (const m of s.matchAll(/\b(?:Cast|CastChecked|NewObject|SpawnActor|IsA|TObjectIterator|LoadObject|LoadClass|FindComponentByClass|GetComponents)\s*<\s*(\w+)\s*>/g)) use(m[1], m.index);
+    for (const m of s.matchAll(/\b(\w+)::StaticClass\(\)/g)) use(m[1], m.index);
+    const decls = [...s.matchAll(/\b([AU][A-Z]\w*)\s*\*\s*(\w+)\s*[=:]/g)].map(m => ({ at: m.index, name: m[2], cls: m[1] }));
+    for (const m of s.matchAll(/\b(\w+)\s*(?:\(\))?(?:\.Get\(\))?\s*->/g)) {
+      const name = m[1];
+      if (GETTERS[name] && s.slice(m.index + name.length).trimStart().startsWith('()')) { use(GETTERS[name], m.index); continue; }
+      let d = null;
+      for (const x of decls) if (x.name === name && x.at < m.index) d = x;
+      if (d) use(d.cls, m.index);
+      else if (fields[name]?.size === 1) use([...fields[name]][0], m.index);
+    }
+    for (const [cls, where] of need) if (!HEADERS[cls].some(h => inc.has(h))) missing.push(`${path.basename(f)}: ${cls} needs #include "${HEADERS[cls][0]}"   (${where})`);
+  }
+  return missing;
+}
+
+console.log('includes');
+const missing = includes();
+check('each .cpp includes the header of every Unreal class it uses whole', missing.length === 0, missing.join('\n         '));
 
 console.log('the car radio');
 const cxx = ['g++', 'clang++'].find(c => spawnSync(c, ['--version']).status === 0);

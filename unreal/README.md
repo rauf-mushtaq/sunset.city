@@ -191,9 +191,10 @@ The script's tests are `powershell -File unreal\Tests\oneclick-tests.ps1` on Win
 - the interiors' list of files (only Poly Haven files, each with a size and checksum; a file from anywhere else, or a name that leaves its folder, is refused before anything is downloaded);
 - with a stand-in engine, the whole run: it builds once, does not build again when nothing changed, builds again when the DLL is gone, and a failed build leaves the report with the compiler's error in it.
 
-Without Unreal, `node tests/unrealcode.mjs` (part of `npm test`) checks the plugin's C++ in two ways:
+Without Unreal, `node tests/unrealcode.mjs` (part of `npm test`) checks the plugin's C++ in three ways:
 
 - No local, parameter or loop variable in a member function has the name of one of its class's members. Unreal's build treats that as an error, and it is the mistake most likely to slip into code that is never compiled here.
+- Each `.cpp` includes the header of every Unreal class it uses whole (calls through, casts to, spawns). Unreal compiles a changed file on its own, so a class only forward-declared in a header stops the build there.
 - The radio's code is compiled with warnings as errors against stand-in headers, and each station is played for a minute and a half: never silent for long, never past full scale, and quiet when off.
 
 `node tests/interiors.mjs` checks the interiors: the import's geometry (its own self-test, in plain Python), that `interiors.json` and `SunsetCityInteriorData.h` are what `rooms.mjs` makes, that every model and texture is in `downloads.txt` and nothing else is, that each room has a floor, a way out, lights, and somewhere to stand that is not inside the furniture, that the game handles every spot in the rooms, and that the generated header compiles.
