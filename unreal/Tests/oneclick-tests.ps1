@@ -116,6 +116,21 @@ try {
     Check 'a Lyra project made under another name is still Lyra (by its folders)' (Test-Lyra (Join-Path $ly 'MyShooter.uproject'))
     Check 'City Sample is not' (-not (Test-Lyra $up))
     Check 'it is found next to City Sample''s folder' ((Find-Lyra $up) -eq (Join-Path $ly 'MyShooter.uproject')) ([string](Find-Lyra $up))
+    $far = Join-Path $tmp 'Somewhere\Else\Deep\LyraStarterGame'
+    New-Item -ItemType Directory -Force -Path (Join-Path $far 'Content\Characters') | Out-Null
+    Set-Content -LiteralPath (Join-Path $far 'LyraStarterGame.uproject') -Value '{}'
+    Check 'one dragged onto Sunset City (or found before) comes first' ((Find-Lyra $up @('', (Join-Path $far 'LyraStarterGame.uproject'))) -eq (Join-Path $far 'LyraStarterGame.uproject'))
+    $deep = @(Find-UProjectsDeep @((Join-Path $tmp 'Somewhere')) 5)
+    Check 'the deep search finds a project a few folders down' ($deep -contains (Join-Path $far 'LyraStarterGame.uproject')) ($deep -join ', ')
+    $oldLad = $env:LOCALAPPDATA
+    try {
+        $env:LOCALAPPDATA = Join-Path $tmp 'lad'
+        $es = Join-Path $env:LOCALAPPDATA 'UnrealEngine\5.6\Saved\Config\WindowsEditor'
+        New-Item -ItemType Directory -Force -Path $es | Out-Null
+        Set-Content -LiteralPath (Join-Path $es 'EditorSettings.ini') -Value @('[/Script/UnrealEd.EditorSettings]', 'RecentlyOpenedProjectFiles=(ProjectName="D:/My Games/Lyra Game/LyraStarterGame.uproject",LastOpenTime=2026.12.11-10.00.00)')
+        $known = @(Get-KnownProjects)
+        Check 'a project Unreal has opened is known (from its EditorSettings.ini)' ($known.Count -eq 1 -and $known[0] -eq 'D:\My Games\Lyra Game\LyraStarterGame.uproject') ($known -join ', ')
+    } finally { $env:LOCALAPPDATA = $oldLad }
     New-FakeAsset (Join-Path $lc 'Weapons\Pistol\B_Pistol.uasset') @('/Script/Engine', 'Blueprint', 'BlueprintGeneratedClass', 'SkeletalMesh', '/Game/Weapons/Pistol/Pistol_Mesh')
     New-FakeAsset (Join-Path $lc 'Weapons\Pistol\T_Pistol.uasset') @('/Script/Engine', 'Texture2D')
     New-FakeAsset (Join-Path $lc 'Weapons\Pistol\Pistol_Mesh.uasset') @('/Script/Engine', 'SkeletalMesh', 'SkeletalMeshLODInfo', 'PhysicsAsset', 'Skeleton', '/Game/Weapons/Pistol/M_Pistol_Body')
@@ -168,10 +183,15 @@ try {
     New-Item -ItemType Directory -Force -Path (Join-Path $cs 'Content\Animations') | Out-Null
     Set-Content -LiteralPath (Join-Path $cs 'Content\Animations\AM_Gone.uasset') -Value 'x'
     Set-Content -LiteralPath (Join-Path $saved 'SunsetCityInteriors.txt') -Value @('# made', '#axes x', 'SCM_a_X=/Game/a', '#made 1 of 1')
-    Set-Content -LiteralPath $game -Value @('LogInit: Command Line:  Small_City_LVL -game', 'LogTemp: Sunset City: Lyra: 2 listed, 2 loaded')
+    Set-Content -LiteralPath $game -Value @('LogInit: Command Line:  Small_City_LVL -game', 'LogTemp: Sunset City: version abc1234 of 11 Dec 2026 10:00', 'LogTemp: Sunset City: Lyra: 2 listed, 2 loaded')
+    Set-Content -LiteralPath (Join-Path $saved 'SunsetCityVersion.txt') -Value 'abc1234 of 11 Dec 2026 10:00'
     Remove-Item -LiteralPath $out
     $miss = @(Write-Checkup $up $home1 $out)
     Check 'with everything there, nothing is missing and nothing is put out to send' ($miss.Count -eq 0 -and -not (Test-Path -LiteralPath $out)) ($miss -join ' | ')
+    Set-Content -LiteralPath $game -Value @('LogInit: Command Line:  Small_City_LVL -game', 'LogPluginManager: Error: Unable to load plugin SunsetCityGame')
+    $miss = @(Write-Checkup $up $home1 $out)
+    $txt = $(if (Test-Path -LiteralPath $out) { Get-Content -Raw -LiteralPath $out } else { '' })
+    Check 'a game that did not run Sunset City''s part at all is the first thing it says, with the plugin''s lines' ($miss.Count -eq 1 -and $miss[0] -match 'did not run' -and $txt -match 'Unable to load plugin SunsetCityGame' -and $txt -match 'Built: version abc1234') ($miss -join ' | ')
     Remove-Item -LiteralPath $saved -Recurse -Force
 
     if ($env:OS -eq 'Windows_NT') {
@@ -188,6 +208,7 @@ try {
         function Find-Engines { return @($script:FakeEngine) }
         $script:InteriorsRuns = 0
         function Install-Interiors { $script:InteriorsRuns++ }          # (the real one downloads 240 MB and runs the editor)
+        function Find-UProjectsDeep { return @() }          # (the real one looks through the test machine's drives)
         $env:SC_HOME = Join-Path $tmp 'home'
         $Project = $cs
         $desk = [Environment]::GetFolderPath('Desktop')
@@ -198,6 +219,7 @@ try {
         Check 'it sets everything up and builds once' ($rc -eq 0 -and $built.Count -eq 1 -and $built[0] -match 'CitySampleEditor Win64 Development' -and $built[0] -match 'CitySample\.uproject') ('rc ' + $rc + ', builds: ' + ($built -join ' | '))
         $st = Get-Content -Raw -LiteralPath (Join-Path $env:SC_HOME 'state.json') | ConvertFrom-Json
         Check 'it remembers where City Sample is and what it built' ($st.Project -eq $up -and $st.Built)
+        Check 'it writes the version it built, for the game to show' ((Test-Path -LiteralPath (Join-Path $cs 'Saved\SunsetCityVersion.txt')) -and $st.BuiltVersion -and ((Get-Content -Raw -LiteralPath (Join-Path $cs 'Saved\SunsetCityVersion.txt')).Trim() -eq $st.BuiltVersion)) ([string]$st.BuiltVersion)
         Check 'it sets up the interiors' ($script:InteriorsRuns -eq 1) ([string]$script:InteriorsRuns)
         $ck = Join-Path $env:SC_HOME 'checkup.txt'
         Check 'it writes the checkup (no Lyra and no rooms here)' ((Test-Path -LiteralPath $ck) -and ((Get-Content -Raw -LiteralPath $ck) -match 'Lyra') -and ((Get-Content -Raw -LiteralPath $ck) -match 'No rooms'))

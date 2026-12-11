@@ -141,7 +141,13 @@ void ASunsetCityDirector::BeginPlay()
 		VC->AddViewportWidgetContent(HudWidget.ToSharedRef(), 5);
 	}
 	SearchRetry = 4.f;
-	Say(TEXT("SUNSET CITY"), FString::Printf(TEXT("Graphics: %s.  %s: the keys.  M: settings"), *Hud.Preset, *Controls.Label(ESunsetAct::Help)));
+	// which build this is (the one-click script writes it after building): on screen at the start, and in the log for its checkup
+	FString Version;
+	FFileHelper::LoadFileToString(Version, *FPaths::Combine(FPaths::ProjectSavedDir(), TEXT("SunsetCityVersion.txt")));
+	Version.TrimStartAndEndInline();
+	if (Version.IsEmpty()) Version = TEXT("unknown");
+	UE_LOG(LogTemp, Log, TEXT("Sunset City: version %s"), *Version);
+	Say(TEXT("SUNSET CITY"), FString::Printf(TEXT("Version %s.  Graphics: %s.  %s: the keys.  M: settings"), *Version, *Hud.Preset, *Controls.Label(ESunsetAct::Help)));
 
 	// What is missing, and why: said on screen a few seconds in (the one-click window says more, and puts it on the desktop).
 	TArray<FString> Missing;

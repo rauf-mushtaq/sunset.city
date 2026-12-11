@@ -91,7 +91,8 @@ Then:
    - A **"Sunset City"** icon on the desktop.
    - **The game**: City Sample's small city with the game on top, full screen. **The first start compiles City Sample's shaders and can take an hour or more**, looking stuck. After that it starts in a minute or two.
 3. **After that:** the desktop icon fetches any new version of the plugin, rebuilds if it changed, and starts the game.
-4. **If a step fails**, everything needed to fix it (the step, the error lines, the end of the build log, the engine and project) goes into **`Sunset City - send this to Claude.txt` on the desktop** and onto the clipboard. Paste it into the chat. When the fix is in, double-click again and it carries on. (Each run first moves the last run's file to `C:\SunsetCity\last report.txt`, so the one on the desktop is always from the newest run.)
+4. The window, and the game's first screen, say which **version** of Sunset City was built (`Saved\SunsetCityVersion.txt`), so an old build is easy to spot; the checkup also says if the last game was an older one, or did not run Sunset City's part at all.
+5. **If a step fails**, everything needed to fix it (the step, the error lines, the end of the build log, the engine and project) goes into **`Sunset City - send this to Claude.txt` on the desktop** and onto the clipboard. Paste it into the chat. When the fix is in, double-click again and it carries on. (Each run first moves the last run's file to `C:\SunsetCity\last report.txt`, so the one on the desktop is always from the newest run.)
 
 Options (on `SunsetCity.bat` or the script):
 
@@ -110,7 +111,7 @@ City Sample has no guns or armed animations, so they come from Epic's free **Lyr
 
 1. In the **Epic Games Launcher**: **Unreal Engine**, **Library**, **Fab Library** (search for *Lyra Starter Game*; if it is not there, add it from Fab first: it is free).
 2. **Create Project**: put it in the **same folder City Sample is in** (for example `C:\UnrealProjects`), with the same engine version. No need to open it.
-3. Double-click **Sunset City** again: it finds it (next to City Sample, in `Documents\Unreal Projects`, or in a folder named *Unreal*, *Projects*, *Epic* or *Games* at the top of a drive, under any project name) and copies the files in.
+3. Double-click **Sunset City** again: it finds it (next to City Sample, in `Documents\Unreal Projects`, in a folder named *Unreal*, *Projects*, *Epic* or *Games* at the top of a drive, among the projects Unreal has opened, or anywhere in the first five folder levels of a drive, under any project name) and copies the files in. If it still says Lyra was not found, **drag Lyra's `.uproject` file onto the Sunset City icon**: it is remembered from then on.
 
 It picks each file by what it is as well as by its name (a gun must be a skeletal mesh, not one of Lyra's blueprints with a similar name), and lists them in `Saved\SunsetCityLyra.txt` in the City Sample folder. The game logs each one as it loads it (`Sunset City: Lyra ...` in `Saved\Logs\CitySample.log`), and the checkup puts those lines in the desktop file.
 
@@ -146,7 +147,12 @@ Owning them, the gym membership and your strength are kept between games.
 
 **SETTINGS (M)** pauses the game and has two pages (Tab, or L1 / R1): **Sunset City**'s (the controller's button names, the graphics preset, then the game's actions, each with two keys and a controller button), and **City Sample**'s own (walking, driving, the car door, the drone), read from its input mapping contexts. Pick one with the arrows or the d-pad, press Enter or Cross, then press the new key or button (M leaves it as it was; M and F2 cannot be given to anything else). A key you had kept on M is given back what it came with (the waypoint is on B now). Backspace or Square clears one of Sunset City's, Triangle puts it back as it came, and the last line of each page puts them all back. Everything is saved in `Saved\Config\Windows\GameUserSettings.ini` (section `[SunsetCity.Controls]`). City Sample's own are changed in memory while the game runs, made again each time it starts, and taken back out when it stops, so City Sample's files are never changed. The first line of the page picks PlayStation or Xbox names for the buttons; the second changes the graphics (Fast, Ultra, Cinematic). M, F2 or Circle closes it.
 
-**A PS5 controller on Windows:** Unreal reads controllers through XInput, which sees Xbox controllers only. To use a PS5 (DualSense) controller, let something present it as an Xbox one: **Steam** (Settings → Controller → enable PlayStation controller support, then add `UnrealEditor.exe` or the packaged game as a non-Steam game and start it from Steam) or **DS4Windows** (free; it supports the DualSense). Then every button works, and SETTINGS shows them by their PlayStation names. (Not tested here: there is no Windows machine or controller in the build server.)
+**A PS5 controller on Windows:** Unreal reads controllers through XInput, which sees Xbox controllers only, so on its own it does not see a PS5 (DualSense) controller at all. (Unreal's Raw Input plugin can read one directly, but on Unreal 5.6 its sticks do not reach Enhanced Input, which City Sample uses, and its d-pad does not work, so it is not used here.) Let a small free program present it as an Xbox controller:
+
+- **DS4Windows** (free, open source; it supports the DualSense and works however the game is started): download it from its GitHub page (the maintained one is `schmaldeo/DS4Windows`), run it, let it install the **ViGEmBus** driver when it asks, plug the controller in by USB (or pair it by Bluetooth), and leave DS4Windows running while you play. Its controller list should show the controller.
+- **Steam**: Settings, Controller, turn on PlayStation controller support; add `C:\SunsetCity\SunsetCity.bat` as a non-Steam game and start Sunset City from Steam (Steam's controller support only works for games started from Steam).
+
+Then every button works, and SETTINGS shows them by their PlayStation names. (Not tested here: there is no Windows machine or controller in the build server.)
 
 Console commands (open the console with `` ` ``):
 

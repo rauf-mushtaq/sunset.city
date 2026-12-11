@@ -592,8 +592,52 @@ function Test-Lyra([string]$UProject) {
     return (Test-Path -LiteralPath (Join-Path $c 'Characters\Heroes\Mannequin') -PathType Container) -and (Test-Path -LiteralPath (Join-Path $c 'Weapons') -PathType Container)
 }
 
-function Find-Lyra([string]$Near) {
-    # A Lyra Starter Game project: next to City Sample's folder, in Documents\Unreal Projects, or in the top two folder levels of each drive.
+# The .uproject files Unreal knows of: the projects opened and the folders projects were made in, kept in the editor's EditorSettings.ini
+# (one for each engine version, in the local app data folder).
+function Get-KnownProjects {
+    $out = New-Object Collections.Generic.List[string]
+    if (-not $env:LOCALAPPDATA) { return @() }
+    $root = Join-Path $env:LOCALAPPDATA 'UnrealEngine'
+    if (-not (Test-Path -LiteralPath $root -PathType Container)) { return @() }
+    foreach ($ini in @(Get-ChildItem -LiteralPath $root -Recurse -Depth 5 -Filter 'EditorSettings.ini' -File -ErrorAction SilentlyContinue)) {
+        foreach ($line in @(Get-Content -LiteralPath $ini.FullName -ErrorAction SilentlyContinue)) {
+            foreach ($m in [regex]::Matches($line, '[A-Za-z]:[\\/][^"=,()]*?\.uproject')) { $out.Add(($m.Value -replace '/', '\')) }
+            if ($line -match '^\+?CreatedProjectPaths=(.+)$') {
+                $d = $Matches[1].Trim().Trim('"')
+                if ($d -and (Test-Path -LiteralPath $d -PathType Container)) {
+                    foreach ($u in @(Get-ChildItem -LiteralPath $d -Filter '*.uproject' -File -Recurse -Depth 1 -ErrorAction SilentlyContinue)) { $out.Add($u.FullName) }
+                }
+            }
+        }
+    }
+    return @($out | Sort-Object -Unique)
+}
+
+# Every .uproject in the first few folder levels of each drive (not in Windows, the program folders, or inside other projects): the last
+# way to find a project made somewhere unusual. Stops after 25,000 folders.
+function Find-UProjectsDeep([string[]]$Roots = @(), [int]$MaxDepth = 5) {
+    if ($Roots.Count -eq 0) { $Roots = @(Get-PSDrive -PSProvider FileSystem -ErrorAction SilentlyContinue | Where-Object { $_.Root -and (Test-Path -LiteralPath $_.Root) } | ForEach-Object { $_.Root }) }
+    $skip = '^(Windows|Program Files|Program Files \(x86\)|ProgramData|\$Recycle\.Bin|System Volume Information|AppData|Content|Intermediate|Saved|Binaries|DerivedDataCache|Plugins|Source|Config|node_modules|\..*)$'
+    $found = New-Object Collections.Generic.List[string]
+    $queue = New-Object Collections.Generic.Queue[object]
+    foreach ($r in $Roots) { $queue.Enqueue(@($r, 0)) }
+    $n = 0
+    while ($queue.Count -gt 0 -and $n -lt 25000) {
+        $item = $queue.Dequeue()
+        $n++
+        if ($n % 500 -eq 0) { Show-Status ('  looking for Lyra: ' + $n + ' folders ...') }
+        try { foreach ($f in [IO.Directory]::GetFiles($item[0], '*.uproject')) { $found.Add($f) } } catch { continue }
+        if ($item[1] -ge $MaxDepth) { continue }
+        try { foreach ($d in [IO.Directory]::GetDirectories($item[0])) { if ((Split-Path -Leaf $d) -notmatch $skip) { $queue.Enqueue(@($d, ($item[1] + 1))) } } } catch { }
+    }
+    End-Status
+    return $found.ToArray()
+}
+
+function Find-Lyra([string]$Near, [string[]]$Known = @(), [switch]$Deep) {
+    # A Lyra Starter Game project: one named (dragged onto Sunset City, or found before), next to City Sample's folder, in Documents\Unreal
+    # Projects, in the top two folder levels of each drive, one Unreal knows of, and (with -Deep) anywhere in the first few levels of a drive.
+    foreach ($k in $Known) { if ($k -and (Test-Lyra $k)) { return $k } }
     $dirs = New-Object Collections.Generic.List[string]
     if ($Near) { $dirs.Add((Split-Path -Parent (Split-Path -Parent $Near))); $dirs.Add((Split-Path -Parent $Near)) }
     foreach ($d in (Get-DocumentFolders)) {
@@ -612,6 +656,8 @@ function Find-Lyra([string]$Near) {
             }
         }
     }
+    foreach ($u in (Get-KnownProjects)) { if (Test-Lyra $u) { return $u } }
+    if ($Deep) { foreach ($u in (Find-UProjectsDeep)) { if (Test-Lyra $u) { return $u } } }
     return $null
 }
 
@@ -682,15 +728,17 @@ function Install-LyraAssets([string]$CityUProject, $State, [string]$ScHome) {
     # Never stops the rest: without Lyra the game uses simple shapes for the guns and no arm animations.
     $cityDir = Split-Path -Parent $CityUProject
     $manifest = Join-Path $cityDir 'Saved\SunsetCityLyra.txt'
-    $lyra = Find-Lyra $CityUProject
+    $lyra = Find-Lyra $CityUProject @([string]$script:LyraHint, [string]$State['LyraProject']) -Deep:(-not (Test-Path -LiteralPath $manifest))
     $script:LyraProject = $lyra
+    if ($lyra -and $State['LyraProject'] -ne $lyra) { $State['LyraProject'] = $lyra; Save-State $ScHome $State }
     if (-not $lyra) {
         if (-not (Test-Path -LiteralPath $manifest)) {
-            $script:SetupNotes.Add('Lyra Starter Game was not found (looked next to City Sample, in Documents\Unreal Projects and in folders named Unreal, Projects, Epic or Games at the top of each drive).')
+            $script:SetupNotes.Add('Lyra Starter Game was not found (looked next to City Sample, in Documents\Unreal Projects, in the projects Unreal knows of, and in the first five folder levels of each drive).')
             Say 'For real gun models and arm animations, the game uses Epic''s free Lyra Starter Game (about 10 GB):' Yellow
             Say '  In the Epic Games Launcher: Unreal Engine, Library, find "Lyra Starter Game" (in Fab Library), click "Create Project",' Yellow
             Say '  choose the same folder City Sample is in (' + (Split-Path -Parent $cityDir) + ') and version 5.6. Then double-click Sunset City again.' Yellow
             Say '  (No need to open it: this window copies what it needs.) Until then the guns are simple shapes.' Yellow
+            Say '  If you have it somewhere this window does not find, drag its .uproject file onto the Sunset City icon.' Yellow
         }
         return
     }
@@ -1052,6 +1100,9 @@ function Write-Checkup([string]$UProject, [string]$ScHome, [string]$OutFile = ''
     $add = { param($line) [void]$t.AppendLine($line) }
     & $add ('Sunset City checkup, ' + (Get-Date -Format 'yyyy-MM-dd HH:mm') + '   Windows: ' + [Environment]::OSVersion.VersionString)
     & $add ('City Sample: ' + $UProject)
+    $verFile = Join-Path $cityDir 'Saved\SunsetCityVersion.txt'
+    $built = $(if (Test-Path -LiteralPath $verFile) { ([string](Get-Content -LiteralPath $verFile -TotalCount 1)).Trim() } else { '' })
+    & $add ('Built: version ' + $(if ($built) { $built } else { 'unknown' }))
 
     # Lyra
     & $add ''
@@ -1113,11 +1164,22 @@ function Write-Checkup([string]$UProject, [string]$ScHome, [string]$OutFile = ''
     $gl = Find-GameLog $cityDir
     if ($gl) {
         & $add ('--- The last game (' + $gl + ', ' + (Get-Item -LiteralPath $gl).LastWriteTime.ToString('yyyy-MM-dd HH:mm') + ')')
+        foreach ($h in @(Select-String -LiteralPath $gl -Pattern 'Command ?Line:|LoadMap:|SunsetCityGame' -ErrorAction SilentlyContinue | Select-Object -First 20)) { & $add ('  ' + $h.Line) }
         $hits = @(Select-String -LiteralPath $gl -Pattern 'Sunset City' -SimpleMatch -ErrorAction SilentlyContinue | Select-Object -First 120)
         foreach ($h in $hits) { & $add ('  ' + $h.Line) }
+        if ($hits.Count -eq 0) {
+            $missing.Add('The last game did not run Sunset City''s part at all (its log has no "Sunset City" lines): the plugin was not loaded, or the game was not started on City Sample''s city. Its log''s first lines are below.')
+            foreach ($l in @(Get-Content -LiteralPath $gl -TotalCount 40 -ErrorAction SilentlyContinue)) { & $add ('  | ' + $l) }
+        } else {
+            $ran = @($hits | Where-Object { $_.Line -match 'Sunset City: version (\S.*)$' } | Select-Object -First 1)
+            if ($built -and $ran.Count -gt 0) {
+                $was = ($ran[0].Line -replace '^.*Sunset City: version ', '').Trim()
+                if ($was -ne $built) { & $add ('  (that game was version ' + $was + '; the one built now is ' + $built + ')') }
+            } elseif ($ran.Count -eq 0) { & $add ('  (that game was from before versions were shown: older than ' + $(if ($built) { $built } else { 'this one' }) + ')') }
+        }
         $fails = @(Select-String -LiteralPath $gl -Pattern 'Failed to (load|find) .*(/Game/(Characters|Weapons|Animations|Animation|SunsetCity|Audio|Effects)|SunsetCity)' -ErrorAction SilentlyContinue | Select-Object -First 25)
         foreach ($h in $fails) { & $add ('  ' + $h.Line) }
-        $bad = @($hits | Where-Object { $_.Line -match 'could not be loaded|wrong kind|not there|left out|no room out of sight' })
+        $bad = @($hits | Where-Object { $_.Line -match 'could not be loaded|wrong kind|not there|left out|no room out of sight|is not one of City Sample' })
         if ($bad.Count -gt 0) { $missing.Add('The last game could not load or use everything it wanted (' + $bad.Count + ' lines about it below, under "The last game").') }
     } else {
         & $add '--- The last game: no log of it (not played yet since the logs were cleared)'
@@ -1181,6 +1243,8 @@ function Invoke-Main {
         $info['Visual Studio'] = $vs
 
         $step = 'City Sample'
+        # (Lyra's .uproject dragged onto Sunset City: that is where Lyra is, not City Sample)
+        if ($Project -and (Test-Path -LiteralPath $Project -PathType Leaf) -and (Test-Lyra $Project)) { $script:LyraHint = $Project; Say ('Lyra Starter Game: ' + $Project) Green; $Project = '' }
         $extra = @($Project, $env:SC_PROJECT)
         if ($State.ContainsKey('Project')) { $extra += [string]$State['Project'] }
         $up = Get-CitySample $ScHome $extra
@@ -1228,9 +1292,16 @@ function Invoke-Main {
             if ($code -ne 0) { throw ('The build stopped with code ' + $code + '.') }
             if (-not (Test-Path -LiteralPath $dll)) { throw ('The build finished but the plugin was not built (no ' + $dll + ').') }
             $State['Built'] = $fp
+            $State['BuiltVersion'] = ([string]$script:Ref).Substring(0, [Math]::Min(7, ([string]$script:Ref).Length)) + ' of ' + (Get-Date).ToString('d MMM yyyy HH:mm', [Globalization.CultureInfo]::InvariantCulture)
             Save-State $ScHome $State
             Say 'Built.' Green
         } else { Say 'Already built from these files.' Green }
+        # (the game shows this, and the checkup compares it with what the last game said: so an old build is easy to see)
+        if ($State['BuiltVersion']) {
+            New-Item -ItemType Directory -Force -Path (Join-Path $dir 'Saved') | Out-Null
+            Set-Content -LiteralPath (Join-Path $dir 'Saved\SunsetCityVersion.txt') -Value ([string]$State['BuiltVersion']) -Encoding ASCII
+            Say ('Sunset City version ' + $State['BuiltVersion'] + '.') Green
+        }
 
         $step = 'gun models from Lyra'
         try { Install-LyraAssets $up $State $ScHome } catch { End-Status; $script:SetupNotes.Add('Lyra: ' + $_.Exception.Message); Say ('(Gun models and animations from Lyra could not be copied: ' + $_.Exception.Message + ' The game carries on with simple shapes.)') Yellow }
