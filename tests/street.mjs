@@ -28,6 +28,20 @@ try {
   check('the sounds of the city play on foot (birds, crowds, gulls, wind...)', am.out && am.gain > 0.3 && am.timers, JSON.stringify(am));
 
   console.log('people on their phones');
+  // Texting: about one person in eight walks along looking at a phone (peds.js: Math.random, as each is put on the pavement). In a street of two dozen
+  // that is now and then nobody at all (about one time in seventeen), so counting the street as it happened to be failed by chance (on the build server,
+  // 11 December 2026). Instead the people are put on the pavement afresh twenty times, walked on for half a second each time, and counted. (Before the
+  // filming below, which draws its frames: drawn by software on the build server they take a while, and anything after them waits for them.)
+  const tx = await P.evaluate(() => {
+    const g = window.__game, Pd = g.peds, w = g.walker; let seen = 0, texting = 0, walking = 0; window.__noRender = true;
+    for (let k = 0; k < 20; k++) {
+      for (const p of Pd.list) Pd.spawn(p, { x: w.x, z: w.z }, null, true);
+      for (let i = 0; i < 30; i++) g.tick(1 / 60);
+      for (const p of Pd.list) { seen++; if (p.phone === 2) { texting++; if (p.state === 'walk') walking++; } }
+    }
+    window.__noRender = false; return { seen, texting, walking, share: +(texting / seen).toFixed(3) };
+  });
+  check('some walk along texting (about one in eight, walking with the phone out)', tx.share > 0.05 && tx.share < 0.25 && tx.walking > tx.texting / 2, JSON.stringify(tx));
   const ph = await P.evaluate(() => {
     const g = window.__game, Pd = g.peds, w = g.walker; window.__noRender = false;
     const near = Pd.list.filter(p => p.state === 'walk' || p.state === 'idle').sort((a, b) => Math.hypot(a.x - w.x, a.z - w.z) - Math.hypot(b.x - w.x, b.z - w.z)).slice(0, 14);
@@ -39,7 +53,6 @@ try {
     w.place(f.x + 1, f.z, 0); for (let i = 0; i < 10; i++) g.tick(1 / 60); out.after = f.state; window.__cam = null; return out;
   });
   check('after a crime some people film you on their phones (a phone in their hands), and run if you come at them', !ph.none && ph.film >= 1 && ph.phones >= 1 && ph.after === 'panic', JSON.stringify(ph));
-  check('some walk along texting', ph.texting >= 1, JSON.stringify(ph));
   check('no script errors', logs.length === 0, logs.slice(0, 3).join(' | '));
 } catch (e) { console.error(e); const { check: c } = await import('./lib.mjs'); c('test ran to the end', false, String(e && e.message)); }
 await finish();
