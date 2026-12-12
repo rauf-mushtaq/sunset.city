@@ -223,18 +223,56 @@ void ASunsetCityDirector::SaveInteriors()
 // The wall ahead, close enough to be a door: what a hold-up or the shop needs too (still, upright, not a car or a person).
 bool ASunsetCityDirector::DoorAhead(FHitResult& H) const
 {
-	if (!PlayerPawn.Get()) return false;
-	FVector F = CamRot.Vector();
-	F.Z = 0.f;
-	F = F.GetSafeNormal();
-	if (F.IsNearlyZero()) return false;
-	FCollisionQueryParams Q(SCENE_QUERY_STAT(SunsetDoor), false, PlayerPawn.Get());
+	return WallAhead(H);
+}
+
+// Looked for along where the camera looks and then where the player faces, at chest and then waist height, first as a line of sight (the
+// Visibility channel), then as what stops you walking (the Pawn channel), then as any static or dynamic object: a building's walls can keep
+// their collision in a shell that lines of sight pass straight through, and then the first way finds nothing at any door.
+bool ASunsetCityDirector::WallAhead(FHitResult& H, bool bTell) const
+{
+	const APawn* Me = PlayerPawn.Get();
+	UWorld* W = GetWorld();
+	if (!Me || !W) return false;
+	FCollisionQueryParams Q(SCENE_QUERY_STAT(SunsetDoor), false, Me);
 	Q.AddIgnoredActor(this);
 	if (RoomActor) Q.AddIgnoredActor(RoomActor.Get());
-	const FVector A = PlayerEye - FVector(0, 0, 40);
-	return GetWorld()->LineTraceSingleByChannel(H, A, A + F * 250.f, ECC_Visibility, Q)
-		&& FMath::Abs(H.ImpactNormal.Z) < 0.35f && !Cast<APawn>(H.GetActor())
-		&& H.GetComponent() && H.GetComponent()->GetMobility() != EComponentMobility::Movable;
+	FCollisionObjectQueryParams Solid;
+	Solid.AddObjectTypesToQuery(ECC_WorldStatic);
+	Solid.AddObjectTypesToQuery(ECC_WorldDynamic);
+	FVector Ways[2] = { CamRot.Vector(), Me->GetActorForwardVector() };
+	for (FVector& V : Ways) { V.Z = 0.f; V = V.GetSafeNormal(); }
+	const float Drops[2] = { 40.f, 90.f };          // (below the eyes: chest, then waist)
+	FString Seen;
+	for (int32 How = 0; How < 3; ++How)
+	{
+		for (const FVector& Dir : Ways)
+		{
+			if (Dir.IsNearlyZero()) continue;
+			for (const float Drop : Drops)
+			{
+				const FVector From = PlayerEye - FVector(0, 0, Drop), To = From + Dir * 260.f;
+				FHitResult Got;
+				const bool bHit = How == 0 ? W->LineTraceSingleByChannel(Got, From, To, ECC_Visibility, Q)
+					: How == 1 ? W->LineTraceSingleByChannel(Got, From, To, ECC_Pawn, Q)
+					: W->LineTraceSingleByObjectType(Got, From, To, Solid, Q);
+				if (!bHit) continue;
+				UPrimitiveComponent* Part = Got.GetComponent();
+				const bool bWall = FMath::Abs(Got.ImpactNormal.Z) < 0.35f && !Cast<APawn>(Got.GetActor()) && Part && Part->GetMobility() != EComponentMobility::Movable;
+				if (bWall) { H = Got; return true; }
+				if (bTell && Seen.Len() < 600)
+					Seen += FString::Printf(TEXT(" [%s, %s, %s, up %.2f, %s]"), How == 0 ? TEXT("sight") : How == 1 ? TEXT("walking") : TEXT("object"),
+						*GetNameSafe(Got.GetActor()), Part ? *Part->GetCollisionProfileName().ToString() : TEXT("no part"), Got.ImpactNormal.Z,
+						Part && Part->GetMobility() == EComponentMobility::Movable ? TEXT("movable") : TEXT("fixed"));
+			}
+		}
+	}
+	if (bTell)
+	{
+		static int32 Told = 0;
+		if (Told++ < 20) UE_LOG(LogTemp, Log, TEXT("Sunset City: door check: no wall within 2.6 m at %s;%s"), *PlayerLoc.ToCompactString(), Seen.IsEmpty() ? TEXT(" nothing hit at all") : *Seen);
+	}
+	return false;
 }
 
 // E (the shop key). True when it was for a door or for something inside; false leaves it to the hold-up and the shop, as before.
@@ -257,7 +295,11 @@ bool ASunsetCityDirector::InteriorKey(APlayerController* PC)
 	const FIntPoint Cell = SunsetRooms::CellOf(H.ImpactPoint);
 	const int32 Place = SunsetRooms::PlaceOf(Cell);
 	const int32 Room = SunsetRooms::RoomOf(Place);
-	if (Room < 0 || !RoomReady.IsValidIndex(Room) || !RoomReady[Room]) return false;
+	if (Room < 0 || !RoomReady.IsValidIndex(Room) || !RoomReady[Room])
+	{
+		UE_LOG(LogTemp, Log, TEXT("Sunset City: door check: a wall (%s), but its room (%d) is not ready"), *GetNameSafe(H.GetActor()), Room);
+		return false;
+	}
 	if (Wanted > 0) { Note(TEXT("Not with the police after you: lose them first.")); return true; }
 	if (Hostage.IsValid()) { Note(TEXT("Let your hostage go first.")); return true; }
 	PendingCell = Cell;

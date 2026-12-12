@@ -400,17 +400,9 @@ void ASunsetCityDirector::HandleKeys(APlayerController* PC, float Real)
 void ASunsetCityDirector::StartHoldUp(APlayerController* PC)
 {
 	if (!bOnFoot || HoldUp >= 0.f || !PlayerPawn.Get()) return;
-	FVector F = CamRot.Vector();
-	F.Z = 0.f;
-	F = F.GetSafeNormal();
-	FCollisionQueryParams Q(SCENE_QUERY_STAT(SunsetShop), false, PlayerPawn.Get());
-	Q.AddIgnoredActor(this);
 	FHitResult H;
-	const FVector A = PlayerEye - FVector(0, 0, 40);
-	const bool bWall = GetWorld()->LineTraceSingleByChannel(H, A, A + F * 250.f, ECC_Visibility, Q)
-		&& FMath::Abs(H.ImpactNormal.Z) < 0.35f && !Cast<APawn>(H.GetActor())
-		&& H.GetComponent() && H.GetComponent()->GetMobility() != EComponentMobility::Movable;
-	if (!bWall) { Note(FString::Printf(TEXT("Walk up to a shop front, face it and press %s: with your fists to buy, with a gun out to hold it up."), *Controls.Label(ESunsetAct::HoldUp))); return; }
+	const bool bWall = WallAhead(H, true);          // (SunsetCityInteriors.cpp: the same check as for a door)
+	if (!bWall) { Note(FString::Printf(TEXT("Walk right up to a door or shop front, face it and press %s: with your fists to go in or buy, with a gun out to hold it up."), *Controls.Label(ESunsetAct::HoldUp))); return; }
 	if (Weapon == 0)
 	{
 		// with your fists: the shop (SunsetCityStreet.cpp)
