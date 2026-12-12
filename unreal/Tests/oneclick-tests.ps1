@@ -194,6 +194,22 @@ try {
     Check 'a game that did not run Sunset City''s part at all is the first thing it says, with the plugin''s lines' ($miss.Count -eq 1 -and $miss[0] -match 'did not run' -and $txt -match 'Unable to load plugin SunsetCityGame' -and $txt -match 'Built: version abc1234') ($miss -join ' | ')
     Remove-Item -LiteralPath $saved -Recurse -Force
 
+
+    Write-Host 'a build that ran out of memory'
+    $ml = Join-Path $tmp 'oom.log'
+    Set-Content -LiteralPath $ml -Value @('[8/20] Compile [x64] SunsetCityPadHid.cpp', 'c1xx: error C3859: Failed to create virtual memory for PCH', 'c1xx: note: the system returned code 1455: The paging file is too small for this operation to complete.', 'c1xx: fatal error C1076: compiler limit: internal heap limit reached')
+    $el = Join-Path $tmp 'err.log'
+    Set-Content -LiteralPath $el -Value @('SunsetCityPadHid.cpp(286,44): error C2065: ''TRUE'': undeclared identifier')
+    Check 'running out of memory is told apart from a mistake in the code' ((Test-BuildOutOfMemory $ml) -and -not (Test-BuildOutOfMemory $el) -and -not (Test-BuildOutOfMemory (Join-Path $tmp 'no such.log')))
+    $gp = Join-Path $tmp 'Gentle'
+    $gentle = Set-GentleBuild $gp
+    $gf = Join-Path $gp 'Saved\UnrealBuildTool\BuildConfiguration.xml'
+    $gx = [xml](Get-Content -Raw -LiteralPath $gf)
+    Check 'two at a time: City Sample''s own BuildConfiguration.xml, which UnrealBuildTool reads (two actions, not the Build Accelerator)' ($gentle -and $gx.DocumentElement.NamespaceURI -eq 'https://www.unrealengine.com/BuildConfiguration' -and $gx.Configuration.BuildConfiguration.MaxParallelActions -eq '2' -and $gx.Configuration.BuildConfiguration.bAllowUBALocalExecutor -eq 'false') ($gx.OuterXml)
+    Check 'it writes its own one again' (Set-GentleBuild $gp)
+    Set-Content -LiteralPath $gf -Value '<Configuration xmlns="https://www.unrealengine.com/BuildConfiguration"><BuildConfiguration><bUseUnityBuild>false</bUseUnityBuild></BuildConfiguration></Configuration>'
+    Check 'one that someone else wrote is left as it is' ((-not (Set-GentleBuild $gp)) -and ((Get-Content -Raw -LiteralPath $gf) -match 'bUseUnityBuild'))
+
     if ($env:OS -eq 'Windows_NT') {
         Write-Host 'all of it, with a made-up engine whose build only writes the plugin''s DLL (Windows only)'
         $eng = Join-Path $tmp 'UE_5.6'
@@ -236,6 +252,17 @@ try {
         $txt = ''
         if (Test-Path -LiteralPath $report) { $txt = Get-Content -Raw -LiteralPath $report }
         Check 'a failed build stops with a report on the desktop that has the error in it' ($rc -eq 1 -and $txt -match 'stopped at: building' -and $txt -match 'C2065') ('rc ' + $rc)
+        $cfg = Join-Path $cs 'Saved\UnrealBuildTool\BuildConfiguration.xml'
+        Remove-Item -LiteralPath $cfg -ErrorAction SilentlyContinue
+        $oom = @('echo c1xx: error C3859: Failed to create virtual memory for PCH', 'echo c1xx: note: the system returned code 1455: The paging file is too small for this operation to complete.', 'exit /b 6')
+        Set-Content -LiteralPath (Join-Path $eng 'Engine\Build\BatchFiles\Build.bat') -Value (@('@echo off', ('if exist "' + $cfg + '" goto ok')) + $oom + @(':ok', ('mkdir "' + $dllDir + '" 2>nul'), ('echo x > "' + $dllDir + '\UnrealEditor-SunsetCityGame.dll"'), 'exit /b 0'))
+        $rc = Invoke-Main | Select-Object -Last 1
+        Check 'out of memory while building: it builds again two at a time (City Sample''s own BuildConfiguration.xml) and goes on' ($rc -eq 0 -and (Test-Path -LiteralPath $cfg) -and (Test-Path -LiteralPath (Join-Path $env:SC_HOME 'build-out-of-memory.log'))) ('rc ' + $rc)
+        Set-Content -LiteralPath (Join-Path $eng 'Engine\Build\BatchFiles\Build.bat') -Value (@('@echo off') + $oom)
+        $rc = Invoke-Main | Select-Object -Last 1
+        $txt = ''
+        if (Test-Path -LiteralPath $report) { $txt = Get-Content -Raw -LiteralPath $report }
+        Check 'out of memory even two at a time: it stops and says how to let Windows make the paging file bigger' ($rc -eq 1 -and $txt -match 'paging file' -and $txt -match 'Automatically manage paging file size') ('rc ' + $rc)
         if (-not $hadReport) { Remove-Item -LiteralPath $report -ErrorAction SilentlyContinue }
     }
 } catch {

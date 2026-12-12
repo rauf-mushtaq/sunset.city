@@ -1055,6 +1055,37 @@ function Invoke-Build([string]$Engine, [string]$Target, [string]$UProject, [stri
     return $p.ExitCode
 }
 
+function Test-BuildOutOfMemory([string]$Log) {
+    # The compiler ran out of memory: too many compiling at once for Windows' paging file (C3859 "Failed to create virtual memory for PCH",
+    # Windows error 1455 "The paging file is too small", C1076 / C1060 out of heap space).
+    if (-not $Log -or -not (Test-Path -LiteralPath $Log)) { return $false }
+    try { return [bool](Select-String -LiteralPath $Log -Pattern 'C3859|C1076|C1060|paging file is too small|out of heap space' -Quiet) } catch { return $false }
+}
+
+function Set-GentleBuild([string]$ProjectDir) {
+    # City Sample's own UnrealBuildTool settings (Saved\UnrealBuildTool\BuildConfiguration.xml, read for City Sample's builds only): two compiles
+    # at a time, with UnrealBuildTool's own executor (MaxParallelActions applies to that one) instead of the Build Accelerator. Not if there is
+    # such a file already that this did not write. True if it is in place.
+    $folder = Join-Path $ProjectDir 'Saved\UnrealBuildTool'
+    $file = Join-Path $folder 'BuildConfiguration.xml'
+    $mark = 'Written by Sunset City'
+    if (Test-Path -LiteralPath $file) {
+        $had = [string](Get-Content -Raw -LiteralPath $file -ErrorAction SilentlyContinue)
+        if ($had -notmatch $mark) { return $false }
+    }
+    New-Item -ItemType Directory -Force -Path $folder | Out-Null
+    Set-Content -LiteralPath $file -Encoding ASCII -Value @(
+        '<?xml version="1.0" encoding="utf-8" ?>',
+        ('<!-- ' + $mark + ' after the compiler ran out of memory: two compiles at a time. Delete this file to go back to the usual. -->'),
+        '<Configuration xmlns="https://www.unrealengine.com/BuildConfiguration">',
+        '  <BuildConfiguration>',
+        '    <MaxParallelActions>2</MaxParallelActions>',
+        '    <bAllowUBALocalExecutor>false</bAllowUBALocalExecutor>',
+        '  </BuildConfiguration>',
+        '</Configuration>')
+    return $true
+}
+
 function Get-ReportPath { return (Join-Path ([Environment]::GetFolderPath('Desktop')) 'Sunset City - send this to Claude.txt') }
 
 function Write-Report([string]$Step, [string]$Message, [string]$Log, $Info) {
@@ -1289,6 +1320,16 @@ function Invoke-Main {
             Title ('Building ' + $target + ' with the plugin (the first time takes 10 to 40 minutes)')
             $log = Join-Path $ScHome 'build.log'
             $code = Invoke-Build $eng.Root $target $up $log
+            if ($code -ne 0 -and (Test-BuildOutOfMemory $log)) {
+                # (not a mistake in the code: Windows ran out of memory with many compiling at once. Again, two at a time; what built is kept.)
+                Copy-Item -LiteralPath $log -Destination (Join-Path $ScHome 'build-out-of-memory.log') -Force
+                if (Set-GentleBuild $dir) { Say 'Windows ran out of memory with many files compiling at once (its paging file is too small). Building the rest again, two at a time...' Yellow }
+                else { Say 'Windows ran out of memory with many files compiling at once (its paging file is too small). Building the rest again...' Yellow }
+                $code = Invoke-Build $eng.Root $target $up $log
+                if ($code -ne 0 -and (Test-BuildOutOfMemory $log)) {
+                    throw ('Windows ran out of memory for the compiler, even building two files at a time (Windows error 1455: the paging file is too small). Close other programs (browsers, games, launchers), make sure drive C: has 20 GB or more free, and let Windows size the paging file itself: Start, type "advanced system settings", Performance Settings, Advanced, Virtual memory, Change, tick "Automatically manage paging file size for all drives", OK, and restart the PC. Then double-click Sunset City again.')
+                }
+            }
             if ($code -ne 0) { throw ('The build stopped with code ' + $code + '.') }
             if (-not (Test-Path -LiteralPath $dll)) { throw ('The build finished but the plugin was not built (no ' + $dll + ').') }
             $State['Built'] = $fp
