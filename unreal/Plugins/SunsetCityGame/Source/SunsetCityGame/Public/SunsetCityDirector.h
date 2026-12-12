@@ -421,6 +421,7 @@ private:
 	int32 SlotTry = 0;                           // (which of the slot names the character's animation has: found by trying them, see UpdateAnims)
 	float SlotProbe = -1.f;
 	bool bNoSlot = false;
+	bool bToldNoArmed = false;                   // (said once why a gun has no animations)
 	FString HoldKey;
 	bool bOrigOrient = true, bOrigDesired = false, bOrigYaw = false;
 	float ArmedPause = 0.f;                      // (after C, the key for cars: City Sample's own animation is back while it gets in)

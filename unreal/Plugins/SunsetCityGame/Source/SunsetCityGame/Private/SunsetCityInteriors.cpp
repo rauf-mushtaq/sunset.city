@@ -230,14 +230,29 @@ bool ASunsetCityDirector::DoorAhead(FHitResult& H) const
 
 namespace SunsetRooms
 {
+	// What was hit, for the note and the log: its actor's name, or the city's fixed scenery when it has none.
+	static FString WhatIs(const FHitResult& Got)
+	{
+		if (const AActor* Thing = Got.GetActor()) return Thing->GetName().Left(60);
+		return Got.GetComponent() ? GetNameSafe(Got.GetComponent()).Left(60) : FString(TEXT("the city's fixed scenery"));
+	}
+
 	// What can be a door: upright, not a person or a car, not something loose, and not small (a bin, a parking meter). Not: why not, if not.
 	// (Whether a thing can move is not asked: City Sample's buildings can be made movable, and then no door was ever found.)
-	static bool WallLike(const FHitResult& Got, FString& Not)
+	// Something solid with no part or actor behind it is the city's fixed scenery: in Unreal 5.6 City Sample's buildings can come in as bare
+	// collision with no object of their own (so every door was turned down as "not a thing"). Its size cannot be asked, so it counts when it is
+	// head-high (bTall: something was hit at head height that way too), which a bin or a bollard is not.
+	static bool WallLike(const FHitResult& Got, bool bTall, FString& Not)
 	{
 		const AActor* Thing = Got.GetActor();
 		const UPrimitiveComponent* Part = Got.GetComponent();
-		if (!Part) { Not = TEXT("not a thing"); return false; }
 		if (FMath::Abs(Got.ImpactNormal.Z) >= 0.5f) { Not = TEXT("a step, a slope or the ground"); return false; }
+		if (!Part && !Thing)
+		{
+			if (!bTall) Not = TEXT("something low that is part of the city's fixed scenery");
+			return bTall;
+		}
+		if (!Part) { Not = TEXT("a thing with no solid part"); return false; }
 		if (Cast<APawn>(Thing) || (Thing && Thing->FindComponentByClass<UChaosVehicleMovementComponent>())) { Not = TEXT("a person or a car"); return false; }
 		if (Part->IsSimulatingPhysics()) { Not = TEXT("loose"); return false; }
 		const FVector Size = Part->Bounds.BoxExtent;
@@ -292,9 +307,10 @@ bool ASunsetCityDirector::WallAhead(FHitResult& H, bool bTell, FString* Why) con
 		const float Ahead = float(FMath::Max(FVector::DotProduct(Dir, Looks), FVector::DotProduct(Dir, Faces)));
 		if (Ahead < -0.2f) continue;          // (not behind)
 		const float Reach = Ahead > 0.64f ? 300.f : 150.f;
-		for (const float Up : Heights)
+		float HeadHigh = TNumericLimits<float>::Max();          // (how far away something was hit at head height, this way)
+		for (int32 Level = 0; Level < 3; ++Level)
 		{
-			const FVector From(PlayerLoc.X, PlayerLoc.Y, PlayerLoc.Z + Up);
+			const FVector From(PlayerLoc.X, PlayerLoc.Y, PlayerLoc.Z + Heights[Level]);
 			const FVector To = From + Dir * Reach;
 			for (int32 How = 0; How < 3; ++How)
 			{
@@ -303,8 +319,9 @@ bool ASunsetCityDirector::WallAhead(FHitResult& H, bool bTell, FString* Why) con
 					: How == 1 ? W->LineTraceSingleByObjectType(Got, From, To, Solid, Q)
 					: W->LineTraceSingleByChannel(Got, From, To, ECC_Visibility, Q);
 				if (!bHit) continue;
+				if (Level == 0) HeadHigh = FMath::Min(HeadHigh, Got.Distance);
 				FString Not;
-				if (SunsetRooms::WallLike(Got, Not))
+				if (SunsetRooms::WallLike(Got, Level == 0 || HeadHigh < Got.Distance + 60.f, Not))
 				{
 					const float Score = Got.Distance - 100.f * Ahead;
 					if (Score < BestScore) { BestScore = Score; H = Got; bFound = true; }
@@ -312,7 +329,7 @@ bool ASunsetCityDirector::WallAhead(FHitResult& H, bool bTell, FString* Why) con
 				else if (Got.Distance < NearestOther)
 				{
 					NearestOther = Got.Distance;
-					Other = FString::Printf(TEXT("the nearest thing, %.1f m away, was %s: %s"), Got.Distance / 100.f, *GetNameSafe(Got.GetActor()).Left(40), *Not);
+					Other = FString::Printf(TEXT("the nearest thing, %.1f m away, was %s: %s"), Got.Distance / 100.f, *SunsetRooms::WhatIs(Got), *Not);
 				}
 			}
 		}
@@ -328,8 +345,8 @@ bool ASunsetCityDirector::WallAhead(FHitResult& H, bool bTell, FString* Why) con
 		bFound = true;
 		bByBump = true;
 	}
-	const FString Said = bByBump ? FString::Printf(TEXT("the wall you walked into, %s"), *GetNameSafe(H.GetActor()).Left(60))
-		: bFound ? FString::Printf(TEXT("a wall, %s, %.1f m away"), *GetNameSafe(H.GetActor()).Left(60), H.Distance / 100.f)
+	const FString Said = bByBump ? FString::Printf(TEXT("the wall you walked into, %s"), *SunsetRooms::WhatIs(H))
+		: bFound ? FString::Printf(TEXT("a wall, %s, %.1f m away"), *SunsetRooms::WhatIs(H), H.Distance / 100.f)
 		: Other.IsEmpty() ? FString(TEXT("nothing solid within 3 m ahead or 1.5 m to the side; walk into the wall, then press it")) : Other;
 	if (Why) *Why = Said;
 	if (bTell)

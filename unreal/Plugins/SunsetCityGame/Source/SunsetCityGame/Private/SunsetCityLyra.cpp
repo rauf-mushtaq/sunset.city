@@ -327,6 +327,18 @@ void ASunsetCityDirector::UpdateArmed()
 	Set.Dir[2] = Get(TEXT("Left"));
 	Set.Dir[3] = Get(TEXT("Right"));
 	const bool bWant = M && bOnFoot && !bOtherPawn && ArmedPause <= 0.f && Weapon >= 1 && Weapon <= 4 && (Set.Idle || Set.Dir[0]) && C->GetMesh()->GetAnimInstance();
+	if (M && bOnFoot && !bOtherPawn && Weapon >= 1 && Weapon <= 4 && !Set.Idle && !Set.Dir[0] && !bToldNoArmed)
+	{
+		// (a gun out with no animations to hold it by: say why, once a game, where it is seen)
+		bToldNoArmed = true;
+		const FString Why = !bLyraList
+			? FString(TEXT("Lyra Starter Game was not on this PC when the game was set up. It is free: Epic Games Launcher, Fab Library, \"Lyra Starter Game\", Create Project (for Unreal 5.6), then close the game and double-click Sunset City again"))
+			: LyraListed == 0 ? FString(TEXT("Lyra was found, but not the animations the game wants from it. Close the game, double-click Sunset City and send what it says"))
+			: FString::Printf(TEXT("%d of the %d things copied in from Lyra did not load. Close the game, double-click Sunset City and send what it says"), LyraNotLoaded + LyraWrongKind, LyraListed);
+		Note(TEXT("No gun animations: ") + Why + TEXT("."));
+		Hud.SmallTime = 14.f;
+		UE_LOG(LogTemp, Warning, TEXT("Sunset City: no armed animation for the %s: %s (Lyra list %s, %d listed, %d loaded)"), W, *Why, bLyraList ? TEXT("there") : TEXT("missing"), LyraListed, Lyra.Num());
+	}
 
 	USunsetArmedAnim* A = ArmedAnim();
 	if (A && (!bWant || ArmedChar.Get() != C)) { Disarm(); A = nullptr; }
