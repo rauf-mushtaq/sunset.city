@@ -1220,6 +1220,14 @@ function Write-Checkup([string]$UProject, [string]$ScHome, [string]$OutFile = ''
         foreach ($h in @(Select-String -LiteralPath $gl -Pattern 'Command ?Line:|LoadMap:|SunsetCityGame' -ErrorAction SilentlyContinue | Select-Object -First 20)) { & $add ('  ' + $h.Line) }
         $hits = @(Select-String -LiteralPath $gl -Pattern 'Sunset City' -SimpleMatch -ErrorAction SilentlyContinue | Select-Object -First 120)
         foreach ($h in $hits) { & $add ('  ' + $h.Line) }
+        if ($hits.Count -ge 120) {
+            # the rooms are built well into the game: their lines, if the first 120 did not reach them
+            $after = $hits[-1].LineNumber
+            $rooms = @(Select-String -LiteralPath $gl -Pattern 'Sunset City interiors: ' -SimpleMatch -ErrorAction SilentlyContinue | Where-Object { $_.LineNumber -gt $after } | Select-Object -First 80)
+            if ($rooms.Count -gt 0) { & $add '  (and the rooms built later:)' }
+            foreach ($h in $rooms) { & $add ('  ' + $h.Line) }
+            $hits += $rooms
+        }
         if ($hits.Count -eq 0) {
             $missing.Add('The last game did not run Sunset City''s part at all (its log has no "Sunset City" lines): the plugin was not loaded, or the game was not started on City Sample''s city. Its log''s first lines are below.')
             foreach ($l in @(Get-Content -LiteralPath $gl -TotalCount 40 -ErrorAction SilentlyContinue)) { & $add ('  | ' + $l) }
@@ -1232,7 +1240,7 @@ function Write-Checkup([string]$UProject, [string]$ScHome, [string]$OutFile = ''
         }
         $fails = @(Select-String -LiteralPath $gl -Pattern 'Failed to (load|find) .*(/Game/(Characters|Weapons|Animations|Animation|SunsetCity|Audio|Effects)|SunsetCity)' -ErrorAction SilentlyContinue | Select-Object -First 25)
         foreach ($h in $fails) { & $add ('  ' + $h.Line) }
-        $bad = @($hits | Where-Object { $_.Line -match 'could not be loaded|wrong kind|not there|left out|no room out of sight|is not one of City Sample' })
+        $bad = @($hits | Where-Object { $_.Line -match 'could not be loaded|wrong kind|not there|left out|no room out of sight|is not one of City Sample|plain walls instead|drawable NO' })
         if ($bad.Count -gt 0) { $missing.Add('The last game could not load or use everything it wanted (' + $bad.Count + ' lines about it below, under "The last game").') }
     } else {
         & $add '--- The last game: no log of it (not played yet since the logs were cleared)'

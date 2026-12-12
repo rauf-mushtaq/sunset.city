@@ -728,7 +728,11 @@ void ASunsetCityDirector::BuildRoom(int32 Room)
 	};
 
 	// the walls, the floor, the ceiling and what is built in: one mesh each, in the room's own frame
+	static int32 Told = 0;
+	const bool bTell = Told++ < 2;          // (each piece in the log, the first two times a room is built)
 	int32 Pieces = 0;
+	TArray<UStaticMeshComponent*> Shell;
+	FBox Span(ForceInit);
 	for (int32 i = 0; i < R.NumPieces; ++i)
 	{
 		UStaticMesh* M = Mesh(R.Pieces[i]);
@@ -738,7 +742,53 @@ void ASunsetCityDirector::BuildRoom(int32 Room)
 		C->SetCollisionEnabled(ECollisionEnabled::NoCollision);
 		C->SetCanEverAffectNavigation(false);
 		Put(C, EComponentMobility::Movable);
+		Shell.Add(C);
+		const FBox B = M->GetBoundingBox();
+		Span += B;
 		++Pieces;
+		if (bTell)
+		{
+			const UMaterialInterface* Mat = M->GetMaterial(0);
+			UE_LOG(LogTemp, Log, TEXT("Sunset City interiors: piece %s: %s to %s, drawable %s, material %s"), *SunsetRooms::Str(R.Pieces[i]),
+				*B.Min.ToCompactString(), *B.Max.ToCompactString(), M->HasValidRenderData() ? TEXT("yes") : TEXT("NO"), *GetNameSafe(Mat));
+		}
+	}
+
+	// Together the pieces should fill the room's box (x 0 to its length, y either side of 0, z 0 to its height). Too few of them, or somewhere
+	// else (an import that turned or moved them): plain walls, floor and ceiling stand in, so the room is never lights in a black void, and the
+	// log says what was wrong.
+	const FBox Want(FVector(0.0, -R.SizeY * 0.5, 0.0), FVector(R.SizeX, R.SizeY * 0.5, R.SizeZ));
+	const double Off = Span.IsValid ? FMath::Max((Span.Min - Want.Min).GetAbsMax(), (Span.Max - Want.Max).GetAbsMax()) : -1.0;
+	const bool bShell = Pieces * 10 >= R.NumPieces * 8 && Span.IsValid && Off < 150.0;
+	UE_LOG(LogTemp, Log, TEXT("Sunset City interiors: %s: %d of %d pieces, together %s to %s (the room is %s to %s)%s"), *SunsetRooms::Str(R.Name), Pieces, R.NumPieces,
+		Span.IsValid ? *Span.Min.ToCompactString() : TEXT("-"), Span.IsValid ? *Span.Max.ToCompactString() : TEXT("-"), *Want.Min.ToCompactString(), *Want.Max.ToCompactString(),
+		bShell ? TEXT("") : TEXT(": not right, so plain walls instead"));
+	if (!bShell)
+	{
+		for (UStaticMeshComponent* C : Shell) C->SetVisibility(false);
+		UMaterialInterface* Plain = LoadObject<UMaterialInterface>(nullptr, TEXT("/Engine/BasicShapes/BasicShapeMaterial.BasicShapeMaterial"));
+		const double T = 20.0, X = R.SizeX, Y = R.SizeY * 0.5, Z = R.SizeZ;
+		auto Slab = [&](const FVector& Lo, const FVector& Hi, const FLinearColor& Colour)
+		{
+			UStaticMeshComponent* C = NewObject<UStaticMeshComponent>(A);
+			C->SetStaticMesh(Cube);
+			C->SetRelativeLocation((Lo + Hi) * 0.5);
+			C->SetRelativeScale3D((Hi - Lo) / 100.0);
+			if (UMaterialInstanceDynamic* D = SunsetRooms::Tint(Plain, C, Colour)) C->SetMaterial(0, D);
+			C->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+			C->SetCanEverAffectNavigation(false);
+			Put(C, EComponentMobility::Movable);
+		};
+		const FLinearColor WallColour(0.62f, 0.58f, 0.52f), FloorColour(0.22f, 0.21f, 0.2f), CeilingColour(0.8f, 0.8f, 0.78f);
+		Slab(FVector(-T, -Y - T, -T), FVector(X + T, Y + T, 0.0), FloorColour);
+		Slab(FVector(-T, -Y - T, Z), FVector(X + T, Y + T, Z + T), CeilingColour);
+		Slab(FVector(-T, -Y - T, 0.0), FVector(0.0, Y + T, Z), WallColour);
+		Slab(FVector(X, -Y - T, 0.0), FVector(X + T, Y + T, Z), WallColour);
+		Slab(FVector(0.0, -Y - T, 0.0), FVector(X, -Y, Z), WallColour);
+		Slab(FVector(0.0, Y, 0.0), FVector(X, Y + T, Z), WallColour);
+		Note(FString::Printf(TEXT("This room's own walls and floor did not come in right (%d of %d, see the log), so plain ones stand in. Close the game, double-click Sunset City and send the checkup to have it fixed."),
+			Pieces, R.NumPieces));
+		Hud.SmallTime = 12.f;
 	}
 
 	// the furniture and everything on the shelves: one set of copies for each model
@@ -760,7 +810,17 @@ void ASunsetCityDirector::BuildRoom(int32 Room)
 		I->AddInstance(FTransform(FRotator(0.f, P.Yaw, 0.f), FVector(P.X, P.Y, P.Z), FVector(P.SX, P.SY, P.SZ)));
 		++Things;
 	}
-	for (const TPair<FString, UInstancedStaticMeshComponent*>& S : Sets) Put(S.Value, EComponentMobility::Movable);
+	for (const TPair<FString, UInstancedStaticMeshComponent*>& S : Sets)
+	{
+		Put(S.Value, EComponentMobility::Movable);
+		if (bTell)
+		{
+			const UStaticMesh* M = S.Value->GetStaticMesh();
+			const FBox B = M ? M->GetBoundingBox() : FBox(ForceInit);
+			UE_LOG(LogTemp, Log, TEXT("Sunset City interiors: model %s: %d placed, size %s, drawable %s"), *S.Key, S.Value->GetInstanceCount(),
+				B.IsValid ? *B.GetSize().ToCompactString() : TEXT("-"), M && M->HasValidRenderData() ? TEXT("yes") : TEXT("NO"));
+		}
+	}
 
 	// what stops you: the walls (the camera too) and the furniture (not the camera)
 	for (int32 i = 0; i < R.NumBlocks; ++i)
