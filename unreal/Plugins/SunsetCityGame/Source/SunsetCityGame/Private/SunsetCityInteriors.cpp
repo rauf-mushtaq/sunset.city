@@ -317,16 +317,49 @@ bool ASunsetCityDirector::WallAhead(FHitResult& H, bool bTell, FString* Why) con
 			}
 		}
 	}
-	const FString Said = bFound ? FString::Printf(TEXT("a wall, %s, %.1f m away"), *GetNameSafe(H.GetActor()).Left(60), H.Distance / 100.f)
-		: Other.IsEmpty() ? FString(TEXT("nothing solid within 3 m ahead or 1.5 m to the side")) : Other;
+	// Nothing found by looking: the wall the player last walked into, if that was a moment ago and it is still right by them. (The player's
+	// own movement says what stopped it, so this works whatever the building's collision is made of.)
+	const double BumpAge = W->GetTimeSeconds() - LastBumpTime;
+	const float BumpReach = (Cap ? Cap->GetScaledCapsuleRadius() : 40.f) + 60.f;
+	bool bByBump = false;
+	if (!bFound && LastBump.bBlockingHit && BumpAge < 2.0 && FVector::Dist2D(LastBump.ImpactPoint, PlayerLoc) < BumpReach)
+	{
+		H = LastBump;
+		bFound = true;
+		bByBump = true;
+	}
+	const FString Said = bByBump ? FString::Printf(TEXT("the wall you walked into, %s"), *GetNameSafe(H.GetActor()).Left(60))
+		: bFound ? FString::Printf(TEXT("a wall, %s, %.1f m away"), *GetNameSafe(H.GetActor()).Left(60), H.Distance / 100.f)
+		: Other.IsEmpty() ? FString(TEXT("nothing solid within 3 m ahead or 1.5 m to the side; walk into the wall, then press it")) : Other;
 	if (Why) *Why = Said;
 	if (bTell)
 	{
 		static int32 Told = 0;
-		if (Told++ < 40) UE_LOG(LogTemp, Log, TEXT("Sunset City: door check at %s (walking collision: channel %d%s): %s"), *PlayerLoc.ToCompactString(), int32(StopsChannel),
-			Cap ? TEXT("") : TEXT(", no capsule"), *Said);
+		if (Told++ < 40)
+		{
+			// (and what the player last walked into, however long ago: what a building's collision is, if the looking finds nothing)
+			const UPrimitiveComponent* BumpPart = LastBump.GetComponent();
+			const FString Bumped = !LastBump.bBlockingHit ? FString(TEXT("nothing yet"))
+				: FString::Printf(TEXT("%s (%s, type %d, profile %s, %s, size %s) %.1f s ago, %.0f cm away"), *GetNameSafe(LastBump.GetActor()), *GetNameSafe(BumpPart),
+					BumpPart ? int32(BumpPart->GetCollisionObjectType()) : -1, BumpPart ? *BumpPart->GetCollisionProfileName().ToString() : TEXT("-"),
+					BumpPart && BumpPart->GetMobility() == EComponentMobility::Movable ? TEXT("movable") : TEXT("fixed"),
+					BumpPart ? *(BumpPart->Bounds.BoxExtent * 2.0).ToCompactString() : TEXT("-"), BumpAge, FVector::Dist2D(LastBump.ImpactPoint, PlayerLoc));
+			UE_LOG(LogTemp, Log, TEXT("Sunset City: door check at %s (walking collision: channel %d%s): %s. Last walked into: %s"), *PlayerLoc.ToCompactString(),
+				int32(StopsChannel), Cap ? TEXT("") : TEXT(", no capsule"), *Said, *Bumped);
+		}
 	}
 	return bFound;
+}
+
+void ASunsetCityDirector::PlayerBumped(AActor* SelfActor, AActor* OtherActor, FVector, const FHitResult& Hit)
+{
+	UWorld* W = GetWorld();
+	if (!W || !SelfActor || SelfActor != PlayerPawn.Get()) return;
+	if (FMath::Abs(Hit.ImpactNormal.Z) >= 0.5f) return;          // (the ground, a step, a slope)
+	if (Cast<APawn>(OtherActor) || (OtherActor && OtherActor->FindComponentByClass<UChaosVehicleMovementComponent>())) return;          // (a person, a car)
+	if (const UPrimitiveComponent* Part = Hit.GetComponent()) { if (Part->IsSimulatingPhysics()) return; }          // (something loose)
+	LastBump = Hit;
+	LastBumpTime = W->GetTimeSeconds();
 }
 
 // E (the shop key). True when it was for a door or for something inside; false leaves it to the hold-up and the shop, as before.

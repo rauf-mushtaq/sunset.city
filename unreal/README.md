@@ -133,7 +133,7 @@ It picks each file by what it is as well as by its name (a gun must be a skeleta
 
 ### Inside
 
-Walk up to a building's door (or any wall at street level) on foot, with no gun out, and press **E**: facing it (up to about 3 m away) or right beside it (about 1.5 m). The bottom of the screen says what it is when you stand still there. The screen goes dark and you are in. If it says *Go right up to a building's door* instead, the end of that note says what the door check found nearest (a step, a car, something too small, or nothing solid): send a picture of it. Each place is always the same kind of room: about half are shops, the rest apartments, boxing gyms and garages. Inside, stand at something and press **E**; the door you came in by takes you back out where you were. Not while the police are after you, or holding a hostage.
+Walk up to a building's door (or any wall at street level) on foot, with no gun out, and press **E**: facing it (up to about 3 m away) or right beside it (about 1.5 m), or just after walking into its wall. The bottom of the screen says what it is when you stand still there. The screen goes dark and you are in. If it says *Go right up to a building's door* instead, the end of that note says what the door check found nearest (a step, a car, something too small, or nothing solid): send a picture of it. Each place is always the same kind of room: about half are shops, the rest apartments, boxing gyms and garages. Inside, stand at something and press **E**; the door you came in by takes you back out where you were. Not while the police are after you, or holding a hostage.
 
 | Room | What you can do |
 |---|---|

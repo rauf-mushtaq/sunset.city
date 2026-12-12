@@ -309,6 +309,8 @@ private:
 	// A wall, door or shop front in front of the player on foot or right beside them (what E / D-pad up is for). Why: what was found, or what
 	// was nearest when there is no wall (for the note on the screen). bTell: say it in the log too (once a key press, for the checkup).
 	bool WallAhead(FHitResult& Out, bool bTell = false, FString* Why = nullptr) const;
+	// What the player walks into, as their own movement reports it (whatever a building's collision is made of): WallAhead's last resort.
+	UFUNCTION() void PlayerBumped(AActor* SelfActor, AActor* OtherActor, FVector NormalImpulse, const FHitResult& Hit);
 	void StartDoor(APlayerController* PC, int32 Room, int32 Phase);
 	bool GoIn(APlayerController* PC, int32 Room);
 	void GoOut(APlayerController* PC);
@@ -353,6 +355,9 @@ private:
 	UPROPERTY() TObjectPtr<UMaterialInterface> GlowAdd = nullptr;       // unlit, added on top: tracers
 	UPROPERTY() TObjectPtr<USunsetCitySynth> PlayerGun = nullptr;
 	UPROPERTY() TObjectPtr<APawn> PlayerPawn = nullptr;
+	TWeakObjectPtr<AActor> BumpWatched;          // (the pawn PlayerBumped hears from)
+	FHitResult LastBump;                         // (the wall the player last walked into, and when)
+	double LastBumpTime = -100.0;
 	UPROPERTY() TArray<FSunsetPerson> People;
 	UPROPERTY() TArray<FSunsetProjectile> Projectiles;
 	UPROPERTY() TArray<FSunsetBlast> Blasts;

@@ -169,6 +169,7 @@ void ASunsetCityDirector::BeginPlay()
 void ASunsetCityDirector::EndPlay(const EEndPlayReason::Type Reason)
 {
 	EndInteriorNow();
+	if (AActor* Watched = BumpWatched.Get()) Watched->OnActorHit.RemoveDynamic(this, &ASunsetCityDirector::PlayerBumped);
 	Disarm();
 	if (MenuKind != 0) CloseMenu(nullptr);
 	SaveProgress();
@@ -330,6 +331,12 @@ void ASunsetCityDirector::ReadPlayer(APlayerController* PC)
 	APawn* P = PC->GetPawn();
 	PlayerPawn = P;
 	if (!P) { bOnFoot = false; bInCar = false; bOtherPawn = true; return; }
+	if (BumpWatched.Get() != P)
+	{
+		// (what the player walks into: SunsetCityInteriors.cpp, for the doors)
+		P->OnActorHit.AddUniqueDynamic(this, &ASunsetCityDirector::PlayerBumped);
+		BumpWatched = P;
+	}
 	PlayerLoc = P->GetActorLocation();
 	PlayerVel = P->GetVelocity();
 	bInCar = P->FindComponentByClass<UChaosVehicleMovementComponent>() != nullptr;
