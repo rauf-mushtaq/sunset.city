@@ -242,7 +242,9 @@ void FSunsetControls::Gather()
 
 // ------------------------------------------------------------------------------------------------------------------------ the screen
 
-int32 FSunsetControls::NumRows() const { return Page == 0 ? FirstAct + NumActs + 1 : CsRows.Num() + 1; }
+// The main page's rows: the graphics, the button names, the actions, then City Sample's page, everything back, and done.
+// City Sample's page: its controls, then all of them back, and back to the main page.
+int32 FSunsetControls::NumRows() const { return Page == 0 ? FirstAct + NumActs + 3 : CsRows.Num() + 2; }
 
 void FSunsetControls::Build()
 {
@@ -253,26 +255,39 @@ void FSunsetControls::Build()
 	auto Pick = [&](int32 Index) { if (Sel++ == Row) Cursor = Index; };
 	if (Page == 0)
 	{
-		FSunsetControlsLine& H = Add(TEXT(""), true, false);
-		H.NumCells = 3; H.Cells[0] = TEXT("KEY"); H.Cells[1] = TEXT("KEY 2"); H.Cells[2] = bPs ? TEXT("PS5 CONTROLLER") : TEXT("CONTROLLER");
 		{
-			FSunsetControlsLine& L = Add(TEXT("Controller button names"), false, true);
-			L.NumCells = 1; L.Cells[0] = bPs ? TEXT("PlayStation") : TEXT("Xbox");
+			FSunsetControlsLine& L = Add(TEXT("Graphics"), false, true);
+			L.NumCells = 1; L.Cells[0] = FString::Printf(TEXT("<   %s   >"), FSunsetCityGraphics::Name(FSunsetCityGraphics::Saved()));
 			Pick(Lines.Num() - 1);
 		}
 		{
-			FSunsetControlsLine& L = Add(TEXT("Graphics (Fast, Ultra, Cinematic)"), false, true);
-			L.NumCells = 1; L.Cells[0] = FSunsetCityGraphics::Name(FSunsetCityGraphics::Saved());
+			FSunsetControlsLine& L = Add(TEXT("Controller buttons named"), false, true);
+			L.NumCells = 1; L.Cells[0] = bPs ? TEXT("<   PlayStation   >") : TEXT("<   Xbox   >");
 			Pick(Lines.Num() - 1);
 		}
+		FSunsetControlsLine& H = Add(TEXT("CONTROLS"), true, false);
+		H.NumCells = 2; H.Cells[0] = TEXT("KEY"); H.Cells[1] = TEXT("CONTROLLER");
 		for (int32 i = 0; i < NumActs; ++i)
 		{
 			FSunsetControlsLine& L = Add(Def(i).Name, false, true);
-			L.NumCells = 3;
-			for (int32 s = 0; s < 3; ++s) L.Cells[s] = bWaiting && Row == i + FirstAct && Col == s ? FString(TEXT("press...")) : KeyName(Keys[i][s]);
+			L.NumCells = 2;
+			if (bWaiting && Row == i + FirstAct) { L.Cells[0] = TEXT("press a key"); L.Cells[1] = TEXT("or a button"); }
+			else
+			{
+				// (a second key, if it has one, is shown with the first: F1 / H)
+				TArray<FString> Ks;
+				for (int32 s = 0; s < 2; ++s) if (Keys[i][s].IsValid()) Ks.Add(KeyName(Keys[i][s]));
+				L.Cells[0] = Ks.Num() ? FString::Join(Ks, TEXT(" / ")) : FString(TEXT("-"));
+				L.Cells[1] = KeyName(Keys[i][2]);
+			}
 			Pick(Lines.Num() - 1);
 		}
-		Add(TEXT("Put them all back as they came"), false, true);
+		Add(FString(), true, false);          // (a gap)
+		Add(TEXT("City Sample's own controls (walking, driving, the drone)   >"), false, true);
+		Pick(Lines.Num() - 1);
+		Add(TEXT("Put everything back as it came"), false, true);
+		Pick(Lines.Num() - 1);
+		Add(TEXT("Done"), false, true);
 		Pick(Lines.Num() - 1);
 	}
 	else
@@ -289,14 +304,17 @@ void FSunsetControls::Build()
 			Pick(Lines.Num() - 1);
 		}
 		if (CsRows.Num() == 0) Add(TEXT("(City Sample's controls are not loaded yet: walk or drive a little, then look again)"), false, false);
+		Add(FString(), true, false);
 		Add(TEXT("Put City Sample's all back as they came"), false, true);
+		Pick(Lines.Num() - 1);
+		Add(TEXT("<   Back"), false, true);
 		Pick(Lines.Num() - 1);
 	}
 }
 
 void FSunsetControls::Open(APlayerController* PC)
 {
-	bOpen = true; bWaiting = false; Page = 0; Row = 0; Col = 0;
+	bOpen = true; bWaiting = false; Page = 0; Row = 0;
 	Gather();
 	if (PC) UGameplayStatics::SetGamePaused(PC, true);
 	Note(TEXT(""));
@@ -317,17 +335,18 @@ void FSunsetControls::Assign(APlayerController* PC, const FKey& K)
 	{
 		const int32 A = Row - FirstAct;
 		if (A < 0 || A >= NumActs) return;
-		const bool bPad = Col == 2;
-		if (K.IsGamepadKey() != bPad) { Note(bPad ? TEXT("That one is for a controller button") : TEXT("That one is for a key (the controller button is in the last column)")); return; }
+		// a button goes in the controller's column; a key (or a mouse button) is the action's key, the only one it has now
+		const int32 Slot = K.IsGamepadKey() ? 2 : 0;
 		TArray<FString> Took;
 		for (int32 i = 0; i < NumActs; ++i)
 			for (int32 s = 0; s < 3; ++s)
-				if ((i != A || s != Col) && Keys[i][s] == K) { Keys[i][s] = FKey(); Took.AddUnique(Def(i).Name); }
-		Keys[A][Col] = K;
+				if (Keys[i][s] == K && (i != A || s != Slot)) { Keys[i][s] = FKey(); if (i != A) Took.AddUnique(Def(i).Name); }
+		Keys[A][Slot] = K;
+		if (Slot == 0) Keys[A][1] = FKey();
 		FString Also;
 		for (const FCsRow& R : CsRows) if (R.Key == K) { Also = R.Name; break; }
 		Note(Took.Num() ? FString::Printf(TEXT("%s was taken from: %s"), *KeyName(K), *FString::Join(Took, TEXT(", ")))
-			: Also.Len() ? FString::Printf(TEXT("%s also does City Sample's \"%s\" (change that on the next page if they clash)"), *KeyName(K), *Also) : FString());
+			: Also.Len() ? FString::Printf(TEXT("%s also does City Sample's \"%s\" (change that under City Sample's own controls if they clash)"), *KeyName(K), *Also) : FString());
 	}
 	else
 	{
@@ -380,52 +399,52 @@ bool FSunsetControls::Tick(APlayerController* PC)
 		return true;
 	}
 
+	// Up and down pick a line; Enter (Cross) changes it; left and right change the graphics and the button names; Backspace (Circle) goes
+	// back from City Sample's page, or closes; M closes.
 	const int32 N = NumRows();
 	if (P(EKeys::Up) || P(EKeys::Gamepad_DPad_Up) || P(EKeys::Gamepad_LeftStick_Up) || P(EKeys::W)) Row = (Row + N - 1) % N;
 	if (P(EKeys::Down) || P(EKeys::Gamepad_DPad_Down) || P(EKeys::Gamepad_LeftStick_Down) || P(EKeys::S)) Row = (Row + 1) % N;
 	if (P(EKeys::PageUp) || P(EKeys::Gamepad_LeftTrigger)) Row = FMath::Max(0, Row - 12);
 	if (P(EKeys::PageDown) || P(EKeys::Gamepad_RightTrigger)) Row = FMath::Min(N - 1, Row + 12);
-	if (P(EKeys::Left) || P(EKeys::Gamepad_DPad_Left) || P(EKeys::Gamepad_LeftStick_Left) || P(EKeys::A)) Col = FMath::Max(0, Col - 1);
-	if (P(EKeys::Right) || P(EKeys::Gamepad_DPad_Right) || P(EKeys::Gamepad_LeftStick_Right) || P(EKeys::D)) Col = FMath::Min(Page == 0 ? 2 : 0, Col + 1);
-	if (P(EKeys::Tab) || P(EKeys::Gamepad_LeftShoulder) || P(EKeys::Gamepad_RightShoulder))
-	{
-		Page = 1 - Page; Row = 0; Col = 0;
-		if (Page == 1) Gather();
-	}
-	if (Page == 1) Col = 0;
-	const bool bLast = Row == N - 1;
+	const bool bLeft = P(EKeys::Left) || P(EKeys::Gamepad_DPad_Left) || P(EKeys::Gamepad_LeftStick_Left) || P(EKeys::A);
+	const bool bRight = P(EKeys::Right) || P(EKeys::Gamepad_DPad_Right) || P(EKeys::Gamepad_LeftStick_Right) || P(EKeys::D);
+	const bool bOk = P(EKeys::Enter) || P(EKeys::SpaceBar) || P(EKeys::Gamepad_FaceButton_Bottom);
+	const bool bBack = P(EKeys::BackSpace) || P(EKeys::Gamepad_FaceButton_Right);
+	const int32 CsLine = FirstAct + NumActs;          // (the main page's line for City Sample's page; everything back and done follow it)
 
-	if (P(EKeys::Enter) || P(EKeys::SpaceBar) || P(EKeys::Gamepad_FaceButton_Bottom))
-	{
-		if (Page == 0 && Row == 0) { bPs = !bPs; Save(); }
-		else if (Page == 0 && Row == 1)
-		{
-			const int32 Next = (FSunsetCityGraphics::Saved() + 1) % 3;
-			FSunsetCityGraphics::Apply(PC->GetWorld(), Next);
-			Note(FString::Printf(TEXT("Graphics: %s"), FSunsetCityGraphics::Name(Next)));
-		}
-		else if (bLast)
-		{
-			if (Page == 0) { for (int32 i = 0; i < NumActs; ++i) { const FDef& D = Def(i); Keys[i][0] = D.Key; Keys[i][1] = D.Key2; Keys[i][2] = D.Pad; } Note(TEXT("Sunset City's controls are back as they came")); }
-			else { RestoreCitySample(); Remaps.Reset(); Gather(); Note(TEXT("City Sample's controls are back as they came")); }
-			Save();
-		}
-		else if (Page == 1 && CsRows.IsValidIndex(Row) && (CsRows[Row].Key.IsAxis1D() || CsRows[Row].Key.IsAxis2D()))
-			Note(TEXT("A stick or a trigger's travel stays where it is"));
-		else { bWaiting = true; WaitTime = 0.f; }
-	}
-	else if (Page == 0 && Row >= FirstAct && !bLast && (P(EKeys::BackSpace) || P(EKeys::Delete) || P(EKeys::Gamepad_FaceButton_Left)))
-	{
-		Keys[Row - FirstAct][Col] = FKey(); Save();
-	}
-	else if (Page == 0 && Row >= FirstAct && !bLast && P(EKeys::Gamepad_FaceButton_Top))
-	{
-		const FDef& D = Def(Row - FirstAct); Keys[Row - FirstAct][0] = D.Key; Keys[Row - FirstAct][1] = D.Key2; Keys[Row - FirstAct][2] = D.Pad; Save();
-	}
-	else if (P(EKeys::M) || P(EKeys::F2) || P(EKeys::Gamepad_FaceButton_Right))
+	if (P(EKeys::M) || P(EKeys::F2) || (bBack && Page == 0) || (bOk && Page == 0 && Row == CsLine + 2))
 	{
 		Close(PC);
 		return true;
+	}
+	if (Page == 0)
+	{
+		if (Row == 0 && (bOk || bLeft || bRight))
+		{
+			const int32 Next = (FSunsetCityGraphics::Saved() + (bLeft ? 2 : 1)) % 3;
+			FSunsetCityGraphics::Apply(PC->GetWorld(), Next);
+			Note(FString::Printf(TEXT("Graphics: %s"), FSunsetCityGraphics::Name(Next)));
+		}
+		else if (Row == 1 && (bOk || bLeft || bRight)) { bPs = !bPs; Save(); }
+		else if (bOk && Row >= FirstAct && Row < CsLine) { bWaiting = true; WaitTime = 0.f; }
+		else if (bOk && Row == CsLine) { Page = 1; Row = 0; Gather(); }
+		else if (bOk && Row == CsLine + 1)
+		{
+			for (int32 i = 0; i < NumActs; ++i) { const FDef& D = Def(i); Keys[i][0] = D.Key; Keys[i][1] = D.Key2; Keys[i][2] = D.Pad; }
+			RestoreCitySample();
+			Remaps.Reset();
+			bPs = true;
+			Note(TEXT("Every control is back as it came"));
+			Save();
+		}
+	}
+	else
+	{
+		const int32 Everything = CsRows.Num();
+		if (bBack || (bOk && Row == Everything + 1)) { Page = 0; Row = CsLine; }
+		else if (bOk && Row == Everything) { RestoreCitySample(); Remaps.Reset(); Gather(); Note(TEXT("City Sample's controls are back as they came")); Save(); }
+		else if (bOk && CsRows.IsValidIndex(Row) && (CsRows[Row].Key.IsAxis1D() || CsRows[Row].Key.IsAxis2D())) Note(TEXT("A stick or a trigger's travel stays where it is"));
+		else if (bOk && CsRows.IsValidIndex(Row)) { bWaiting = true; WaitTime = 0.f; }
 	}
 	Build();
 	return true;

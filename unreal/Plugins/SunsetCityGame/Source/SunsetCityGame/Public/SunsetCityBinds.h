@@ -1,9 +1,11 @@
-// SETTINGS, changed in game and kept: M (or F2, or holding Create / View on the controller for a second) opens it, and M closes it. Two pages:
-//   SUNSET CITY: the controller's button names, the graphics (Fast, Ultra, Cinematic), and the game's own actions (shooting, aiming, reloading, kicking, grenades, hostages, hold-ups, ducking...), two keys and a
-//     controller button each, saved in GameUserSettings.ini, section [SunsetCity.Controls].
-//   CITY SAMPLE: City Sample's own controls (walking, driving, the car door, the drone...), read from its input mapping contexts. A change is
-//     made to them in memory while the game runs, saved in the same section, made again each time the game starts, and taken back out when it
-//     stops (so City Sample's files are never changed).
+// SETTINGS, changed in game and kept: M (or F2, or holding Create / View on the controller for a second) opens it, and M closes it. One page:
+//   the graphics (Fast, Ultra, Cinematic, left and right), the controller's button names, then the game's own actions (shooting, aiming,
+//   reloading, kicking, grenades, hostages, going in, ducking...), each with its key and its controller button: Enter, then press a key or a
+//   button, and it goes where it belongs. Saved in GameUserSettings.ini, section [SunsetCity.Controls]. Then three lines: City Sample's own
+//   controls, everything back as it came, and done.
+//   CITY SAMPLE'S OWN CONTROLS (walking, driving, the car door, the drone...) are a page of their own behind that line, read from its input
+//     mapping contexts. A change is made to them in memory while the game runs, saved in the same section, made again each time the game
+//     starts, and taken back out when it stops (so City Sample's files are never changed).
 // The controller's buttons are named the PlayStation way (Cross, Circle, Square, Triangle, L1, R2, Options...) or the Xbox way.
 #pragma once
 
@@ -30,7 +32,7 @@ struct FSunsetControlsLine
 struct SUNSETCITYGAME_API FSunsetControls
 {
 	static constexpr int32 NumActs = int32(ESunsetAct::Count);
-	static constexpr int32 FirstAct = 2;          // (the first page's rows: the button names, the graphics, then the actions)
+	static constexpr int32 FirstAct = 2;          // (the main page's lines: the graphics, the button names, then the actions)
 	FKey Keys[NumActs][3];        // key, second key, controller button
 
 	void Load();
@@ -48,8 +50,8 @@ struct SUNSETCITYGAME_API FSunsetControls
 
 	bool bOpen = false;
 	bool bPs = true;              // PlayStation names for the controller's buttons
-	int32 Page = 0;               // 0 Sunset City, 1 City Sample
-	int32 Row = 0, Col = 0;
+	int32 Page = 0;               // 0 the main page, 1 City Sample's own controls
+	int32 Row = 0;
 	bool bWaiting = false;
 	FString Message;
 	TArray<FSunsetControlsLine> Lines;     // what the HUD draws

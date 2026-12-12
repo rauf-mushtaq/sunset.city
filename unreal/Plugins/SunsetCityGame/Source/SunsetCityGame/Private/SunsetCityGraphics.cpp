@@ -1,6 +1,7 @@
 #include "SunsetCityGraphics.h"
 #include "Engine/World.h"
 #include "Engine/Engine.h"
+#include "Engine/GameViewportClient.h"
 #include "Engine/PostProcessVolume.h"
 #include "GameFramework/GameUserSettings.h"
 #include "HAL/IConsoleManager.h"
@@ -136,19 +137,33 @@ void FSunsetCityGraphics::Apply(UWorld* World, int32 Preset)
 			GEngine->Exec(World, TEXT("wp.Runtime.OverrideRuntimeSpatialHashLoadingRange -grid=0 -range=20000"));
 		}
 	}
-	// Image: Temporal Super Resolution.
+	// Image: Temporal Super Resolution, which draws a share of the screen's pixels and brings the picture up to full size. Too small a share
+	// and the whole game is soft (a fixed 58% drew a 1080p screen from 626 lines), so the share comes from the screen's height: enough for
+	// about 860 lines on Fast, 1080 on Ultra and 1440 on Cinematic (810, 940 and 1080 on an 8 GB card), never under half, never over all.
+	int32 OutHeight = 0;
+	if (GEngine && GEngine->GameViewport)
+	{
+		FVector2D ViewSize(0.0, 0.0);
+		GEngine->GameViewport->GetViewportSize(ViewSize);
+		OutHeight = int32(ViewSize.Y);
+	}
+	if (OutHeight < 360) OutHeight = 1080;          // (no window yet: as for a 1080p screen)
+	const float WantLines = bSmall ? (Preset == 0 ? 810.f : Preset == 1 ? 940.f : 1080.f) : Preset == 0 ? 860.f : Preset == 1 ? 1080.f : 1440.f;
+	const int32 Percent = FMath::Clamp(FMath::RoundToInt(WantLines / float(OutHeight) * 100.f), 50, 100);
 	Set(TEXT("r.AntiAliasingMethod"), TEXT("4"));
-	Set(TEXT("r.ScreenPercentage"), bSmall ? (Preset == 0 ? TEXT("58") : Preset == 1 ? TEXT("67") : TEXT("80")) : Preset == 0 ? TEXT("67") : Preset == 1 ? TEXT("75") : TEXT("100"));
+	Set(TEXT("r.ScreenPercentage"), *FString::FromInt(Percent));
 	Set(TEXT("r.TSR.History.ScreenPercentage"), Preset == 2 && !bSmall ? TEXT("200") : TEXT("100"));
-	Set(TEXT("r.Tonemapper.Sharpen"), TEXT("0.6"));
-	Set(TEXT("r.MotionBlurQuality"), TEXT("4"));
-	Set(TEXT("r.DepthOfFieldQuality"), Preset == 0 ? TEXT("2") : TEXT("4"));
+	Set(TEXT("r.Tonemapper.Sharpen"), TEXT("0.8"));
+	// No motion blur and no depth of field: both smear the picture (turning the camera blurred the whole street).
+	Set(TEXT("r.MotionBlurQuality"), TEXT("0"));
+	Set(TEXT("r.DepthOfFieldQuality"), TEXT("0"));
 	if (GConfig)
 	{
 		GConfig->SetInt(Section, TEXT("GraphicsPreset"), Preset, GGameUserSettingsIni);
 		GConfig->Flush(false, GGameUserSettingsIni);
 	}
-	UE_LOG(LogTemp, Log, TEXT("Sunset City: graphics preset %s%s%s."), Name(Preset), bSmall ? TEXT(", fitted to an 8 GB card") : TEXT(""), LowMemory() ? TEXT(", fitted to 16 GB of memory") : TEXT(""));
+	UE_LOG(LogTemp, Log, TEXT("Sunset City: graphics preset %s%s%s, drawn at %d%% of a %d-line screen."), Name(Preset), bSmall ? TEXT(", fitted to an 8 GB card") : TEXT(""),
+		LowMemory() ? TEXT(", fitted to 16 GB of memory") : TEXT(""), Percent, OutHeight);
 }
 
 void FSunsetCityGraphics::SpawnLook(UWorld* World)
@@ -162,15 +177,17 @@ void FSunsetCityGraphics::SpawnLook(UWorld* World)
 	V->Priority = 50.f;
 	V->BlendWeight = 1.f;
 	FPostProcessSettings& S = V->Settings;
-	// A film camera: a little bloom round bright lights, slightly darker corners, a touch of lens fringe and grain, and a warm, rich grade.
+	// A little bloom round bright lights, slightly darker corners and a warm, rich grade. Nothing that softens the picture: no lens fringe
+	// (it smears the edges of the screen), no film grain, no motion blur, and no depth of field (over whatever City Sample's own camera has).
 	S.bOverride_BloomIntensity = true;        S.BloomIntensity = 0.6f;
 	S.bOverride_VignetteIntensity = true;     S.VignetteIntensity = 0.32f;
-	S.bOverride_SceneFringeIntensity = true;  S.SceneFringeIntensity = 0.3f;
-	S.bOverride_FilmGrainIntensity = true;    S.FilmGrainIntensity = 0.06f;
+	S.bOverride_SceneFringeIntensity = true;  S.SceneFringeIntensity = 0.f;
+	S.bOverride_FilmGrainIntensity = true;    S.FilmGrainIntensity = 0.f;
 	S.bOverride_ColorSaturation = true;       S.ColorSaturation = FVector4(1.06, 1.04, 1.0, 1.08);
 	S.bOverride_ColorContrast = true;         S.ColorContrast = FVector4(1.0, 1.0, 1.0, 1.06);
 	S.bOverride_ColorGain = true;             S.ColorGain = FVector4(1.03, 1.0, 0.96, 1.0);
-	S.bOverride_MotionBlurAmount = true;      S.MotionBlurAmount = 0.35f;
+	S.bOverride_MotionBlurAmount = true;      S.MotionBlurAmount = 0.f;
+	S.bOverride_DepthOfFieldFocalDistance = true;  S.DepthOfFieldFocalDistance = 0.f;          // (0: depth of field off)
 	// Lumen at its best quality (these only cost more on a card that can take it).
 	S.bOverride_LumenFinalGatherQuality = true;    S.LumenFinalGatherQuality = 2.f;
 	S.bOverride_LumenReflectionQuality = true;     S.LumenReflectionQuality = 2.f;

@@ -313,15 +313,15 @@ int32 SSunsetCityHud::OnPaint(const FPaintArgs& Args, const FGeometry& G, const 
 		const int32 L3 = L2 + 6;
 		const FLinearColor Orange(1.f, 0.7f, 0.48f, 1.f), Dim(1.f, 1.f, 1.f, 0.55f), Bright(1.f, 1.f, 1.f, 0.95f);
 		Box(0.f, 0.f, float(Size.X), float(Size.Y), FLinearColor(0.02f, 0.01f, 0.05f, 0.78f), L3);
-		const float W = FMath::Min(float(Size.X) - 80.f * K, 1500.f * K), X0 = (float(Size.X) - W) * 0.5f;
+		const float W = FMath::Min(float(Size.X) - 80.f * K, 1200.f * K), X0 = (float(Size.X) - W) * 0.5f;
 		float Y = 60.f * K;
 		Text(TEXT("SETTINGS"), X0, Y, Font("Bold", 40.f), Bright, 0.f, L3 + 1);
-		Text(C.Page == 0 ? TEXT("[ SUNSET CITY ]      City Sample") : TEXT("Sunset City      [ CITY SAMPLE ]"), X0 + W, Y + 14.f * K, Font("Bold", 20.f), Orange, 1.f, L3 + 1);
+		if (C.Page == 1) Text(TEXT("City Sample's own controls"), X0 + W, Y + 14.f * K, Font("Bold", 20.f), Orange, 1.f, L3 + 1);
 		Y += 64.f * K;
 		const bool bPs = C.bPs;
 		const FString Help = C.bWaiting ? TEXT("Press the new key or button now (M: leave it as it is)")
-			: FString::Printf(TEXT("Up / down: pick    Left / right: column    Enter or %s: change    Backspace or %s: clear    %s: as it came    Tab or %s / %s: other page    M or %s: done"),
-				bPs ? TEXT("Cross") : TEXT("A"), bPs ? TEXT("Square") : TEXT("X"), bPs ? TEXT("Triangle") : TEXT("Y"), bPs ? TEXT("L1") : TEXT("LB"), bPs ? TEXT("R1") : TEXT("RB"), bPs ? TEXT("Circle") : TEXT("B"));
+			: C.Page == 0 ? FString::Printf(TEXT("Up / down: pick      Enter or %s: change      M or %s: done"), bPs ? TEXT("Cross") : TEXT("A"), bPs ? TEXT("Circle") : TEXT("B"))
+			: FString::Printf(TEXT("Up / down: pick      Enter or %s: change      Backspace or %s: back      M: done"), bPs ? TEXT("Cross") : TEXT("A"), bPs ? TEXT("Circle") : TEXT("B"));
 		Text(Help, X0, Y, Font("Regular", 16.f), Dim, 0.f, L3 + 1);
 		Y += 30.f * K;
 		if (!C.Message.IsEmpty()) { Text(C.Message, X0, Y, Font("Regular", 17.f), Orange, 0.f, L3 + 1); }
@@ -330,8 +330,8 @@ int32 SSunsetCityHud::OnPaint(const FPaintArgs& Args, const FGeometry& G, const 
 		const float RowH = 34.f * K, Bottom = float(Size.Y) - 60.f * K;
 		const int32 Fit = FMath::Max(4, int32((Bottom - Y) / RowH));
 		const int32 First = FMath::Clamp(C.Cursor - Fit / 2, 0, FMath::Max(0, C.Lines.Num() - Fit));
-		const float CellW = C.Page == 0 ? 250.f * K : 330.f * K;
-		const float CellX = X0 + W - CellW * (C.Page == 0 ? 3.f : 2.f);
+		const float CellW = 320.f * K;
+		const float CellX = X0 + W - CellW * 2.f;
 		const FSlateFontInfo F = Font("Regular", 19.f), FB = Font("Bold", 16.f);
 		for (int32 i = First; i < C.Lines.Num() && i < First + Fit; ++i)
 		{
@@ -348,7 +348,7 @@ int32 SSunsetCityHud::OnPaint(const FPaintArgs& Args, const FGeometry& G, const 
 				Text(Ln.Label, X0, Y, F, Ln.bSelectable ? Bright : Dim, 0.f, L3 + 2);
 				for (int32 c = 0; c < Ln.NumCells; ++c)
 				{
-					const bool bCell = bHere && c == (C.Page == 0 && Ln.NumCells == 3 ? C.Col : 0);
+					const bool bCell = bHere && (C.Page == 0 || c == 0);          // (on the main page Enter changes the whole line: a key goes under KEY, a button under CONTROLLER)
 					const float Cx = CellX + CellW * float(c);
 					if (bCell) Box(Cx + 6.f * K, Y - 2.f * K, CellW - 12.f * K, RowH - 4.f * K, C.bWaiting ? Orange : FLinearColor(1.f, 0.7f, 0.48f, 0.35f), L3 + 2);
 					Text(Ln.Cells[c], Cx + CellW * 0.5f, Y, F, bCell && C.bWaiting ? FLinearColor(0.1f, 0.05f, 0.1f, 1.f) : (Ln.bDim && c == 1 ? Dim : Bright), 0.5f, L3 + 3);
