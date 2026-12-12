@@ -724,6 +724,14 @@ function Copy-LyraAssets([string]$LyraContent, [string]$CityContent) {
     return $found
 }
 
+function Get-ProjectEngine([string]$UProject) {
+    # The Unreal version a project was made for ("5.6"), from its .uproject; '' if it does not say one (a source-built engine's id, or nothing).
+    $e = ''
+    try { $e = [string](Get-Content -Raw -LiteralPath $UProject -ErrorAction Stop | ConvertFrom-Json).EngineAssociation } catch { return '' }
+    if ($e -match '^\d+\.\d+') { return $Matches[0] }
+    return ''
+}
+
 function Install-LyraAssets([string]$CityUProject, $State, [string]$ScHome) {
     # Never stops the rest: without Lyra the game uses simple shapes for the guns and no arm animations.
     $cityDir = Split-Path -Parent $CityUProject
@@ -740,6 +748,15 @@ function Install-LyraAssets([string]$CityUProject, $State, [string]$ScHome) {
             Say '  (No need to open it: this window copies what it needs.) Until then the guns are simple shapes.' Yellow
             Say '  If you have it somewhere this window does not find, drag its .uproject file onto the Sunset City icon.' Yellow
         }
+        return
+    }
+    # (an older Unreal cannot load files saved by a newer one: Lyra made for 5.7 is no use to City Sample on 5.6)
+    $lyraVer = Get-ProjectEngine $lyra
+    $cityVer = Get-ProjectEngine $CityUProject
+    if ($lyraVer -and $cityVer -and ([version]$lyraVer -gt [version]$cityVer)) {
+        $script:SetupNotes.Add('Lyra Starter Game (' + $lyra + ') was made for Unreal ' + $lyraVer + ', newer than City Sample''s ' + $cityVer + ', which cannot load its files: nothing was copied from it.')
+        Say ('Lyra Starter Game here was made for Unreal ' + $lyraVer + ', but City Sample is on ' + $cityVer + ', which cannot load its files.') Yellow
+        Say ('  In the Epic Games Launcher, Fab Library, "Lyra Starter Game", click Create Project again and pick version ' + $cityVer + '. Then double-click Sunset City again.') Yellow
         return
     }
     $fp = Get-StringHash ($lyra + '|' + (($LyraWants.Keys) -join ',') + '|4')

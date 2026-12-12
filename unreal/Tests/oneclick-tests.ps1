@@ -122,6 +122,11 @@ try {
     Check 'one dragged onto Sunset City (or found before) comes first' ((Find-Lyra $up @('', (Join-Path $far 'LyraStarterGame.uproject'))) -eq (Join-Path $far 'LyraStarterGame.uproject'))
     $deep = @(Find-UProjectsDeep @((Join-Path $tmp 'Somewhere')) 5)
     Check 'the deep search finds a project a few folders down' ($deep -contains (Join-Path $far 'LyraStarterGame.uproject')) ($deep -join ', ')
+    $verDir = Join-Path $tmp 'Versions'
+    New-Item -ItemType Directory -Force -Path $verDir | Out-Null
+    Set-Content -LiteralPath (Join-Path $verDir 'New.uproject') -Value '{ "EngineAssociation": "5.7" }'
+    Set-Content -LiteralPath (Join-Path $verDir 'Source.uproject') -Value '{ "EngineAssociation": "{4E1F3B5A-0000-0000-0000-000000000000}" }'
+    Check 'the Unreal version a project was made for is read from it; a source build''s id, or none, is blank' (((Get-ProjectEngine (Join-Path $verDir 'New.uproject')) -eq '5.7') -and ((Get-ProjectEngine (Join-Path $verDir 'Source.uproject')) -eq '') -and ((Get-ProjectEngine (Join-Path $ly 'MyShooter.uproject')) -eq '') -and ((Get-ProjectEngine $up) -eq '5.6'))
     $oldLad = $env:LOCALAPPDATA
     try {
         $env:LOCALAPPDATA = Join-Path $tmp 'lad'
