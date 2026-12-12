@@ -33,6 +33,13 @@ int32 SSunsetCityHud::OnPaint(const FPaintArgs& Args, const FGeometry& G, const 
 	static const FSlateColorBrush White(FLinearColor::White);
 	const TSharedRef<FSlateFontMeasure> Measure = FSlateApplication::Get().GetRenderer()->GetFontMeasureService();
 	auto Font = [K](const ANSICHAR* Kind, float Pt) { return FCoreStyle::GetDefaultFontStyle(Kind, FMath::Max(8, FMath::RoundToInt(Pt * K))); };
+	// On a TV everything is kept inside the part of the picture the screen shows: a console says how much that is (the player sets it on a
+	// PS5); a PC says nothing, and the edges are as they always were.
+	FDisplayMetrics Metrics;
+	FSlateApplication::Get().GetCachedDisplayMetrics(Metrics);
+	const FVector4 Safe = Metrics.TitleSafePaddingSize;          // (left, top, right, bottom)
+	const float EdgeL = FMath::Max(40.f * K, float(Safe.X)), EdgeT = FMath::Max(26.f * K, float(Safe.Y));
+	const float EdgeR = FMath::Max(40.f * K, float(Safe.Z)), EdgeB = FMath::Max(0.f, float(Safe.W));
 
 	auto Box = [&](float X, float Y, float W, float H, const FLinearColor& C, int32 Layer)
 	{
@@ -70,15 +77,15 @@ int32 SSunsetCityHud::OnPaint(const FPaintArgs& Args, const FGeometry& G, const 
 	if (S.Health < 30.f) Box(0.f, 0.f, float(Size.X), float(Size.Y), FLinearColor(0.4f, 0.f, 0.f, 0.12f + 0.06f * FMath::Sin(Now * 5.f)), L0);
 
 	// money, and the stars under it
-	const float Right = float(Size.X) - 40.f * K;
-	Text(TEXT("$") + FText::AsNumber(S.Money).ToString(), Right, 26.f * K, Font("Bold", 34.f), FLinearColor(0.55f, 0.92f, 0.5f), 1.f, L1);
+	const float Right = float(Size.X) - EdgeR;
+	Text(TEXT("$") + FText::AsNumber(S.Money).ToString(), Right, EdgeT, Font("Bold", 34.f), FLinearColor(0.55f, 0.92f, 0.5f), 1.f, L1);
 	if (S.Wanted > 0)
 	{
 		const float R = 15.f * K, Step = 36.f * K;
 		const bool bBlink = !S.bSeen && FMath::Frac(Now * 1.4f) < 0.5f;         // (they cannot see you: the stars blink while they look)
 		for (int32 i = 0; i < 5; ++i)
 		{
-			const float Cx = Right - R - float(4 - i) * Step, Cy = 92.f * K;
+			const float Cx = Right - R - float(4 - i) * Step, Cy = EdgeT + 66.f * K;
 			const bool bOn = i < S.Wanted;
 			Star(Cx + 2.f * K, Cy + 2.f * K, R, FLinearColor(0.f, 0.f, 0.f, 0.5f), bOn, L1);
 			Star(Cx, Cy, R, bOn ? (bBlink ? FLinearColor(0.55f, 0.6f, 0.7f, 0.8f) : FLinearColor(1.f, 1.f, 1.f, 1.f)) : FLinearColor(1.f, 1.f, 1.f, 0.25f), bOn, L1 + 1);
@@ -86,7 +93,7 @@ int32 SSunsetCityHud::OnPaint(const FPaintArgs& Args, const FGeometry& G, const 
 	}
 
 	// health
-	const float HX = 40.f * K, HY = float(Size.Y) - 56.f * K, HW = 280.f * K, HH = 10.f * K;
+	const float HX = EdgeL, HY = float(Size.Y) - EdgeB - 56.f * K, HW = 280.f * K, HH = 10.f * K;
 	Box(HX - 2.f * K, HY - 2.f * K, HW + 4.f * K, HH + 4.f * K, FLinearColor(0.f, 0.f, 0.f, 0.5f), L1);
 	Box(HX, HY, HW * FMath::Clamp(S.Health / 100.f, 0.f, 1.f), HH, S.Health < 30.f ? FLinearColor(0.9f, 0.2f, 0.15f) : FLinearColor(0.4f, 0.85f, 0.4f), L1 + 1);
 	if (S.Armour > 0.5f)          // body armour, a thin blue bar over the health
@@ -160,14 +167,14 @@ int32 SSunsetCityHud::OnPaint(const FPaintArgs& Args, const FGeometry& G, const 
 	}
 
 	// the job under way, and the radio station when it changes
-	if (!S.Job.IsEmpty()) Text(S.Job, 40.f * K, 26.f * K, Font("Bold", 18.f), FLinearColor(1.f, 0.85f, 0.45f, 0.95f), 0.f, L1);
+	if (!S.Job.IsEmpty()) Text(S.Job, EdgeL, EdgeT, Font("Bold", 18.f), FLinearColor(1.f, 0.85f, 0.45f, 0.95f), 0.f, L1);
 	if (S.RadioTime > 0.f && !S.Radio.IsEmpty())
-		Text(S.Radio, 40.f * K, (S.Job.IsEmpty() ? 26.f : 56.f) * K, Font("Bold", 22.f), FLinearColor(0.95f, 0.6f, 1.f, FMath::Clamp(S.RadioTime, 0.f, 1.f)), 0.f, L1);
+		Text(S.Radio, EdgeL, S.Job.IsEmpty() ? EdgeT : EdgeT + 30.f * K, Font("Bold", 22.f), FLinearColor(0.95f, 0.6f, 1.f, FMath::Clamp(S.RadioTime, 0.f, 1.f)), 0.f, L1);
 
 	// on foot: the weapon, its rounds, grenades, and the crosshair
 	if (S.bOnFoot)
 	{
-		const float BY = float(Size.Y) - 72.f * K;
+		const float BY = float(Size.Y) - EdgeB - 72.f * K;
 		Text(S.Weapon, Right, BY - 34.f * K, Font("Bold", 16.f), FLinearColor(1.f, 0.85f, 0.45f, 0.95f), 1.f, L1);
 		if (S.bShowAmmo)
 		{
@@ -175,7 +182,7 @@ int32 SSunsetCityHud::OnPaint(const FPaintArgs& Args, const FGeometry& G, const 
 			Text(A, Right, BY, Font("Bold", S.bReloading ? 20.f : 28.f), FLinearColor(1.f, 1.f, 1.f, 0.9f), 1.f, L1);
 		}
 		Text(FString::Printf(TEXT("GRENADES %d"), S.Grenades), Right, BY + 36.f * K, Font("Regular", 14.f), FLinearColor(1.f, 1.f, 1.f, S.Grenades > 0 ? 0.8f : 0.35f), 1.f, L1);
-		if (S.bHostage) Text(TEXT("HOSTAGE: the police hold their fire   T: let go"), float(Size.X) * 0.5f, float(Size.Y) - 120.f * K, Font("Bold", 18.f), FLinearColor(1.f, 0.6f, 0.3f), 0.5f, L1);
+		if (S.bHostage) Text(TEXT("HOSTAGE: the police hold their fire   T: let go"), float(Size.X) * 0.5f, float(Size.Y) - EdgeB - 120.f * K, Font("Bold", 18.f), FLinearColor(1.f, 0.6f, 0.3f), 0.5f, L1);
 		if (S.bDucking) Text(TEXT("DUCKING"), HX + HW + 14.f * K, HY - 6.f * K, Font("Bold", 14.f), FLinearColor(1.f, 1.f, 1.f, 0.8f), 0.f, L1);
 		if (S.bCrosshair)
 		{
@@ -301,10 +308,10 @@ int32 SSunsetCityHud::OnPaint(const FPaintArgs& Args, const FGeometry& G, const 
 		};
 		const int32 NLines = Lines.Num();
 		const FSlateFontInfo F = Font("Regular", 18.f);
-		float Y = float(Size.Y) - 100.f * K - float(NLines) * 28.f * K;
-		Box(30.f * K, Y - 12.f * K, 1240.f * K, float(NLines) * 28.f * K + 20.f * K, FLinearColor(0.f, 0.f, 0.f, 0.45f), L1);
-		for (const FString& Line : Lines) { Text(Line, 44.f * K, Y, F, FLinearColor(1.f, 1.f, 1.f, 0.95f), 0.f, L1 + 1); Y += 28.f * K; }
-		Text(TEXT("Graphics: ") + S.Preset, Right, 130.f * K, Font("Regular", 16.f), FLinearColor(1.f, 1.f, 1.f, 0.8f), 1.f, L1);
+		float Y = float(Size.Y) - EdgeB - 100.f * K - float(NLines) * 28.f * K;
+		Box(EdgeL - 10.f * K, Y - 12.f * K, 1240.f * K, float(NLines) * 28.f * K + 20.f * K, FLinearColor(0.f, 0.f, 0.f, 0.45f), L1);
+		for (const FString& Line : Lines) { Text(Line, EdgeL + 4.f * K, Y, F, FLinearColor(1.f, 1.f, 1.f, 0.95f), 0.f, L1 + 1); Y += 28.f * K; }
+		Text(TEXT("Graphics: ") + S.Preset, Right, EdgeT + 104.f * K, Font("Regular", 16.f), FLinearColor(1.f, 1.f, 1.f, 0.8f), 1.f, L1);
 	}
 
 	// SETTINGS (M): a list over a darkened, paused game
@@ -327,7 +334,7 @@ int32 SSunsetCityHud::OnPaint(const FPaintArgs& Args, const FGeometry& G, const 
 		if (!C.Message.IsEmpty()) { Text(C.Message, X0, Y, Font("Regular", 17.f), Orange, 0.f, L3 + 1); }
 		Y += 34.f * K;
 
-		const float RowH = 34.f * K, Bottom = float(Size.Y) - 60.f * K;
+		const float RowH = 34.f * K, Bottom = float(Size.Y) - EdgeB - 60.f * K;
 		const int32 Fit = FMath::Max(4, int32((Bottom - Y) / RowH));
 		const int32 First = FMath::Clamp(C.Cursor - Fit / 2, 0, FMath::Max(0, C.Lines.Num() - Fit));
 		const float CellW = 320.f * K;

@@ -1,7 +1,8 @@
 // The PS5 / PS4 controller as an Unreal input device: every frame it reads what the controller has sent (SunsetCityPadHid) and tells Unreal of the
 // buttons pressed and let go and the sticks and triggers that moved, as controller 0, with the same key names an Xbox controller gives
 // (Gamepad_FaceButton_Bottom for Cross, and so on). So City Sample's own controls, Enhanced Input and the game's SETTINGS all just work.
-// Vibration comes back the other way: Unreal hands every input device the force feedback values, and the two motors are set from them.
+// Vibration comes back the other way: Unreal hands every input device the force feedback values, and the two motors are set from them. So do the
+// light bar, the player lights and (on a PS5 controller) the adaptive triggers: SunsetCitySetPadLook, from the game.
 //
 // Every three seconds, off the game thread, it looks for a controller (when none is open) and for an Xbox-style one. If DS4Windows or Steam is
 // already passing the PS controller on as an Xbox one, or a real Xbox controller is plugged in, this lets go of the PS controller and leaves it to
@@ -14,6 +15,9 @@
 #include "GenericPlatform/GenericPlatformInputDeviceMapper.h"
 #include "GenericPlatform/IInputInterface.h"
 #include "IInputDevice.h"
+#if !defined(_WIN32)
+#include "Framework/Application/SlateApplication.h"
+#endif
 
 DEFINE_LOG_CATEGORY_STATIC(LogSunsetPad, Log, All);
 
@@ -28,6 +32,9 @@ namespace
 	}
 
 #if defined(_WIN32)
+	SunsetPad::FLook GPadLook;          // (what the game last asked for: SunsetCitySetPadLook)
+	bool GbPadLook = false;
+
 	struct FPadScan
 	{
 		bool bXInput = false;
@@ -97,6 +104,7 @@ namespace
 		virtual void SendControllerEvents() override
 		{
 			if (!Pad.IsOpen()) return;
+			if (GbPadLook) Pad.SetLook(GPadLook);          // (sent by Poll, if it changed)
 			SunsetPad::FState Now = Last;
 			const int32 Got = Pad.Poll(Now);
 			if (Got < 0)
@@ -253,4 +261,49 @@ FString SunsetCityTakePadNote()
 	FString Text = GPadNote;
 	GPadNote.Reset();
 	return Text;
+}
+
+void SunsetCitySetPadLook(const SunsetPad::FLook& Look)
+{
+#if defined(_WIN32)
+	GPadLook = Look;
+	GbPadLook = true;
+#else
+	// Unreal's own controller code (a console's) takes the light bar's colour and simple trigger push-back as device properties. Only those go this
+	// way: the player lights, and the Weapon and Vibration effects' finer shape, are left to what that platform offers (a Weapon effect becomes
+	// push-back from where it starts). Not tried yet: there is no console build of the game.
+	static SunsetPad::FLook Sent;
+	static bool bSent = false;
+	if (bSent && Sent == Look) return;
+	IInputInterface* Input = FSlateApplication::IsInitialized() ? FSlateApplication::Get().GetInputInterface() : nullptr;
+	if (!Input) return;
+	const bool bColour = !bSent || Look.R != Sent.R || Look.G != Sent.G || Look.B != Sent.B;
+	const bool bLeft = !bSent || Look.L2 != Sent.L2, bRight = !bSent || Look.R2 != Sent.R2;
+	Sent = Look;
+	bSent = true;
+	if (bColour)
+	{
+		FInputDeviceLightColorProperty Colour;
+		Colour.bEnable = true;
+		Colour.Color = FColor(Look.R, Look.G, Look.B);
+		Input->SetDeviceProperty(0, &Colour);
+	}
+	auto Trigger = [Input](const SunsetPad::FTrigger& T, EInputDeviceTriggerMask Which)
+	{
+		if (T.Kind == SunsetPad::ETrigger::Off || T.Strength == 0)
+		{
+			FInputDeviceTriggerResetProperty Reset;
+			Reset.AffectedTriggers = Which;
+			Input->SetDeviceProperty(0, &Reset);
+			return;
+		}
+		FInputDeviceTriggerFeedbackProperty Push;
+		Push.AffectedTriggers = Which;
+		Push.Position = T.Start;
+		Push.Strengh = T.Strength;          // (Unreal's own spelling)
+		Input->SetDeviceProperty(0, &Push);
+	};
+	if (bLeft) Trigger(Look.L2, EInputDeviceTriggerMask::Left);
+	if (bRight) Trigger(Look.R2, EInputDeviceTriggerMask::Right);
+#endif
 }

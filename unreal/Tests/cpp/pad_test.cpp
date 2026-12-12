@@ -135,6 +135,56 @@ int main()
 		Check("no controller, or too small a buffer: nothing", MakeRumble(EKind::None, false, 1, 1, R, 80) == 0 && MakeRumble(EKind::DualSense, false, 1, 1, R, 40) == 0);
 	}
 
+	// --- the PS5 controller's trigger effects (bytes as in the DualSense community's notes on Sony's own effects)
+	{
+		uint8 T[11];
+		auto Is = [&T](std::initializer_list<int> Want) { int i = 0; for (int V : Want) if (T[i++] != uint8(V)) return false; return true; };
+		auto Make = [](ETrigger Kind, uint8 Start, uint8 End, uint8 Strength, uint8 Frequency) { FTrigger F; F.Kind = Kind; F.Start = Start; F.End = End; F.Strength = Strength; F.Frequency = Frequency; return F; };
+		bool bOk = MakeTrigger(FTrigger(), T);
+		Check("off: 0x05 then nothing", bOk && Is({ 0x05, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0 }));
+		bOk = MakeTrigger(Make(ETrigger::Feedback, 2, 0, 3, 0), T);
+		Check("push-back from step 2, strength 3: 0x21, steps 2-9 (0x03FC), 3 bits of 2 per step", bOk && Is({ 0x21, 0xFC, 0x03, 0x80, 0x24, 0x49, 0x12, 0, 0, 0, 0 }));
+		bOk = MakeTrigger(Make(ETrigger::Feedback, 0, 0, 8, 0), T);
+		Check("push-back all the way, as hard as it goes", bOk && Is({ 0x21, 0xFF, 0x03, 0xFF, 0xFF, 0xFF, 0x3F, 0, 0, 0, 0 }));
+		bOk = MakeTrigger(Make(ETrigger::Weapon, 4, 6, 5, 0), T);
+		Check("a gun's trigger from step 4, giving way at 6, strength 5: 0x25, the two steps (0x0050), strength - 1", bOk && Is({ 0x25, 0x50, 0x00, 4, 0, 0, 0, 0, 0, 0, 0 }));
+		bOk = MakeTrigger(Make(ETrigger::Vibration, 3, 0, 5, 14), T);
+		Check("buzzing from step 3, strength 5, 14 a second: 0x26, steps 3-9, 3 bits of 4 per step, the frequency at [9]", bOk && Is({ 0x26, 0xF8, 0x03, 0x00, 0x48, 0x92, 0x24, 0, 0, 14, 0 }));
+		const bool bBad = !MakeTrigger(Make(ETrigger::Weapon, 1, 6, 5, 0), T) && !MakeTrigger(Make(ETrigger::Weapon, 4, 4, 5, 0), T) && !MakeTrigger(Make(ETrigger::Weapon, 4, 9, 5, 0), T)
+			&& !MakeTrigger(Make(ETrigger::Feedback, 10, 0, 3, 0), T) && !MakeTrigger(Make(ETrigger::Feedback, 2, 0, 9, 0), T) && !MakeTrigger(Make(ETrigger::Vibration, 3, 0, 5, 0), T);
+		Check("out of range (a gun's trigger starting before 2, ending where it starts or past 8; step 10; strength 9; no frequency): refused, and left off",
+			bBad && T[0] == 0x05 && T[1] == 0);
+	}
+
+	// --- the light bar, player lights and triggers in the output report
+	{
+		uint8 R[80];
+		const uint8 A2 = 0xA2;
+		auto CrcOk = [&](int Len) { const uint32 C = Crc32(Crc32(0, &A2, 1), R, Len - 4); return R[Len - 4] == uint8(C) && R[Len - 3] == uint8(C >> 8) && R[Len - 2] == uint8(C >> 16) && R[Len - 1] == uint8(C >> 24); };
+		FLook L;
+		L.R = 255; L.G = 80; L.B = 10; L.PlayerLights = 0x07;
+		L.R2.Kind = ETrigger::Weapon; L.R2.Start = 4; L.R2.End = 6; L.R2.Strength = 5;
+		L.L2.Kind = ETrigger::Feedback; L.L2.Start = 2; L.L2.Strength = 3;
+		int Len = MakeOutput(EKind::DualSense, false, 0, 100, 20, &L, R, 80);
+		Check("PS5 by USB: flags 0x0F (motors and both triggers) and 0x14 (light bar, player lights); the motors where they were",
+			Len == 48 && R[0] == 0x02 && R[1] == 0x0F && R[2] == 0x14 && R[3] == 20 && R[4] == 100);
+		Check("PS5 by USB: the right trigger's effect at byte 11, the left's at 22", R[11] == 0x25 && R[12] == 0x50 && R[14] == 4 && R[22] == 0x21 && R[23] == 0xFC && R[24] == 0x03);
+		Check("PS5 by USB: player lights at byte 44, the colour at 45-47, nothing touched in between", R[44] == 0x07 && R[45] == 255 && R[46] == 80 && R[47] == 10 && R[39] == 0 && R[42] == 0);
+		Len = MakeOutput(EKind::DualSense, true, 5, 100, 20, &L, R, 80);
+		Check("PS5 by Bluetooth: the same two bytes further on, the report count in the top four bits of byte 1, ending in its CRC",
+			Len == 78 && R[0] == 0x31 && R[1] == 0x50 && R[2] == 0x10 && R[3] == 0x0F && R[4] == 0x14 && R[13] == 0x25 && R[24] == 0x21 && R[46] == 0x07 && R[47] == 255 && R[49] == 10 && CrcOk(78));
+		Len = MakeOutput(EKind::DualShock4, false, 0, 100, 20, &L, R, 80);
+		Check("PS4 by USB: flags 0x03 (motors and light bar), the colour at 6-8 (no triggers or player lights to set)",
+			Len == 32 && R[0] == 0x05 && R[1] == 0x03 && R[4] == 20 && R[5] == 100 && R[6] == 255 && R[7] == 80 && R[8] == 10);
+		Len = MakeOutput(EKind::DualShock4, true, 0, 100, 20, &L, R, 80);
+		Check("PS4 by Bluetooth: flags 0x03 at byte 3, the colour at 8-10, ending in its CRC", Len == 78 && R[3] == 0x03 && R[6] == 20 && R[7] == 100 && R[8] == 255 && R[9] == 80 && R[10] == 10 && CrcOk(78));
+		Len = MakeLightTakeover(EKind::DualSense, false, 0, R, 80);
+		Check("PS5: taking the light bar over from its start-up light: flag 0x02 at byte 39, fade-out 0x02 at 42, nothing else asked for",
+			Len == 48 && R[0] == 0x02 && R[1] == 0 && R[2] == 0 && R[39] == 0x02 && R[42] == 0x02 && R[45] == 0);
+		Len = MakeLightTakeover(EKind::DualSense, true, 1, R, 80);
+		Check("the same by Bluetooth, with its CRC; a PS4 controller needs none", Len == 78 && R[1] == 0x10 && R[41] == 0x02 && R[44] == 0x02 && CrcOk(78) && MakeLightTakeover(EKind::DualShock4, false, 0, R, 80) == 0);
+	}
+
 	if (Failed) std::printf("%d failed\n", Failed);
 	return Failed ? 1 : 0;
 }

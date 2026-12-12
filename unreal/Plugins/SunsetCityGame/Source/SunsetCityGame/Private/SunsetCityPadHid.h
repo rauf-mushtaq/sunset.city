@@ -49,8 +49,39 @@ namespace SunsetPad
 	bool Parse(EKind Kind, bool bBluetooth, const uint8* Data, int32 Len, FState& Out);
 	// The keys (bit i is EKey i) that are down in S.
 	uint32 KeysDown(const FState& S);
-	// The output report that sets the two vibration motors (0..255): written to Out (OutSize at least 78), returns its length (0 if it cannot).
+	// One adaptive trigger's push-back (PS5 controller only): the controller's own effects, the ones PS5 games use.
+	//   Feedback: pushes back from Start (0..9, of ten steps down the pull) to the bottom, with Strength (1..8).
+	//   Weapon: stiff from Start (2..7) and gives way with a click at End (Start+1..8), like a gun's trigger; Strength 1..8.
+	//   Vibration: buzzes from Start (0..9) to the bottom, Strength (1..8) hard, Frequency times a second.
+	enum class ETrigger : uint8 { Off, Feedback, Weapon, Vibration };
+	struct FTrigger
+	{
+		ETrigger Kind = ETrigger::Off;
+		uint8 Start = 0, End = 0, Strength = 0, Frequency = 0;
+		bool operator==(const FTrigger& O) const { return Kind == O.Kind && Start == O.Start && End == O.End && Strength == O.Strength && Frequency == O.Frequency; }
+		bool operator!=(const FTrigger& O) const { return !(*this == O); }
+	};
+	// What the controller shows and how its triggers feel: the light bar's colour (a PS4 controller's too), the PS5 controller's player lights
+	// under the touchpad (bit 2, 0x04, is the middle one: player 1) and its two triggers.
+	struct FLook
+	{
+		uint8 R = 0, G = 0, B = 0, PlayerLights = 0x04;
+		FTrigger L2, R2;
+		bool operator==(const FLook& O) const { return R == O.R && G == O.G && B == O.B && PlayerLights == O.PlayerLights && L2 == O.L2 && R2 == O.R2; }
+		bool operator!=(const FLook& O) const { return !(*this == O); }
+	};
+
+	// A trigger effect's 11 bytes, as the PS5 controller takes them. False, and Out made "off", if a number is out of its range.
+	bool MakeTrigger(const FTrigger& T, uint8* Out11);
+	// The output report that sets the two vibration motors (0..255) and, given Look, the light bar, player lights and triggers too (without it they
+	// are left as they are): written to Out (OutSize at least 78), returns its length (0 if it cannot). Seq counts the reports sent (0..15: a PS5
+	// controller by Bluetooth wants it).
+	int32 MakeOutput(EKind Kind, bool bBluetooth, uint8 Seq, uint8 Heavy, uint8 Light, const FLook* Look, uint8* Out, int32 OutSize);
+	// The same with the motors only.
 	int32 MakeRumble(EKind Kind, bool bBluetooth, uint8 Heavy, uint8 Light, uint8* Out, int32 OutSize);
+	// A PS5 controller's light bar runs its own blue start-up light until it is told to stop: this report fades that out, so the game's colour
+	// shows. Sent once, before the first colour (Linux's own driver does the same). 0 for a PS4 controller, which needs nothing.
+	int32 MakeLightTakeover(EKind Kind, bool bBluetooth, uint8 Seq, uint8* Out, int32 OutSize);
 	// CRC-32 (the zlib one), which Bluetooth output reports end with. Start with Crc = 0.
 	uint32 Crc32(uint32 Crc, const uint8* Data, int32 Len);
 
@@ -81,6 +112,8 @@ namespace SunsetPad
 		int32 Poll(FState& Out);
 		// Sets the motors (0..255); sent now, or by Poll when the last one has gone.
 		void Rumble(uint8 Heavy, uint8 Light);
+		// Sets the light bar, player lights and triggers the same way. Close puts the triggers back to plain ones, so they are not left stiff.
+		void SetLook(const FLook& Look);
 
 		EKind Kind = EKind::None;
 		bool bBluetooth = false;
@@ -89,7 +122,11 @@ namespace SunsetPad
 		struct FImpl;
 		FImpl* Impl = nullptr;
 		uint8 WantHeavy = 0, WantLight = 0, SentHeavy = 0, SentLight = 0;
+		FLook WantLook, SentLook;
+		bool bWantLook = false, bSentLook = false, bTookLight = false;
+		uint8 Seq = 0;
 		void SendRumble();
+		bool Write(int32 Len);
 	};
 #endif
 }

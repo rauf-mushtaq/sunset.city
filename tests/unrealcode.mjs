@@ -181,8 +181,11 @@ else {
   if (cc.status === 0) {
     const run = spawnSync(exe, [], { encoding: 'utf8', timeout: 60000 });
     process.stdout.write((run.stdout || '').trimEnd().replace(/^/gm, '       ') + '\n');
-    check('PS5 and PS4 reports, by USB and Bluetooth, are read right, and the vibration reports made right', run.status === 0, run.stderr || '');
+    check('PS5 and PS4 reports, by USB and Bluetooth, are read right, and the vibration, light bar and trigger reports made right', run.status === 0, run.stderr || '');
   }
+  // off Windows (a console build), the light bar and triggers go to Unreal's own controller code as device properties: that part, against stand-ins
+  const other = spawnSync(cxx, ['-std=c++20', '-fsyntax-only', ...warn, '-Wno-unused-parameter', ...inc, path.join(src, 'Private/SunsetCityPad.cpp')], { encoding: 'utf8' });
+  check('SunsetCityPad.cpp off Windows (Unreal\'s light-colour and trigger device properties) compiles against stand-ins (' + cxx + ')', other.status === 0, (other.stderr || '').split('\n').slice(0, 12).join('\n'));
   const mingw = 'x86_64-w64-mingw32-g++';
   if (spawnSync(mingw, ['--version']).status !== 0) console.log('  (the Windows part: skipped, no MinGW here; apt install g++-mingw-w64-x86-64 to check it)');
   else {

@@ -212,6 +212,8 @@ private:
 	void StartHoldUp(APlayerController* PC);
 	void UpdateHoldUp(float Dt);
 	void UpdateHealth(float Dt);
+	// The PS controller's light bar, player lights and (PS5) adaptive triggers, from how things stand (bPlaying false: a menu, paused, the cells).
+	void UpdatePadLook(bool bPlaying);
 	void Hurt(float Amount);
 	void Busted();
 	void Wasted();

@@ -29,6 +29,7 @@ struct FString
 };
 // (the rest: just enough of Unreal for SunsetCityPad.cpp and SunsetCityGameModule.cpp to compile, for tests/unrealcode.mjs)
 struct FName { const char* N = ""; };
+struct FColor { uint8 R = 0, G = 0, B = 0, A = 255; FColor() {} FColor(uint8 InR, uint8 InG, uint8 InB, uint8 InA = 255) : R(InR), G(InG), B(InB), A(InA) {} };
 class UWorld; class FOutputDevice;
 template<class T> struct TSharedPtr
 {

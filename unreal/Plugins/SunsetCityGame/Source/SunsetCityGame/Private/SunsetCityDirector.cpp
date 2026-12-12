@@ -2,6 +2,7 @@
 #include "SunsetCityGraphics.h"
 #include "SunsetCityHud.h"
 #include "SunsetCityPad.h"
+#include "SunsetCityPadHid.h"
 #include "SunsetCityRadio.h"
 #include "SunsetCitySynth.h"
 
@@ -208,8 +209,8 @@ void ASunsetCityDirector::Tick(float Dt)
 	UWorld* W = GetWorld();
 	APlayerController* PC = W ? W->GetFirstPlayerController() : nullptr;
 	if (!PC) return;
-	if (Controls.Tick(PC)) { Hud.Preset = FSunsetCityGraphics::Name(FSunsetCityGraphics::Saved()); return; }          // (SETTINGS is open: the game is paused)
-	if (MenuTick(PC) || W->IsPaused()) return;          // (the shop or the jobs are open, or the game is paused)
+	if (Controls.Tick(PC)) { Hud.Preset = FSunsetCityGraphics::Name(FSunsetCityGraphics::Saved()); UpdatePadLook(false); return; }          // (SETTINGS is open: the game is paused)
+	if (MenuTick(PC) || W->IsPaused()) { UpdatePadLook(false); return; }          // (the shop or the jobs are open, or the game is paused)
 	{
 		const FString PadSays = SunsetCityTakePadNote();          // (a PS controller connected or gone: SunsetCityPad.cpp)
 		if (!PadSays.IsEmpty()) Note(TEXT("Controller: ") + PadSays);
@@ -237,7 +238,7 @@ void ASunsetCityDirector::Tick(float Dt)
 		HomeLoc = PlayerLoc;
 		HomeRot = FRotator(0.f, PlayerPawn->GetActorRotation().Yaw, 0.f);
 	}
-	if (CustodyKind != 0 && CustodyTime >= 0.f) { UpdateCustody(PC, Real); return; }          // (the custody or hospital screen: nothing else runs)
+	if (CustodyKind != 0 && CustodyTime >= 0.f) { UpdateCustody(PC, Real); UpdatePadLook(false); return; }          // (the custody or hospital screen: nothing else runs)
 	ProgressTimer += Real;
 	if (ProgressTimer > 5.f) { ProgressTimer = 0.f; SaveProgress(); }
 	UpdateInterior(PC, Real);          // (doors, the rooms, what you do inside: SunsetCityInteriors.cpp)
@@ -316,6 +317,69 @@ void ASunsetCityDirector::Tick(float Dt)
 	Hud.BigTime -= Real;
 	Hud.SmallTime -= Real;
 	Hud.Hurt = FMath::Max(0.f, Hud.Hurt - Real * 1.5f);
+	UpdatePadLook(SlowMo <= 0.f);
+}
+
+// The PS controller, when the game reads it itself (SunsetCityPad.cpp): the light bar flashes red and blue while the police want you (dimmer when
+// none of them can see you), pulses red when you are badly hurt, is warm white in a room and sunset orange otherwise; the five little lights under
+// the touchpad count your stars. A PS5 controller's triggers push back like what is in your hands: R2 clicks like a pistol's trigger, buzzes for
+// the submachine gun, is a heavy pull for the shotgun and the rocket launcher (and goes slack while reloading or empty); L2, aiming, gives a little
+// with a gun out; in a car both are a light pedal. Everything is plain in menus, paused and in the cells.
+void ASunsetCityDirector::UpdatePadLook(bool bPlaying)
+{
+	const double Now = FPlatformTime::Seconds();
+	SunsetPad::FLook L;
+	auto Colour = [&L](float R, float G, float B)
+	{
+		L.R = uint8(FMath::RoundToInt(FMath::Clamp(R, 0.f, 1.f) * 255.f));
+		L.G = uint8(FMath::RoundToInt(FMath::Clamp(G, 0.f, 1.f) * 255.f));
+		L.B = uint8(FMath::RoundToInt(FMath::Clamp(B, 0.f, 1.f) * 255.f));
+	};
+	if (Wanted > 0)
+	{
+		const float Bright = bAnySees ? 1.f : 0.3f;
+		if (FMath::Fmod(Now, 1.0) < 0.5) Colour(Bright, 0.f, 0.f);
+		else Colour(0.f, 0.08f * Bright, Bright);
+	}
+	else if (Health < 30.f)
+	{
+		// (in 12 steps, so it is not a new report every frame)
+		const float Pulse = FMath::RoundToFloat((0.5f + 0.5f * FMath::Sin(float(Now) * 4.f)) * 12.f) / 12.f;
+		Colour(0.25f + 0.75f * Pulse, 0.f, 0.f);
+	}
+	else if (InRoom >= 0) Colour(1.f, 0.72f, 0.42f);
+	else Colour(1.f, 0.32f, 0.04f);
+	const int32 Stars = FMath::Clamp(Wanted, 0, 5);
+	L.PlayerLights = Stars > 0 ? uint8((1 << Stars) - 1) : 0x04;          // (no stars: the middle one, player 1)
+
+	auto Push = [](SunsetPad::ETrigger Kind, uint8 Start, uint8 End, uint8 Strength, uint8 Frequency)
+	{
+		SunsetPad::FTrigger T;
+		T.Kind = Kind; T.Start = Start; T.End = End; T.Strength = Strength; T.Frequency = Frequency;
+		return T;
+	};
+	if (bPlaying && bInCar)
+	{
+		L.R2 = Push(SunsetPad::ETrigger::Feedback, 1, 0, 2, 0);          // the accelerator
+		L.L2 = Push(SunsetPad::ETrigger::Feedback, 1, 0, 4, 0);          // the brake, firmer
+	}
+	else if (bPlaying && bOnFoot)
+	{
+		const bool bGun = Weapon >= 1 && Weapon <= 4;
+		const bool bReady = bGun && Reload <= 0.f && Mag[Weapon] > 0;
+		if (bGun) L.L2 = Push(SunsetPad::ETrigger::Feedback, 2, 0, 2, 0);
+		if (bReady)
+		{
+			switch (Weapon)
+			{
+			case 1: L.R2 = Push(SunsetPad::ETrigger::Weapon, 4, 6, 5, 0); break;          // pistol: a click
+			case 2: L.R2 = Push(SunsetPad::ETrigger::Vibration, 3, 0, 5, 14); break;      // submachine gun: buzzes while held
+			case 3: L.R2 = Push(SunsetPad::ETrigger::Weapon, 3, 6, 8, 0); break;          // shotgun: a heavy pull
+			default: L.R2 = Push(SunsetPad::ETrigger::Weapon, 2, 7, 8, 0); break;         // rocket launcher: a long, heavy pull
+			}
+		}
+	}
+	SunsetCitySetPadLook(L);
 }
 
 // ------------------------------------------------------------------------------------------------------------------------ the player

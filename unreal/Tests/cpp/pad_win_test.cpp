@@ -16,6 +16,10 @@ int main()
 		if (!Pad.Open(Path)) continue;
 		SunsetPad::FState State;
 		Pad.Rumble(255, 64);
+		SunsetPad::FLook Look;
+		Look.R = 255; Look.G = 80;
+		Look.R2.Kind = SunsetPad::ETrigger::Weapon; Look.R2.Start = 4; Look.R2.End = 6; Look.R2.Strength = 5;
+		Pad.SetLook(Look);
 		for (int Frame = 0; Frame < 300 && Pad.Poll(State) >= 0; ++Frame) Sleep(10);
 		std::printf("left stick %.2f %.2f, buttons %08x\n", double(State.LX), double(State.LY), unsigned(State.Buttons));
 		Pad.Close();
