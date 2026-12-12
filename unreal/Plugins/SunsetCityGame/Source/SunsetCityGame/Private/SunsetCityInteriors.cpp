@@ -1,6 +1,7 @@
 // Interiors: a corner shop, an apartment, a boxing gym and a garage to walk into.
 //
-//   City Sample's buildings are shells with nothing inside. Walk up to a building with your fists out, face it and press E (the shop key):
+//   City Sample's buildings are shells with nothing inside. Walk up to a building with your fists out (facing it, or right beside its wall) and
+//   press E (the shop key):
 //   each 50 m stretch of street is one place, and always the same one. Half are corner shops; the rest are apartments and garages for sale
 //   and boxing gyms. The bottom of the screen says which, as you face it.
 //   The rooms are built from Poly Haven's free (CC0) models and textures. The one-click script downloads them and the editor imports them
@@ -27,6 +28,7 @@
 #include "Animation/AnimMontage.h"
 #include "Animation/AnimSequenceBase.h"
 #include "AudioDevice.h"
+#include "ChaosVehicleMovementComponent.h"
 #include "Components/BoxComponent.h"
 #include "Components/CapsuleComponent.h"
 #include "Components/DirectionalLightComponent.h"
@@ -226,53 +228,105 @@ bool ASunsetCityDirector::DoorAhead(FHitResult& H) const
 	return WallAhead(H);
 }
 
-// Looked for along where the camera looks and then where the player faces, at chest and then waist height, first as a line of sight (the
-// Visibility channel), then as what stops you walking (the Pawn channel), then as any static or dynamic object: a building's walls can keep
-// their collision in a shell that lines of sight pass straight through, and then the first way finds nothing at any door.
-bool ASunsetCityDirector::WallAhead(FHitResult& H, bool bTell) const
+namespace SunsetRooms
+{
+	// What can be a door: upright, not a person or a car, not something loose, and not small (a bin, a parking meter). Not: why not, if not.
+	// (Whether a thing can move is not asked: City Sample's buildings can be made movable, and then no door was ever found.)
+	static bool WallLike(const FHitResult& Got, FString& Not)
+	{
+		const AActor* Thing = Got.GetActor();
+		const UPrimitiveComponent* Part = Got.GetComponent();
+		if (!Part) { Not = TEXT("not a thing"); return false; }
+		if (FMath::Abs(Got.ImpactNormal.Z) >= 0.5f) { Not = TEXT("a step, a slope or the ground"); return false; }
+		if (Cast<APawn>(Thing) || (Thing && Thing->FindComponentByClass<UChaosVehicleMovementComponent>())) { Not = TEXT("a person or a car"); return false; }
+		if (Part->IsSimulatingPhysics()) { Not = TEXT("loose"); return false; }
+		const FVector Size = Part->Bounds.BoxExtent;
+		if (FMath::Max(Size.X, Size.Y) < 40.0 || Size.Z < 90.0) { Not = TEXT("too small to be a door"); return false; }
+		return true;
+	}
+}
+
+// The wall in front of the player or right beside them. Looked for all around except behind, 3 m out ahead (where the camera looks or the
+// player faces) and 1.5 m to the sides, at head, chest and waist height, three ways: as what stops the player walking (a ball swept with the
+// player's own collision, as the walking itself does it), as any static or dynamic object, and as a line of sight. The nearest wall wins,
+// what is ahead before what is to the side. Why: what was nearest, if there is no wall (for the note on the screen). bTell: say it in the log.
+bool ASunsetCityDirector::WallAhead(FHitResult& H, bool bTell, FString* Why) const
 {
 	const APawn* Me = PlayerPawn.Get();
 	UWorld* W = GetWorld();
-	if (!Me || !W) return false;
+	if (!Me || !W) { if (Why) *Why = TEXT("no player"); return false; }
+	const ACharacter* Body = Cast<ACharacter>(Me);
+	const UCapsuleComponent* Cap = Body ? Body->GetCapsuleComponent() : Me->FindComponentByClass<UCapsuleComponent>();
 	FCollisionQueryParams Q(SCENE_QUERY_STAT(SunsetDoor), false, Me);
 	Q.AddIgnoredActor(this);
 	if (RoomActor) Q.AddIgnoredActor(RoomActor.Get());
+	FCollisionResponseParams Stops;
+	ECollisionChannel StopsChannel = ECC_Pawn;
+	if (Cap)
+	{
+		Cap->InitSweepCollisionParams(Q, Stops);
+		StopsChannel = Cap->GetCollisionObjectType();
+	}
 	FCollisionObjectQueryParams Solid;
 	Solid.AddObjectTypesToQuery(ECC_WorldStatic);
 	Solid.AddObjectTypesToQuery(ECC_WorldDynamic);
-	FVector Ways[2] = { CamRot.Vector(), Me->GetActorForwardVector() };
-	for (FVector& V : Ways) { V.Z = 0.f; V = V.GetSafeNormal(); }
-	const float Drops[2] = { 40.f, 90.f };          // (below the eyes: chest, then waist)
-	FString Seen;
-	for (int32 How = 0; How < 3; ++How)
+	const FCollisionShape Ball = FCollisionShape::MakeSphere(18.f);
+
+	FVector Looks = CamRot.Vector(), Faces = Me->GetActorForwardVector();
+	Looks.Z = 0.0;
+	Faces.Z = 0.0;
+	Looks = Looks.GetSafeNormal();
+	Faces = Faces.GetSafeNormal();
+	if (Looks.IsNearlyZero()) Looks = Faces;
+	if (Faces.IsNearlyZero()) Faces = Looks;
+	if (Looks.IsNearlyZero()) { if (Why) *Why = TEXT("no way to look"); return false; }
+	const float HalfHeight = Cap ? Cap->GetScaledCapsuleHalfHeight() : 90.f;
+	const float Heights[3] = { HalfHeight * 0.7f, HalfHeight * 0.3f, HalfHeight * -0.2f };          // (from the middle of the body: head, chest, waist)
+
+	bool bFound = false;
+	float BestScore = TNumericLimits<float>::Max(), NearestOther = TNumericLimits<float>::Max();
+	FString Other;
+	for (int32 Turn = 0; Turn < 16; ++Turn)
 	{
-		for (const FVector& Dir : Ways)
+		const FVector Dir = Looks.RotateAngleAxis(22.5 * Turn, FVector::UpVector);
+		const float Ahead = float(FMath::Max(FVector::DotProduct(Dir, Looks), FVector::DotProduct(Dir, Faces)));
+		if (Ahead < -0.2f) continue;          // (not behind)
+		const float Reach = Ahead > 0.64f ? 300.f : 150.f;
+		for (const float Up : Heights)
 		{
-			if (Dir.IsNearlyZero()) continue;
-			for (const float Drop : Drops)
+			const FVector From(PlayerLoc.X, PlayerLoc.Y, PlayerLoc.Z + Up);
+			const FVector To = From + Dir * Reach;
+			for (int32 How = 0; How < 3; ++How)
 			{
-				const FVector From = PlayerEye - FVector(0, 0, Drop), To = From + Dir * 260.f;
 				FHitResult Got;
-				const bool bHit = How == 0 ? W->LineTraceSingleByChannel(Got, From, To, ECC_Visibility, Q)
-					: How == 1 ? W->LineTraceSingleByChannel(Got, From, To, ECC_Pawn, Q)
-					: W->LineTraceSingleByObjectType(Got, From, To, Solid, Q);
+				const bool bHit = How == 0 ? W->SweepSingleByChannel(Got, From, To, FQuat::Identity, StopsChannel, Ball, Q, Stops)
+					: How == 1 ? W->LineTraceSingleByObjectType(Got, From, To, Solid, Q)
+					: W->LineTraceSingleByChannel(Got, From, To, ECC_Visibility, Q);
 				if (!bHit) continue;
-				UPrimitiveComponent* Part = Got.GetComponent();
-				const bool bWall = FMath::Abs(Got.ImpactNormal.Z) < 0.35f && !Cast<APawn>(Got.GetActor()) && Part && Part->GetMobility() != EComponentMobility::Movable;
-				if (bWall) { H = Got; return true; }
-				if (bTell && Seen.Len() < 600)
-					Seen += FString::Printf(TEXT(" [%s, %s, %s, up %.2f, %s]"), How == 0 ? TEXT("sight") : How == 1 ? TEXT("walking") : TEXT("object"),
-						*GetNameSafe(Got.GetActor()), Part ? *Part->GetCollisionProfileName().ToString() : TEXT("no part"), Got.ImpactNormal.Z,
-						Part && Part->GetMobility() == EComponentMobility::Movable ? TEXT("movable") : TEXT("fixed"));
+				FString Not;
+				if (SunsetRooms::WallLike(Got, Not))
+				{
+					const float Score = Got.Distance - 100.f * Ahead;
+					if (Score < BestScore) { BestScore = Score; H = Got; bFound = true; }
+				}
+				else if (Got.Distance < NearestOther)
+				{
+					NearestOther = Got.Distance;
+					Other = FString::Printf(TEXT("the nearest thing, %.1f m away, was %s: %s"), Got.Distance / 100.f, *GetNameSafe(Got.GetActor()).Left(40), *Not);
+				}
 			}
 		}
 	}
+	const FString Said = bFound ? FString::Printf(TEXT("a wall, %s, %.1f m away"), *GetNameSafe(H.GetActor()).Left(60), H.Distance / 100.f)
+		: Other.IsEmpty() ? FString(TEXT("nothing solid within 3 m ahead or 1.5 m to the side")) : Other;
+	if (Why) *Why = Said;
 	if (bTell)
 	{
 		static int32 Told = 0;
-		if (Told++ < 20) UE_LOG(LogTemp, Log, TEXT("Sunset City: door check: no wall within 2.6 m at %s;%s"), *PlayerLoc.ToCompactString(), Seen.IsEmpty() ? TEXT(" nothing hit at all") : *Seen);
+		if (Told++ < 40) UE_LOG(LogTemp, Log, TEXT("Sunset City: door check at %s (walking collision: channel %d%s): %s"), *PlayerLoc.ToCompactString(), int32(StopsChannel),
+			Cap ? TEXT("") : TEXT(", no capsule"), *Said);
 	}
-	return false;
+	return bFound;
 }
 
 // E (the shop key). True when it was for a door or for something inside; false leaves it to the hold-up and the shop, as before.
@@ -298,6 +352,7 @@ bool ASunsetCityDirector::InteriorKey(APlayerController* PC)
 	if (Room < 0 || !RoomReady.IsValidIndex(Room) || !RoomReady[Room])
 	{
 		UE_LOG(LogTemp, Log, TEXT("Sunset City: door check: a wall (%s), but its room (%d) is not ready"), *GetNameSafe(H.GetActor()), Room);
+		if (Weapon == 0) Note(FString::Printf(TEXT("The room for this door (the %s) did not come in when the game was set up: the shop's menu instead."), SunsetRooms::PlaceName(Place)));
 		return false;
 	}
 	if (Wanted > 0) { Note(TEXT("Not with the police after you: lose them first.")); return true; }

@@ -401,13 +401,23 @@ void ASunsetCityDirector::StartHoldUp(APlayerController* PC)
 {
 	if (!bOnFoot || HoldUp >= 0.f || !PlayerPawn.Get()) return;
 	FHitResult H;
-	const bool bWall = WallAhead(H, true);          // (SunsetCityInteriors.cpp: the same check as for a door)
-	if (!bWall) { Note(FString::Printf(TEXT("Walk right up to a door or shop front, face it and press %s: with your fists to go in or buy, with a gun out to hold it up."), *Controls.Label(ESunsetAct::HoldUp))); return; }
+	FString Why;
+	const bool bWall = WallAhead(H, true, &Why);          // (SunsetCityInteriors.cpp: the same check as for a door)
+	if (!bWall)
+	{
+		Note(FString::Printf(TEXT("Go right up to a building's door or shop front and press %s: with your fists to go in or buy, with a gun out to hold it up. (Door check: %s.)"),
+			*Controls.Label(ESunsetAct::HoldUp), *Why));
+		return;
+	}
 	if (Weapon == 0)
 	{
 		// with your fists: the shop (SunsetCityStreet.cpp)
 		if (Wanted > 0) Note(TEXT("The shop will not serve you while the police are after you."));
-		else OpenMenu(PC, 1);
+		else
+		{
+			if (!bInteriors) Note(TEXT("No rooms to go into: the interiors were not set up (close the game and double-click Sunset City to see why). The shop's menu instead."));
+			OpenMenu(PC, 1);
+		}
 		return;
 	}
 	const FIntPoint Cell(FMath::FloorToInt(H.ImpactPoint.X / 4000.f), FMath::FloorToInt(H.ImpactPoint.Y / 4000.f));

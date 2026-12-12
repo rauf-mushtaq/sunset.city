@@ -306,9 +306,9 @@ private:
 	bool InteriorKey(APlayerController* PC);
 	void UpdateInterior(APlayerController* PC, float Real);
 	bool DoorAhead(FHitResult& Out) const;
-	// A wall, door or shop front right in front of the player on foot (what E / D-pad up is for). bTell: say in the log what was looked at
-	// when there is none (once a key press, so the checkup can show why a door did not open).
-	bool WallAhead(FHitResult& Out, bool bTell = false) const;
+	// A wall, door or shop front in front of the player on foot or right beside them (what E / D-pad up is for). Why: what was found, or what
+	// was nearest when there is no wall (for the note on the screen). bTell: say it in the log too (once a key press, for the checkup).
+	bool WallAhead(FHitResult& Out, bool bTell = false, FString* Why = nullptr) const;
 	void StartDoor(APlayerController* PC, int32 Room, int32 Phase);
 	bool GoIn(APlayerController* PC, int32 Room);
 	void GoOut(APlayerController* PC);
