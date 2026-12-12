@@ -1043,8 +1043,13 @@ function Invoke-Build([string]$Engine, [string]$Target, [string]$UProject, [stri
     $bat = Join-Path $Engine 'Engine\Build\BatchFiles\Build.bat'
     if (Test-Path -LiteralPath $Log) { Remove-Item -LiteralPath $Log -Force }
     $line = '/d /s /c ""' + $bat + '" ' + $Target + ' Win64 Development -Project="' + $UProject + '" -WaitMutex -NoHotReloadFromIDE > "' + $Log + '" 2>&1"'
-    $p = Start-Process -FilePath $env:ComSpec -ArgumentList $line -NoNewWindow -PassThru
-    $null = $p.Handle
+    # (started by .NET itself rather than Start-Process: when a build ends within a moment, Start-Process can hand back a process with no exit
+    # code, and a build that worked would look like one that stopped with "code ")
+    $psi = New-Object System.Diagnostics.ProcessStartInfo
+    $psi.FileName = $env:ComSpec
+    $psi.Arguments = $line
+    $psi.UseShellExecute = $false
+    $p = [System.Diagnostics.Process]::Start($psi)
     $t0 = Get-Date
     while (-not $p.WaitForExit(3000)) {
         $last = ''
