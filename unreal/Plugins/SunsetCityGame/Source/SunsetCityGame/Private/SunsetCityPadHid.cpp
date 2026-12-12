@@ -19,7 +19,7 @@ extern "C"          // (hid.dll's functions are C ones; not every Windows SDK's 
 #include <hidsdi.h>
 }
 THIRD_PARTY_INCLUDES_END
-#include "Windows/HideWindowsPlatformTypes.h"
+#include "Windows/HideWindowsPlatformTypes.h"          // (this takes TRUE and FALSE away again: true and false are used below)
 #endif
 
 namespace SunsetPad
@@ -283,8 +283,8 @@ namespace SunsetPad
 		I->File = File;
 		ZeroMemory(&I->ReadOv, sizeof(I->ReadOv));
 		ZeroMemory(&I->WriteOv, sizeof(I->WriteOv));
-		I->ReadOv.hEvent = CreateEventW(nullptr, TRUE, FALSE, nullptr);
-		I->WriteOv.hEvent = CreateEventW(nullptr, TRUE, FALSE, nullptr);
+		I->ReadOv.hEvent = CreateEventW(nullptr, true, false, nullptr);
+		I->WriteOv.hEvent = CreateEventW(nullptr, true, false, nullptr);
 		I->In.assign(Caps.InputReportByteLength, 0);
 		I->OutLen = Caps.OutputReportByteLength;
 		I->Out.assign(Caps.OutputReportByteLength > 78 ? Caps.OutputReportByteLength : 78, 0);
@@ -308,7 +308,7 @@ namespace SunsetPad
 		// stop the motors first, or it would go on shaking after the game
 		if (SentHeavy || SentLight)
 		{
-			if (I->bWriting && WaitForSingleObject(I->WriteOv.hEvent, 100) == WAIT_OBJECT_0) { GetOverlappedResult(I->File, &I->WriteOv, &Got, FALSE); I->bWriting = false; }
+			if (I->bWriting && WaitForSingleObject(I->WriteOv.hEvent, 100) == WAIT_OBJECT_0) { GetOverlappedResult(I->File, &I->WriteOv, &Got, false); I->bWriting = false; }
 			if (!I->bWriting && I->OutLen > 0)
 			{
 				const int32 Len = MakeRumble(Kind, bBluetooth, 0, 0, I->Out.data(), int32(I->Out.size()));
@@ -324,8 +324,8 @@ namespace SunsetPad
 		{
 			CancelIoEx(I->File, nullptr);
 			// (wait for Windows to let go of the buffers before freeing them)
-			if (I->bReading) GetOverlappedResult(I->File, &I->ReadOv, &Got, TRUE);
-			if (I->bWriting) GetOverlappedResult(I->File, &I->WriteOv, &Got, TRUE);
+			if (I->bReading) GetOverlappedResult(I->File, &I->ReadOv, &Got, true);
+			if (I->bWriting) GetOverlappedResult(I->File, &I->WriteOv, &Got, true);
 			CloseHandle(I->File);
 		}
 		if (I->ReadOv.hEvent) CloseHandle(I->ReadOv.hEvent);
@@ -345,7 +345,7 @@ namespace SunsetPad
 		for (int32 Guard = 0; Guard < 64; ++Guard)          // (all that has come in since the last frame, so the newest is what counts)
 		{
 			DWORD Got = 0;
-			if (!GetOverlappedResult(I->File, &I->ReadOv, &Got, FALSE))
+			if (!GetOverlappedResult(I->File, &I->ReadOv, &Got, false))
 			{
 				if (GetLastError() == ERROR_IO_INCOMPLETE) break;      // nothing new yet
 				I->bReading = false;
@@ -373,7 +373,7 @@ namespace SunsetPad
 		DWORD Got = 0;
 		if (I->bWriting)
 		{
-			if (!GetOverlappedResult(I->File, &I->WriteOv, &Got, FALSE) && GetLastError() == ERROR_IO_INCOMPLETE) return;     // (the last one is still going)
+			if (!GetOverlappedResult(I->File, &I->WriteOv, &Got, false) && GetLastError() == ERROR_IO_INCOMPLETE) return;     // (the last one is still going)
 			I->bWriting = false;
 		}
 		const int32 Len = MakeRumble(Kind, bBluetooth, WantHeavy, WantLight, I->Out.data(), int32(I->Out.size()));
