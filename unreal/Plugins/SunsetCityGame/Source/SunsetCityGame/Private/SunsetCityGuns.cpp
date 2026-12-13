@@ -1,25 +1,30 @@
-// The weapon in the player's hand: Lyra's model where there is one (SunsetCityLyra.cpp), otherwise a model built here from the engine's simple
-// shapes (SunsetCityGunLooks.h; the rocket launcher always, as Lyra has none), and every weapon in its own skin, Lyra's models too.
+// The weapon in the player's hand: Lyra's model where there is one (SunsetCityLyra.cpp), otherwise a mesh built here from the models in
+// SunsetCityGunMesh.h (the rocket launcher always, as Lyra has none), and every weapon in its own skin, Lyra's models too.
 #include "SunsetCityDirector.h"
-#include "SunsetCityGunLooks.h"
+#include "SunsetCityGunMesh.h"
 
-#include "Components/SceneComponent.h"
 #include "Components/SkeletalMeshComponent.h"
-#include "Components/StaticMeshComponent.h"
-#include "Engine/StaticMesh.h"
+#include "Engine/Texture.h"
+#include "Engine/Texture2D.h"
 #include "GameFramework/Pawn.h"
 #include "HAL/IConsoleManager.h"
 #include "Materials/Material.h"
 #include "Materials/MaterialInstanceDynamic.h"
+#include "Materials/MaterialInterface.h"
+#include "ProceduralMeshComponent.h"
 #include "UObject/Package.h"
 #if WITH_EDITOR
+#include "Materials/MaterialExpressionAdd.h"
 #include "Materials/MaterialExpressionLinearInterpolate.h"
 #include "Materials/MaterialExpressionMultiply.h"
 #include "Materials/MaterialExpressionNoise.h"
+#include "Materials/MaterialExpressionOneMinus.h"
 #include "Materials/MaterialExpressionSaturate.h"
 #include "Materials/MaterialExpressionScalarParameter.h"
+#include "Materials/MaterialExpressionTextureSampleParameter2D.h"
 #include "Materials/MaterialExpressionTransformPosition.h"
 #include "Materials/MaterialExpressionVectorParameter.h"
+#include "Materials/MaterialExpressionVertexColor.h"
 #include "Materials/MaterialExpressionWorldPosition.h"
 #endif
 
@@ -36,59 +41,149 @@ namespace SunsetGuns
 		Mat->GetExpressionCollection().AddExpression(Node);
 		return Node;
 	}
+
+	UMaterialExpression* AddColour(UMaterial* Mat, const TCHAR* Called, const FLinearColor& Default)
+	{
+		UMaterialExpressionVectorParameter* Node = AddNode<UMaterialExpressionVectorParameter>(Mat);
+		Node->ParameterName = Called;
+		Node->DefaultValue = Default;
+		return Node;
+	}
+
+	UMaterialExpression* AddNumber(UMaterial* Mat, const TCHAR* Called, float Default)
+	{
+		UMaterialExpressionScalarParameter* Node = AddNode<UMaterialExpressionScalarParameter>(Mat);
+		Node->ParameterName = Called;
+		Node->DefaultValue = Default;
+		return Node;
+	}
+
+	// A times B (output OutA of A: a vertex colour's channel), A times a number, A plus a number
+	UMaterialExpression* Times(UMaterial* Mat, UMaterialExpression* A, UMaterialExpression* B, int32 OutA = 0)
+	{
+		UMaterialExpressionMultiply* Node = AddNode<UMaterialExpressionMultiply>(Mat);
+		Node->A.Connect(OutA, A);
+		Node->B.Connect(0, B);
+		return Node;
+	}
+
+	UMaterialExpression* TimesBy(UMaterial* Mat, UMaterialExpression* A, float By, int32 OutA = 0)
+	{
+		UMaterialExpressionMultiply* Node = AddNode<UMaterialExpressionMultiply>(Mat);
+		Node->A.Connect(OutA, A);
+		Node->ConstB = By;
+		return Node;
+	}
+
+	UMaterialExpression* PlusBy(UMaterial* Mat, UMaterialExpression* A, float By)
+	{
+		UMaterialExpressionAdd* Node = AddNode<UMaterialExpressionAdd>(Mat);
+		Node->A.Connect(0, A);
+		Node->ConstB = By;
+		return Node;
+	}
+
+	UMaterialExpression* Clamp01(UMaterial* Mat, UMaterialExpression* A)
+	{
+		UMaterialExpressionSaturate* Node = AddNode<UMaterialExpressionSaturate>(Mat);
+		Node->Input.Connect(0, A);
+		return Node;
+	}
+
+	// from A to B (or to the number ToB, if no B) as much as Alpha
+	UMaterialExpression* Blend(UMaterial* Mat, UMaterialExpression* A, UMaterialExpression* B, float ToB, UMaterialExpression* Alpha)
+	{
+		UMaterialExpressionLinearInterpolate* Node = AddNode<UMaterialExpressionLinearInterpolate>(Mat);
+		Node->A.Connect(0, A);
+		if (B) Node->B.Connect(0, B);
+		Node->ConstB = ToB;
+		Node->Alpha.Connect(0, Alpha);
+		return Node;
+	}
+
+	// a smooth noise over a place, about -1 to 1 (two octaves; not the folded "turbulence", which has no blotches)
+	UMaterialExpression* NoiseAt(UMaterial* Mat, UMaterialExpression* Where)
+	{
+		UMaterialExpressionNoise* Node = AddNode<UMaterialExpressionNoise>(Mat);
+		Node->Position.Connect(0, Where);
+		Node->Scale = 1.f;
+		Node->bTurbulence = false;
+		Node->Levels = 2;
+		Node->OutputMin = -1.f;
+		Node->OutputMax = 1.f;
+		return Node;
+	}
 #endif
 
 	// The skins' material, made here like the light bar's (the plugin brings no assets; City Sample is played from the editor's program, which
-	// can make materials as it runs): lit, "Color" with blotches of "Color2" where a noise over the model's own space is high ("Tile": how many
-	// blotches to a unit of that space, along each of its axes), "Metal" and "Rough". Anywhere else the engine's plain shape material stands in,
-	// in "Color".
+	// can make materials as it runs). Lit; over the model's own space (so the paint goes with it, in centimetres):
+	//   a camouflage: "Color" with blotches of "Color2" where a noise is high and of "Color3" where another is ("Third": 1 for a third
+	//   colour), "Tile" blotches to a centimetre along each axis (wood and patterned steel: stretched along the barrel), edges as sharp as "Edge";
+	//   "Metal" and "Rough" (the roughness varying a little, as a used finish does);
+	//   worn edges: where the mesh marks an edge (vertex colour red), in patches, "Bare" shows through, "BareMetal" metal, as much as "Wear";
+	//   bores and ports (vertex colour green) dark; "Marks" 0 ignores the vertex colours (Lyra's models, which have their own);
+	//   "NormalMap" (flat; Lyra's own for Lyra's models).
+	// Anywhere else the engine's plain shape material stands in, in "Color".
 	UMaterialInterface* MakeSkinMaterial()
 	{
 #if WITH_EDITOR
 		UMaterial* Mat = NewObject<UMaterial>(GetTransientPackage(), NAME_None, RF_Transient);
 		Mat->SetShadingModel(MSM_DefaultLit);
-		UMaterialExpressionVectorParameter* First = AddNode<UMaterialExpressionVectorParameter>(Mat);
-		First->ParameterName = TEXT("Color");
-		First->DefaultValue = FLinearColor(0.5f, 0.5f, 0.5f, 1.f);
-		UMaterialExpressionVectorParameter* Second = AddNode<UMaterialExpressionVectorParameter>(Mat);
-		Second->ParameterName = TEXT("Color2");
-		Second->DefaultValue = FLinearColor(0.5f, 0.5f, 0.5f, 1.f);
-		UMaterialExpressionVectorParameter* Tile = AddNode<UMaterialExpressionVectorParameter>(Mat);
-		Tile->ParameterName = TEXT("Tile");
-		Tile->DefaultValue = FLinearColor(0.f, 0.f, 0.f, 1.f);
-		UMaterialExpressionScalarParameter* Metal = AddNode<UMaterialExpressionScalarParameter>(Mat);
-		Metal->ParameterName = TEXT("Metal");
-		Metal->DefaultValue = 0.f;
-		UMaterialExpressionScalarParameter* Rough = AddNode<UMaterialExpressionScalarParameter>(Mat);
-		Rough->ParameterName = TEXT("Rough");
-		Rough->DefaultValue = 0.5f;
+		Mat->bUsedWithSkeletalMesh = true;
+		UMaterialExpression* ColourA = AddColour(Mat, TEXT("Color"), FLinearColor(0.5f, 0.5f, 0.5f, 1.f));
+		UMaterialExpression* ColourB = AddColour(Mat, TEXT("Color2"), FLinearColor(0.5f, 0.5f, 0.5f, 1.f));
+		UMaterialExpression* ColourC = AddColour(Mat, TEXT("Color3"), FLinearColor(0.5f, 0.5f, 0.5f, 1.f));
+		UMaterialExpression* ColourBare = AddColour(Mat, TEXT("Bare"), FLinearColor(0.5f, 0.5f, 0.5f, 1.f));
+		UMaterialExpression* Tile = AddColour(Mat, TEXT("Tile"), FLinearColor(0.f, 0.f, 0.f, 0.f));
+		UMaterialExpression* Sharp = AddNumber(Mat, TEXT("Edge"), 1.f);
+		UMaterialExpression* ThirdOn = AddNumber(Mat, TEXT("Third"), 0.f);
+		UMaterialExpression* MetalAt = AddNumber(Mat, TEXT("Metal"), 0.f);
+		UMaterialExpression* RoughAt = AddNumber(Mat, TEXT("Rough"), 0.5f);
+		UMaterialExpression* BareMetalAt = AddNumber(Mat, TEXT("BareMetal"), 1.f);
+		UMaterialExpression* WearAt = AddNumber(Mat, TEXT("Wear"), 0.f);
+		UMaterialExpression* MarksOn = AddNumber(Mat, TEXT("Marks"), 1.f);
 
-		// where on the model (its own space, so the blotches go with it), spread to the blotches' size
+		// where on the model, in its own space
 		UMaterialExpressionWorldPosition* WorldPos = AddNode<UMaterialExpressionWorldPosition>(Mat);
 		UMaterialExpressionTransformPosition* LocalPos = AddNode<UMaterialExpressionTransformPosition>(Mat);
 		LocalPos->Input.Connect(0, WorldPos);
 		LocalPos->TransformSourceType = TRANSFORMPOSSOURCE_World;
 		LocalPos->TransformType = TRANSFORMPOSSOURCE_Local;
-		UMaterialExpressionMultiply* Spread = AddNode<UMaterialExpressionMultiply>(Mat);
-		Spread->A.Connect(0, LocalPos);
-		Spread->B.Connect(0, Tile);
-		// the blotches: a noise, steepened and cut to 0..1 so that they have edges
-		UMaterialExpressionNoise* Blotches = AddNode<UMaterialExpressionNoise>(Mat);
-		Blotches->Position.Connect(0, Spread);
-		Blotches->Scale = 1.f;
-		Blotches->Levels = 2;
-		Blotches->OutputMin = -4.f;
-		Blotches->OutputMax = 4.f;
-		UMaterialExpressionSaturate* Edge = AddNode<UMaterialExpressionSaturate>(Mat);
-		Edge->Input.Connect(0, Blotches);
-		UMaterialExpressionLinearInterpolate* Mix = AddNode<UMaterialExpressionLinearInterpolate>(Mat);
-		Mix->A.Connect(0, First);
-		Mix->B.Connect(0, Second);
-		Mix->Alpha.Connect(0, Edge);
 
-		Mat->GetEditorOnlyData()->BaseColor.Connect(0, Mix);
-		Mat->GetEditorOnlyData()->Metallic.Connect(0, Metal);
-		Mat->GetEditorOnlyData()->Roughness.Connect(0, Rough);
+		// the camouflage
+		UMaterialExpression* Spread = Times(Mat, LocalPos, Tile);
+		UMaterialExpression* FirstBlotches = Clamp01(Mat, PlusBy(Mat, Times(Mat, NoiseAt(Mat, Spread), Sharp), 0.5f));
+		UMaterialExpression* TwoColours = Blend(Mat, ColourA, ColourB, 0.f, FirstBlotches);
+		UMaterialExpression* Elsewhere = PlusBy(Mat, TimesBy(Mat, Spread, 0.83f), 13.7f);
+		UMaterialExpression* SecondBlotches = Times(Mat, Clamp01(Mat, Times(Mat, PlusBy(Mat, NoiseAt(Mat, Elsewhere), -0.25f), Sharp)), ThirdOn);
+		UMaterialExpression* Camouflage = Blend(Mat, TwoColours, ColourC, 0.f, SecondBlotches);
+
+		// the wear, on the marked edges in patches, and the dark bores
+		UMaterialExpression* Marked = AddNode<UMaterialExpressionVertexColor>(Mat);
+		UMaterialExpression* EdgeMark = Times(Mat, Marked, MarksOn, 1);
+		UMaterialExpression* HollowMark = Times(Mat, Marked, MarksOn, 2);
+		UMaterialExpression* Patches = Clamp01(Mat, PlusBy(Mat, TimesBy(Mat, NoiseAt(Mat, TimesBy(Mat, LocalPos, 0.8f)), 3.f), 0.6f));
+		UMaterialExpression* Worn = Times(Mat, Times(Mat, EdgeMark, WearAt), Patches);
+		UMaterialExpression* Scuffed = Blend(Mat, Camouflage, ColourBare, 0.f, Worn);
+		UMaterialExpressionOneMinus* Light = AddNode<UMaterialExpressionOneMinus>(Mat);
+		Light->Input.Connect(0, TimesBy(Mat, HollowMark, 0.88f));
+		UMaterialExpression* Colour = Times(Mat, Scuffed, Light);
+
+		UMaterialExpression* Metallic = Blend(Mat, MetalAt, BareMetalAt, 0.f, Worn);
+		UMaterialExpression* Varied = Times(Mat, RoughAt, PlusBy(Mat, TimesBy(Mat, NoiseAt(Mat, TimesBy(Mat, LocalPos, 1.7f)), 0.2f), 1.f));
+		UMaterialExpression* Roughness = Blend(Mat, Varied, nullptr, 0.3f, Worn);
+
+		Mat->GetEditorOnlyData()->BaseColor.Connect(0, Colour);
+		Mat->GetEditorOnlyData()->Metallic.Connect(0, Metallic);
+		Mat->GetEditorOnlyData()->Roughness.Connect(0, Roughness);
+		if (UTexture2D* Flat = LoadObject<UTexture2D>(nullptr, TEXT("/Engine/EngineMaterials/DefaultNormal.DefaultNormal")))
+		{
+			UMaterialExpressionTextureSampleParameter2D* Bumps = AddNode<UMaterialExpressionTextureSampleParameter2D>(Mat);
+			Bumps->ParameterName = TEXT("NormalMap");
+			Bumps->Texture = Flat;
+			Bumps->SamplerType = SAMPLERTYPE_Normal;
+			Mat->GetEditorOnlyData()->Normal.Connect(0, Bumps);
+		}
 		Mat->PostEditChange();
 		return Mat;
 #else
@@ -96,20 +191,46 @@ namespace SunsetGuns
 #endif
 	}
 
-	// One paint of a look, on a part stretched by Stretch (its scale: the blotches keep their size in centimetres on every part).
-	UMaterialInstanceDynamic* PaintOf(UMaterialInterface* Base, UObject* Outer, const SunsetGunLooks::FPaint& Pick, const FVector& Stretch)
+	FLinearColor LinearOf(const SunsetGunMesh::FColour& C) { return FLinearColor(C.R, C.G, C.B, 1.f); }
+
+	// One paint of a model, as an instance of the skins' material.
+	UMaterialInstanceDynamic* PaintOf(UMaterialInterface* Base, UObject* Outer, const SunsetGunMesh::FPaint& Coat)
 	{
 		if (!Base) return nullptr;
 		UMaterialInstanceDynamic* Dyn = UMaterialInstanceDynamic::Create(Base, Outer);
 		if (!Dyn) return nullptr;
-		const bool bBlotched = Pick.Blotch > 0.f;
-		const double Per = bBlotched ? 1.0 / double(Pick.Blotch) : 0.0;
-		Dyn->SetVectorParameterValue(TEXT("Color"), FLinearColor(Pick.R, Pick.G, Pick.B));
-		Dyn->SetVectorParameterValue(TEXT("Color2"), bBlotched ? FLinearColor(Pick.R2, Pick.G2, Pick.B2) : FLinearColor(Pick.R, Pick.G, Pick.B));
-		Dyn->SetVectorParameterValue(TEXT("Tile"), FLinearColor(float(Stretch.X * Per), float(Stretch.Y * Per), float(Stretch.Z * Per)));
-		Dyn->SetScalarParameterValue(TEXT("Metal"), Pick.Metal);
-		Dyn->SetScalarParameterValue(TEXT("Rough"), Pick.Rough);
+		const float Per = Coat.Blotch > 0.f ? 1.f / Coat.Blotch : 0.f;
+		const bool bThird = Coat.Third.R != Coat.Base.R || Coat.Third.G != Coat.Base.G || Coat.Third.B != Coat.Base.B;
+		Dyn->SetVectorParameterValue(TEXT("Color"), LinearOf(Coat.Base));
+		Dyn->SetVectorParameterValue(TEXT("Color2"), LinearOf(Coat.Second));
+		Dyn->SetVectorParameterValue(TEXT("Color3"), LinearOf(Coat.Third));
+		Dyn->SetVectorParameterValue(TEXT("Bare"), LinearOf(Coat.Bare));
+		Dyn->SetVectorParameterValue(TEXT("Tile"), FLinearColor(Per / FMath::Max(Coat.Grain, 0.01f), Per, Per, 0.f));
+		Dyn->SetScalarParameterValue(TEXT("Edge"), Coat.Edge);
+		Dyn->SetScalarParameterValue(TEXT("Third"), bThird ? 1.f : 0.f);
+		Dyn->SetScalarParameterValue(TEXT("Metal"), Coat.Metal);
+		Dyn->SetScalarParameterValue(TEXT("Rough"), Coat.Rough);
+		Dyn->SetScalarParameterValue(TEXT("BareMetal"), Coat.BareMetal);
+		Dyn->SetScalarParameterValue(TEXT("Wear"), Coat.Wear);
 		return Dyn;
+	}
+
+	// A material's normal map, if it has one this material can take (a plain one: not streamed as a virtual texture).
+	UTexture* NormalMapOf(UMaterialInterface* Was)
+	{
+		if (!Was) return nullptr;
+		TArray<FMaterialParameterInfo> Infos;
+		TArray<FGuid> Ids;
+		Was->GetAllTextureParameterInfo(Infos, Ids);
+		for (const FMaterialParameterInfo& Info : Infos)
+		{
+			UTexture* Tex = nullptr;
+			if (Was->GetTextureParameterValue(FHashedMaterialParameterInfo(Info), Tex) && Tex && Tex->CompressionSettings == TC_Normalmap && !Tex->IsCurrentlyVirtualTextured())
+			{
+				return Tex;
+			}
+		}
+		return nullptr;
 	}
 }
 
@@ -127,93 +248,106 @@ void ASunsetCityDirector::UpdateGunModel()
 	if (!bLyra && GunSkel) GunSkel->SetVisibility(false);
 	if (bLyra || !Hand)
 	{
-		if (GunRoot) GunRoot->SetVisibility(false, true);
+		if (GunMesh && GunMesh->IsVisible()) GunMesh->SetVisibility(false);
 		return;
 	}
-	if (!GunRoot)
+	if (!GunMesh)
 	{
-		GunRoot = NewObject<USceneComponent>(this);
-		GunRoot->SetMobility(EComponentMobility::Movable);
-		GunRoot->RegisterComponent();
+		GunMesh = NewObject<UProceduralMeshComponent>(this);
+		GunMesh->SetMobility(EComponentMobility::Movable);
+		GunMesh->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+		GunMesh->SetCastShadow(true);
+		GunMesh->RegisterComponent();
 	}
-	if (GunRoot->GetAttachParent() != Hand || GunModelFor != Weapon) BuildGun(Hand);
-	if (!GunRoot->IsVisible()) GunRoot->SetVisibility(true, true);
+	if (GunMesh->GetAttachParent() != Hand || GunModelFor != Weapon) BuildGun(Hand);
+	if (!GunMesh->IsVisible()) GunMesh->SetVisibility(true);
 	// (the rocket shows in the launcher only while it is loaded)
-	const SunsetGunLooks::FLook* LookNow = SunsetGunLooks::LookOf(GunModelFor);
-	for (int32 i = 0; LookNow && i < LookNow->NumParts && i < GunParts.Num(); ++i)
+	const bool bLoaded = Mag[FMath::Clamp(GunModelFor, 0, 5)] > 0;
+	for (const int32 Round : GunRounds)
 	{
-		if (LookNow->Parts[i].bRound && GunParts[i]) GunParts[i]->SetVisibility(Mag[FMath::Clamp(GunModelFor, 0, 5)] > 0);
+		if (GunMesh->IsMeshSectionVisible(Round) != bLoaded) GunMesh->SetMeshSectionVisible(Round, bLoaded);
 	}
 }
 
-// The weapon in hand built from simple shapes, held as this character's own hand closes (if its hand can be told; else along the hand bone).
+// The weapon in hand as a mesh, a section to each paint, held as this character's own hand closes (if its hand can be told; else along the
+// hand bone).
 void ASunsetCityDirector::BuildGun(USkeletalMeshComponent* Hand)
 {
 	GunModelFor = Weapon;
-	GunRoot->AttachToComponent(Hand, FAttachmentTransformRules::SnapToTargetNotIncludingScale, TEXT("hand_r"));
+	GunRounds.Reset();
+	bGunMuzzleAt = false;
+	GunMesh->AttachToComponent(Hand, FAttachmentTransformRules::SnapToTargetNotIncludingScale, TEXT("hand_r"));
 	FTransform Grip;
-	GunRoot->SetRelativeTransform(GunGrip(Hand, nullptr, 0.f, Grip) ? Grip : FTransform::Identity);
+	GunMesh->SetRelativeTransform(GunGrip(Hand, nullptr, 0.f, Grip) ? Grip : FTransform::Identity);
+	GunMesh->ClearAllMeshSections();
 	if (!GunSkin) GunSkin = SunsetGuns::MakeSkinMaterial();
-	if (!Cylinder) Cylinder = LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/BasicShapes/Cylinder.Cylinder"));
 
-	const SunsetGunLooks::FLook* LookNow = SunsetGunLooks::LookOf(Weapon);
-	const int32 NumNow = LookNow ? LookNow->NumParts : 0;
-	for (int32 i = 0; i < FMath::Max(NumNow, GunParts.Num()); ++i)
+	const SunsetGunMesh::FModel Model = SunsetGunMesh::ModelOf(Weapon);
+	for (int32 i = 0; i < int32(Model.Sections.size()); ++i)
 	{
-		if (i >= NumNow) { if (i < GunParts.Num() && GunParts[i]) GunParts[i]->SetStaticMesh(nullptr); continue; }
-		const SunsetGunLooks::FPart& Piece = LookNow->Parts[i];
-		UStaticMesh* Shape = Piece.Shape == SunsetGunLooks::EShape::Tube ? Cylinder.Get() : Piece.Shape == SunsetGunLooks::EShape::Ball ? Sphere.Get() : Cube.Get();
-		if (!Shape) Shape = Cube.Get();          // (a box stands in)
-		if (i >= GunParts.Num()) GunParts.Add(nullptr);
-		UStaticMeshComponent* Comp = GunParts[i];
-		if (!Comp)
+		const SunsetGunMesh::FSection& Piece = Model.Sections[size_t(i)];
+		const int32 NumVerts = int32(Piece.Verts.size());
+		TArray<FVector> Points;
+		TArray<FVector> Normals;
+		TArray<FVector2D> UV0;
+		TArray<FLinearColor> Marks;
+		TArray<int32> Corners;
+		Points.Reserve(NumVerts);
+		Normals.Reserve(NumVerts);
+		UV0.Reserve(NumVerts);
+		Marks.Reserve(NumVerts);
+		Corners.Reserve(int32(Piece.Tris.size()));
+		for (const SunsetGunMesh::FVert& V : Piece.Verts)
 		{
-			Comp = NewObject<UStaticMeshComponent>(this);
-			Comp->SetMobility(EComponentMobility::Movable);
-			Comp->SetCollisionEnabled(ECollisionEnabled::NoCollision);
-			Comp->SetCastShadow(true);
-			Comp->RegisterComponent();
-			Comp->AttachToComponent(GunRoot, FAttachmentTransformRules::KeepRelativeTransform);
-			GunParts[i] = Comp;
+			Points.Add(FVector(V.P.X, V.P.Y, V.P.Z));
+			Normals.Add(FVector(V.N.X, V.N.Y, V.N.Z));
+			UV0.Add(FVector2D(V.U, V.V));
+			Marks.Add(FLinearColor(V.Worn, V.Hollow, 0.f, 1.f));
 		}
-		Comp->SetStaticMesh(Shape);
-		if (!Shape) continue;
-		// the shape's own box put on the part's: a tube's axis is its own z, turned to lie along the barrel (x)
-		const FBox Box = Shape->GetBoundingBox();
-		const FVector Size = Box.GetSize(), Mid = Box.GetCenter();
-		const bool bLying = Piece.Shape == SunsetGunLooks::EShape::Tube && Shape == Cylinder.Get();
-		const FQuat Lie = bLying ? FQuat::FindBetweenNormals(FVector::UpVector, FVector::ForwardVector) : FQuat::Identity;
-		const FVector Want = bLying ? FVector(Piece.High, Piece.Wide, Piece.Long) : FVector(Piece.Long, Piece.Wide, Piece.High);
-		const FVector Stretch(Want.X / FMath::Max(Size.X, 1.0), Want.Y / FMath::Max(Size.Y, 1.0), Want.Z / FMath::Max(Size.Z, 1.0));
-		const FQuat Turn = FQuat(FRotator(Piece.Pitch, 0.f, 0.f)) * Lie;
-		const FVector At = FVector(Piece.X, Piece.Y, Piece.Z) - Turn.RotateVector(Mid * Stretch);
-		Comp->SetRelativeTransform(FTransform(Turn, At, Stretch));
-		const int32 Which = FMath::Clamp(Piece.Paint, 0, LookNow->NumPaints - 1);
-		Comp->SetMaterial(0, SunsetGuns::PaintOf(GunSkin, Comp, LookNow->Paints[Which], Stretch));
-		Comp->SetVisibility(true);
+		// (Unreal's triangles go round the other way)
+		for (size_t t = 0; t + 2 < Piece.Tris.size(); t += 3)
+		{
+			Corners.Add(Piece.Tris[t]);
+			Corners.Add(Piece.Tris[t + 2]);
+			Corners.Add(Piece.Tris[t + 1]);
+		}
+		GunMesh->CreateMeshSection_LinearColor(i, Points, Corners, Normals, UV0, Marks, TArray<FProcMeshTangent>(), false);
+		const int32 Which = FMath::Clamp(Piece.Paint, 0, FMath::Max(Model.NumPaints - 1, 0));
+		if (Model.Paints && Model.NumPaints > 0) GunMesh->SetMaterial(i, SunsetGuns::PaintOf(GunSkin, GunMesh, Model.Paints[Which]));
+		if (Piece.bRound) GunRounds.Add(i);
+	}
+	if (Model.bGun)
+	{
+		GunMuzzleAt = FVector(Model.Muzzle.X, Model.Muzzle.Y, Model.Muzzle.Z);
+		bGunMuzzleAt = true;
 	}
 }
 
-// A Lyra gun in the skin of the weapon it stands for (the first of the look's paints, the skin itself, on all of it).
+// A Lyra gun in the skin of the weapon it stands for (its model's first paint, on all of it), over Lyra's own normal maps.
 void ASunsetCityDirector::SkinLyraGun(USkeletalMeshComponent* LyraGun, int32 ForWeapon)
 {
 	if (!LyraGun) return;
 	LyraGun->EmptyOverrideMaterials();
-	const SunsetGunLooks::FLook* LookNow = SunsetGunLooks::LookOf(ForWeapon);
-	if (!LookNow || LookNow->NumPaints < 1 || CVarScGunSkins.GetValueOnGameThread() == 0) return;
+	const SunsetGunMesh::FPaint* Coat = SunsetGunMesh::SkinOf(ForWeapon);
+	if (!Coat || CVarScGunSkins.GetValueOnGameThread() == 0) return;
 	if (!GunSkin) GunSkin = SunsetGuns::MakeSkinMaterial();
 	for (int32 i = 0; i < LyraGun->GetNumMaterials(); ++i)
 	{
-		LyraGun->SetMaterial(i, SunsetGuns::PaintOf(GunSkin, LyraGun, LookNow->Paints[0], FVector::OneVector));
+		UMaterialInterface* Was = LyraGun->GetMaterial(i);
+		UMaterialInstanceDynamic* Dyn = SunsetGuns::PaintOf(GunSkin, LyraGun, *Coat);
+		if (!Dyn) continue;
+		// (Lyra's models are not marked as ours are: no worn edges, no dark bores)
+		Dyn->SetScalarParameterValue(TEXT("Marks"), 0.f);
+		Dyn->SetScalarParameterValue(TEXT("Wear"), 0.f);
+		if (UTexture* Bumps = SunsetGuns::NormalMapOf(Was)) Dyn->SetTextureParameterValue(TEXT("NormalMap"), Bumps);
+		LyraGun->SetMaterial(i, Dyn);
 	}
 }
 
 // Where a shot leaves the built model, if that is in the hand.
 bool ASunsetCityDirector::BuiltMuzzle(FVector& Out) const
 {
-	if (!GunRoot || !GunRoot->IsVisible()) return false;
-	const SunsetGunLooks::FLook* LookNow = SunsetGunLooks::LookOf(GunModelFor);
-	if (!LookNow || LookNow->MuzzleX <= 0.f) return false;
-	Out = GunRoot->GetComponentTransform().TransformPosition(FVector(LookNow->MuzzleX, 0.f, LookNow->MuzzleZ));
+	if (!GunMesh || !GunMesh->IsVisible() || !bGunMuzzleAt) return false;
+	Out = GunMesh->GetComponentTransform().TransformPosition(GunMuzzleAt);
 	return true;
 }

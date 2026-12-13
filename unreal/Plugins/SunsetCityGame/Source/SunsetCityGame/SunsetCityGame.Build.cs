@@ -1,7 +1,8 @@
 // The game module that runs on top of City Sample. It only needs the engine, Slate (for the HUD), Chaos vehicles (to drive City Sample's
 // cars as police cars), the audio mixer (the siren and gunshots are made by code, not recordings), the asset registry (to find the cars) and
 // Enhanced Input (to change City Sample's own controls from the CONTROLS screen); and the input device modules and Windows' HID and SetupAPI
-// libraries, to read a PS5 or PS4 controller itself (Unreal only hears Xbox controllers on Windows).
+// libraries, to read a PS5 or PS4 controller itself (Unreal only hears Xbox controllers on Windows); and the procedural mesh component, to
+// build the weapons' models (SunsetCityGunMesh.h).
 using UnrealBuildTool;
 
 public class SunsetCityGame : ModuleRules
@@ -10,7 +11,7 @@ public class SunsetCityGame : ModuleRules
 	{
 		PCHUsage = PCHUsageMode.UseExplicitOrSharedPCHs;
 		PublicDependencyModuleNames.AddRange(new string[] { "Core", "CoreUObject", "Engine" });
-		PrivateDependencyModuleNames.AddRange(new string[] { "InputCore", "Slate", "SlateCore", "ChaosVehicles", "AudioMixer", "AssetRegistry", "RHI", "EnhancedInput", "ApplicationCore", "InputDevice" });
+		PrivateDependencyModuleNames.AddRange(new string[] { "InputCore", "Slate", "SlateCore", "ChaosVehicles", "AudioMixer", "AssetRegistry", "RHI", "EnhancedInput", "ApplicationCore", "InputDevice", "ProceduralMeshComponent" });
 		if (Target.Platform == UnrealTargetPlatform.Win64)
 		{
 			PublicSystemLibraries.AddRange(new string[] { "hid.lib", "setupapi.lib" });

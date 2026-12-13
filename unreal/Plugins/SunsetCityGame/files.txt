@@ -21,7 +21,7 @@ Source/SunsetCityGame/Private/SunsetCityCombat.cpp
 Source/SunsetCityGame/Private/SunsetCityDirector.cpp
 Source/SunsetCityGame/Private/SunsetCityGameModule.cpp
 Source/SunsetCityGame/Private/SunsetCityGraphics.cpp
-Source/SunsetCityGame/Private/SunsetCityGunLooks.h
+Source/SunsetCityGame/Private/SunsetCityGunMesh.h
 Source/SunsetCityGame/Private/SunsetCityGuns.cpp
 Source/SunsetCityGame/Private/SunsetCityHud.cpp
 Source/SunsetCityGame/Private/SunsetCityHud.h

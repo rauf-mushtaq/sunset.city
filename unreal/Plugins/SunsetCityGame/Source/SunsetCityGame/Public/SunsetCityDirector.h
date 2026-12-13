@@ -27,6 +27,7 @@ class UChaosVehicleMovementComponent;
 class UPointLightComponent;
 class UStaticMeshComponent;
 class USceneComponent;
+class UProceduralMeshComponent;
 class UStaticMesh;
 class UMaterialInterface;
 class UMaterialInstanceDynamic;
@@ -383,9 +384,7 @@ private:
 	UPROPERTY() TArray<FSunsetProjectile> Projectiles;
 	UPROPERTY() TArray<FSunsetBlast> Blasts;
 	UPROPERTY() TObjectPtr<UStaticMesh> Sphere = nullptr;
-	UPROPERTY() TObjectPtr<UStaticMesh> Cylinder = nullptr;
-	UPROPERTY() TObjectPtr<USceneComponent> GunRoot = nullptr;                // the weapon in hand built from shapes (SunsetCityGuns.cpp), and its parts
-	UPROPERTY() TArray<TObjectPtr<UStaticMeshComponent>> GunParts;
+	UPROPERTY() TObjectPtr<UProceduralMeshComponent> GunMesh = nullptr;       // the weapon in hand built as a mesh (SunsetCityGunMesh.h, SunsetCityGuns.cpp)
 	UPROPERTY() TObjectPtr<UMaterialInterface> GunSkin = nullptr;            // (the weapons' skins' material)
 	UPROPERTY() TWeakObjectPtr<AActor> Hostage;
 	UPROPERTY() TMap<FString, TObjectPtr<UObject>> Lyra;
@@ -444,6 +443,9 @@ private:
 	float FightNear = -100.f;                    // (when the last fight or shot was, for people with guns to join in)
 	FVector FightAt = FVector::ZeroVector;
 	int32 GunModelFor = -1;
+	TArray<int32> GunRounds;                     // (the built model's sections that are its round: the rocket)
+	FVector GunMuzzleAt = FVector::ZeroVector;   // (where a shot leaves the built model, in its own space, if it is a gun)
+	bool bGunMuzzleAt = false;
 	int32 SlotTry = 0;                           // (which of the slot names the character's animation has: found by trying them, see UpdateAnims)
 	float SlotProbe = -1.f;
 	bool bNoSlot = false;
