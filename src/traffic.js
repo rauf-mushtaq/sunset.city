@@ -300,7 +300,7 @@ export class Traffic {
     if (c.hp > 0) return false;
     this.knock(c, c.mode === 'knocked' ? c.vx : Math.sin(c.h) * (c.speed || 0) * 0.5, c.mode === 'knocked' ? c.vz : Math.cos(c.h) * (c.speed || 0) * 0.5, 0);
     c.mode = 'wreck'; c.burn = 0; c.knockT = 0; c.speed = 0;
-    c.vy = 8 + Math.random() * 3; c.lift = c.lift || 0; c.rollRate = (Math.random() - 0.5) * 5;          // (it blows up into the air for a second: high enough to drive under)
+    c.vy = 9 + Math.random() * 2.2; c.lift = c.lift || 0; c.rollRate = (Math.random() - 0.5) * 5;        // (it blows up into the air for a second: over 2 m even at the slowest (v²/36, a little less in 1/30 s steps), high enough to drive under)
     return true;
   }
 
