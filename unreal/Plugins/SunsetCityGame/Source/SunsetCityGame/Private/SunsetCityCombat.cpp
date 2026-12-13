@@ -25,8 +25,6 @@
 #include "Materials/MaterialInstanceDynamic.h"
 #include "Misc/ConfigCacheIni.h"
 
-static TAutoConsoleVariable<int32> CVarScGunModel(TEXT("sc.GunModel"), 1, TEXT("Show a simple gun or knife in the player's right hand (1) or not (0)."));
-
 namespace SunsetCombat
 {
 	struct FGunDef
@@ -209,6 +207,8 @@ FVector ASunsetCityDirector::Muzzle(const FVector& Toward) const
 			if (GunSkel->DoesSocketExist(S)) return GunSkel->GetSocketLocation(S);
 		}
 	}
+	FVector Built;
+	if (BuiltMuzzle(Built)) return Built;          // (the model built from shapes: SunsetCityGuns.cpp)
 	const FVector Chest = PlayerEye - FVector(0, 0, 40) + P->GetActorForwardVector() * 40.f + P->GetActorRightVector() * 20.f;
 	const FVector Hand = HandOf(P, Chest);
 	return Hand + (Toward - Hand).GetSafeNormal() * 25.f;
@@ -793,43 +793,6 @@ void ASunsetCityDirector::UpdateDuck(APlayerController* PC)
 		if (UCharacterMovementComponent* M = C->GetCharacterMovement()) M->GetNavAgentPropertiesRef().bCanCrouch = true;
 		if (bWant) C->Crouch(); else C->UnCrouch();
 	}
-}
-
-void ASunsetCityDirector::UpdateGunModel()
-{
-	const bool bShow = bOnFoot && Weapon != 0 && CVarScGunModel.GetValueOnGameThread() != 0;
-	USkeletalMeshComponent* Hand = nullptr;
-	if (bShow && PlayerPawn.Get())
-	{
-		TArray<USkeletalMeshComponent*> Meshes;
-		PlayerPawn->GetComponents<USkeletalMeshComponent>(Meshes);
-		for (USkeletalMeshComponent* M : Meshes) if (M && !M->ComponentHasTag(TEXT("SunsetBodyDriver")) && M->DoesSocketExist(TEXT("hand_r"))) { Hand = M; break; }
-	}
-	if (Hand && LyraGunModel(Hand)) { if (GunModel) GunModel->SetVisibility(false); return; }
-	if (GunSkel) GunSkel->SetVisibility(false);
-	if (!Hand) { if (GunModel) GunModel->SetVisibility(false); return; }
-	if (!GunModel)
-	{
-		GunModel = NewObject<UStaticMeshComponent>(this);
-		GunModel->SetStaticMesh(Cube);
-		GunModel->SetMobility(EComponentMobility::Movable);
-		GunModel->SetCollisionEnabled(ECollisionEnabled::NoCollision);
-		GunModel->RegisterComponent();
-	}
-	if (GunModel->GetAttachParent() != Hand || GunModelFor != Weapon)
-	{
-		GunModelFor = Weapon;
-		GunModel->AttachToComponent(Hand, FAttachmentTransformRules::SnapToTargetNotIncludingScale, TEXT("hand_r"));
-		// (sizes in metres / 1: a cube is 1 m; length along the hand's forward axis)
-		static const FVector Sizes[6] = { FVector(0.01f), FVector(0.19f, 0.03f, 0.11f), FVector(0.38f, 0.05f, 0.13f), FVector(0.85f, 0.05f, 0.08f), FVector(1.1f, 0.12f, 0.12f), FVector(0.24f, 0.008f, 0.03f) };
-		// (held as this character's own hand closes, if its hand can be told; else along the hand bone's x)
-		FTransform Grip;
-		if (GunGrip(Hand, nullptr, float(Sizes[Weapon].X) * 30.f, Grip)) GunModel->SetRelativeTransform(Grip);
-		else GunModel->SetRelativeLocation(FVector(Sizes[Weapon].X * 30.f, 0.f, 0.f));
-		GunModel->SetRelativeScale3D(Sizes[Weapon]);
-		GunModel->SetMaterial(0, Paint(Glow, this, Weapon == 5 ? FLinearColor(0.35f, 0.36f, 0.38f) : FLinearColor(0.015f, 0.015f, 0.017f)));
-	}
-	GunModel->SetVisibility(true);
 }
 
 void ASunsetCityDirector::ResetCombat()

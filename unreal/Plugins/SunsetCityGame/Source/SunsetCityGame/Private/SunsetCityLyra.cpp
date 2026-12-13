@@ -277,6 +277,7 @@ bool ASunsetCityDirector::LyraGunModel(USkeletalMeshComponent* Hand)
 	if (GunSkel->GetAttachParent() != Hand || GunSkel->GetSkeletalMeshAsset() != Mesh)
 	{
 		GunSkel->SetSkeletalMeshAsset(Mesh);
+		SkinLyraGun(GunSkel, Weapon);          // (in the weapon's own skin: SunsetCityGuns.cpp)
 		// where Lyra's mannequin holds a gun, relative to its hand
 		FName Bone = TEXT("hand_r");
 		FTransform Rel = FTransform::Identity;

@@ -26,6 +26,7 @@ class APlayerController;
 class UChaosVehicleMovementComponent;
 class UPointLightComponent;
 class UStaticMeshComponent;
+class USceneComponent;
 class UStaticMesh;
 class UMaterialInterface;
 class UMaterialInstanceDynamic;
@@ -256,6 +257,9 @@ private:
 	void ReleaseHostage(bool bQuiet);
 	void UpdateDuck(APlayerController* PC);
 	void UpdateGunModel();
+	void BuildGun(USkeletalMeshComponent* Hand);
+	void SkinLyraGun(USkeletalMeshComponent* LyraGun, int32 ForWeapon);
+	bool BuiltMuzzle(FVector& Out) const;
 	void ResetCombat();
 	bool IsPerson(const AActor* A) const;
 	FSunsetPerson& PersonOf(AActor* A);
@@ -379,7 +383,10 @@ private:
 	UPROPERTY() TArray<FSunsetProjectile> Projectiles;
 	UPROPERTY() TArray<FSunsetBlast> Blasts;
 	UPROPERTY() TObjectPtr<UStaticMesh> Sphere = nullptr;
-	UPROPERTY() TObjectPtr<UStaticMeshComponent> GunModel = nullptr;
+	UPROPERTY() TObjectPtr<UStaticMesh> Cylinder = nullptr;
+	UPROPERTY() TObjectPtr<USceneComponent> GunRoot = nullptr;                // the weapon in hand built from shapes (SunsetCityGuns.cpp), and its parts
+	UPROPERTY() TArray<TObjectPtr<UStaticMeshComponent>> GunParts;
+	UPROPERTY() TObjectPtr<UMaterialInterface> GunSkin = nullptr;            // (the weapons' skins' material)
 	UPROPERTY() TWeakObjectPtr<AActor> Hostage;
 	UPROPERTY() TMap<FString, TObjectPtr<UObject>> Lyra;
 	bool bLyraList = false;                      // (Saved\SunsetCityLyra.txt was there)

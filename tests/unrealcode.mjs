@@ -14,6 +14,7 @@
 //      it uses (unreal/Tests/cpp/stub); skipped, and said so, without it.
 //   5. The moves made from videos (SunsetCityMoves.h, plain C++): a made-up skeleton posed by them whatever its bones' own axes, and every move in
 //      the plugin's Moves folder read and posed (unreal/Tests/cpp/moves_test.cpp).
+//   6. The weapons' models and skins (SunsetCityGunLooks.h) compiled and checked (unreal/Tests/cpp/guns_test.cpp).
 import fs from 'node:fs';
 import path from 'node:path';
 import os from 'node:os';
@@ -217,6 +218,22 @@ else {
     process.stdout.write((run.stdout || '').trimEnd().replace(/^/gm, '       ') + '\n');
     check('the parts of the body point where the move says on any skeleton, and every move in the Moves folder poses', run.status === 0, run.stderr || '');
     check('there are moves for kicks, punches, the knife and holding a gun', ['Kick_', 'Punch_', 'Stab_', 'PistolAim.txt'].every(p => moves.some(m => m.startsWith(p))), moves.join(' '));
+  }
+  fs.rmSync(dir, { recursive: true, force: true });
+}
+
+console.log('the weapons\' models and skins');
+if (!cxx) console.log('  (skipped: no C++ compiler here)');
+else {
+  // SunsetCityGunLooks.h is plain C++: each weapon built of parts, held by its grip, shooting from its barrel's end, in a skin of its own
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'sc-guns-'));
+  const exe = path.join(dir, 'guns_test');
+  const cc = spawnSync(cxx, ['-std=c++17', '-O1', '-Wall', '-Wextra', '-Wshadow', '-Wconversion', '-Werror', '-o', exe, path.join(ROOT, 'unreal/Tests/cpp/guns_test.cpp')], { encoding: 'utf8' });
+  check('it compiles with warnings as errors (' + cxx + ')', cc.status === 0, (cc.stderr || '').split('\n').slice(0, 12).join('\n'));
+  if (cc.status === 0) {
+    const run = spawnSync(exe, [], { encoding: 'utf8', timeout: 60000 });
+    process.stdout.write((run.stdout || '').split('\n').filter(l => !l.startsWith('  ok')).join('\n').trimEnd().replace(/^/gm, '     ') + '\n');
+    check('every weapon is held by its grip, shoots from its barrel, has its own skin, and the rocket launcher is a tube with a rocket in it', run.status === 0, (run.stdout || '').split('\n').filter(l => l.includes('FAIL')).join('\n') + (run.stderr || ''));
   }
   fs.rmSync(dir, { recursive: true, force: true });
 }
