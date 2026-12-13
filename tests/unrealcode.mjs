@@ -12,6 +12,8 @@
 //      With MinGW (x86_64-w64-mingw32-g++) there too, its Windows part is also compiled and linked against Windows' own headers and libraries
 //      (hid, setupapi), and the Unreal side (SunsetCityPad.cpp, SunsetCityGameModule.cpp) compiled against stand-ins for the few Unreal headers
 //      it uses (unreal/Tests/cpp/stub); skipped, and said so, without it.
+//   5. The moves made from videos (SunsetCityMoves.h, plain C++): a made-up skeleton posed by them whatever its bones' own axes, and every move in
+//      the plugin's Moves folder read and posed (unreal/Tests/cpp/moves_test.cpp).
 import fs from 'node:fs';
 import path from 'node:path';
 import os from 'node:os';
@@ -196,6 +198,25 @@ else {
       const ue = spawnSync(mingw, ['-std=c++20', '-fsyntax-only', ...warn, '-Wno-unused-parameter', ...inc, path.join(src, 'Private', f)], { encoding: 'utf8' });
       check(f + ' compiles against the stand-in Unreal headers (MinGW)', ue.status === 0, (ue.stderr || '').split('\n').slice(0, 12).join('\n'));
     }
+  }
+  fs.rmSync(dir, { recursive: true, force: true });
+}
+
+console.log('moves made from videos');
+if (!cxx) console.log('  (skipped: no C++ compiler here)');
+else {
+  // SunsetCityMoves.h is plain C++: posing a made-up skeleton (its bones' own axes turned at random) and every move in the plugin's Moves folder
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'sc-moves-'));
+  const exe = path.join(dir, 'moves_test');
+  const cc = spawnSync(cxx, ['-std=c++17', '-O1', '-Wall', '-Wextra', '-Wshadow', '-Wconversion', '-Werror', '-o', exe, path.join(ROOT, 'unreal/Tests/cpp/moves_test.cpp')], { encoding: 'utf8' });
+  check('it compiles with warnings as errors (' + cxx + ')', cc.status === 0, (cc.stderr || '').split('\n').slice(0, 12).join('\n'));
+  if (cc.status === 0) {
+    const movesDir = path.join(ROOT, 'unreal/Plugins/SunsetCityGame/Moves');
+    const moves = fs.readdirSync(movesDir).filter(f => f.endsWith('.txt')).sort();
+    const run = spawnSync(exe, ['--moves', movesDir, ...moves], { encoding: 'utf8', timeout: 120000 });
+    process.stdout.write((run.stdout || '').trimEnd().replace(/^/gm, '       ') + '\n');
+    check('the parts of the body point where the move says on any skeleton, and every move in the Moves folder poses', run.status === 0, run.stderr || '');
+    check('there are moves for kicks, punches, the knife and holding a gun', ['Kick_', 'Punch_', 'Stab_', 'PistolAim.txt'].every(p => moves.some(m => m.startsWith(p))), moves.join(' '));
   }
   fs.rmSync(dir, { recursive: true, force: true });
 }

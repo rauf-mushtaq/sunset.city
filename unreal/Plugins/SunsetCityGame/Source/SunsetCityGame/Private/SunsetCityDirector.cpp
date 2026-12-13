@@ -111,6 +111,7 @@ void ASunsetCityDirector::BeginPlay()
 	Cube = LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/BasicShapes/Cube.Cube"));
 	Sphere = LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/BasicShapes/Sphere.Sphere"));
 	LoadLyra();
+	LoadMoves();
 	Controls.Load();
 	Glow = MakeGlow(false);
 	GlowAdd = MakeGlow(true);
@@ -172,6 +173,7 @@ void ASunsetCityDirector::EndPlay(const EEndPlayReason::Type Reason)
 	EndInteriorNow();
 	if (AActor* Watched = BumpWatched.Get()) Watched->OnActorHit.RemoveDynamic(this, &ASunsetCityDirector::PlayerBumped);
 	Disarm();
+	EndBody();
 	if (MenuKind != 0) CloseMenu(nullptr);
 	SaveProgress();
 	Controls.RestoreCitySample();          // (City Sample's own controls back as its files have them)

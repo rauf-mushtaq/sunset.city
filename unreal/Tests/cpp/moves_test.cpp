@@ -1,0 +1,453 @@
+// Tests for the moves made from videos (SunsetCityMoves.h, plain C++): the turns' arithmetic, reading a move file, and posing a made-up
+// skeleton (bones named as Unreal's mannequins and City Sample's MetaHumans are, each bone's own axes turned at random, as a skeleton's can
+// be) so that each part of the body points the way the move says, whatever those axes.
+//
+//   moves_test                          the tests
+//   moves_test --preview MOVE OUT.csv   the made-up skeleton posed as MOVE (a move file), frame by frame: where its joints are (to draw)
+#include "../../Plugins/SunsetCityGame/Source/SunsetCityGame/Private/SunsetCityMoves.h"
+
+#include <cstdio>
+#include <fstream>
+#include <random>
+#include <sstream>
+
+using namespace SunsetMoves;
+
+static int Failed = 0;
+static void Check(const char* What, bool bOk, const std::string& Info = "")
+{
+	if (!bOk) ++Failed;
+	std::printf("  %s %s%s\n", bOk ? "ok  " : "FAIL", What, (!bOk && !Info.empty()) ? ("  -> " + Info).c_str() : "");
+}
+static double Degrees(const FVec& A, const FVec& B) { return std::acos(std::fmax(-1.0, std::fmin(1.0, Dot(Unit(A), Unit(B))))) * 57.29577951308232; }
+static std::string Str(const FVec& V) { char B[96]; std::snprintf(B, sizeof(B), "(%.3f %.3f %.3f)", V.X, V.Y, V.Z); return B; }
+
+// ------------------------------------------------------------------------------------------------------------------------ a made-up body
+
+struct FBody
+{
+	std::vector<std::string> Names;
+	std::vector<int> Parents;
+	std::vector<FVec> Places;          // where each bone is in the reference pose (cm; facing +y, as Unreal's skeletal meshes do; z up)
+	int Add(const char* Name, const char* Parent, double X, double Y, double Z)
+	{
+		int Pa = -1;
+		for (size_t I = 0; I < Names.size(); ++I) if (Names[I] == Parent) Pa = int(I);
+		Names.push_back(Name);
+		Parents.push_back(Pa);
+		// (made facing +x, then turned to face +y: x -> y, y -> -x)
+		Places.push_back(Make(-Y, X, Z));
+		return int(Names.size()) - 1;
+	}
+	// the reference pose, each bone's own axes turned at random (Seed 0: not turned)
+	std::vector<FXf> Ref(unsigned Seed) const
+	{
+		std::mt19937 Rng(Seed);
+		std::uniform_real_distribution<double> U(-1.0, 1.0);
+		std::vector<FXf> Space(Names.size()), Local(Names.size());
+		for (size_t I = 0; I < Names.size(); ++I)
+		{
+			Space[I].T = Places[I];
+			if (Seed) Space[I].R = Normal(MakeRot(U(Rng), U(Rng), U(Rng), U(Rng)));
+			Local[I] = Parents[I] < 0 ? Space[I] : Relative(Space[I], Space[size_t(Parents[I])]);
+		}
+		return Local;
+	}
+};
+
+static FBody MakeBody()
+{
+	FBody B;
+	// x forward, y right (the person's left at -y), z up, before the turn to face +y
+	B.Add("root", "", 0, 0, 0);
+	B.Add("pelvis", "root", 0, 0, 95);
+	B.Add("spine_01", "pelvis", 0, 0, 104);
+	B.Add("spine_02", "spine_01", 0, 0, 114);
+	B.Add("spine_03", "spine_02", 0, 0, 125);
+	B.Add("spine_04", "spine_03", 0, 0, 136);
+	B.Add("spine_05", "spine_04", 0, 0, 146);
+	B.Add("neck_01", "spine_05", 0, 0, 153);
+	B.Add("neck_02", "neck_01", 0, 0, 158);
+	B.Add("head", "neck_02", 0, 0, 164);
+	for (int S = 0; S < 2; ++S)
+	{
+		const double Y = S ? 1.0 : -1.0;
+		const std::string E = S ? "_r" : "_l";
+		auto N = [&](const char* Base) { static std::string Keep[64]; static int K = 0; Keep[K] = std::string(Base) + E; return Keep[K++].c_str(); };
+		const char* Clav = N("clavicle"); const char* Up = N("upperarm"); const char* Lo = N("lowerarm"); const char* Ha = N("hand");
+		B.Add(Clav, "spine_05", 2, Y * 3, 149);
+		B.Add(Up, Clav, 0, Y * 17, 147);
+		B.Add(Lo, Up, 0, Y * 37, 127);          // (the A pose: arms down and out)
+		B.Add(Ha, Lo, 0, Y * 55, 109);
+		B.Add(N("index_01"), Ha, 3, Y * 62, 103);
+		B.Add(N("pinky_01"), Ha, -3, Y * 61, 104);
+		B.Add(N("upperarm_twist_01"), Up, 0, Y * 27, 137);
+		const char* Th = N("thigh"); const char* Ca = N("calf"); const char* Fo = N("foot");
+		B.Add(Th, "pelvis", 0, Y * 10, 92);
+		B.Add(Ca, Th, 1, Y * 11, 50);
+		B.Add(Fo, Ca, 0, Y * 12, 9);
+		B.Add(N("ball"), Fo, 13, Y * 13, 2);
+	}
+	return B;
+}
+
+static int Index(const FBody& B, const char* Name)
+{
+	for (size_t I = 0; I < B.Names.size(); ++I) if (B.Names[I] == Name) return int(I);
+	return -1;
+}
+
+// The directions of the reference pose itself, as a move frame (in the move's x forward, y right, z up)
+static FFrame RefFrame(const FRig& Rig)
+{
+	FFrame F;
+	for (int P = 0; P < NumParts; ++P)
+	{
+		F.First[P] = Make(Dot(Rig.RefFirst[P], Rig.Fwd), Dot(Rig.RefFirst[P], Rig.Right), Dot(Rig.RefFirst[P], Rig.Up));
+		F.Second[P] = Make(Dot(Rig.RefSecond[P], Rig.Fwd), Dot(Rig.RefSecond[P], Rig.Right), Dot(Rig.RefSecond[P], Rig.Up));
+	}
+	return F;
+}
+
+static FPose Posed(const FBody& B, unsigned Seed, const FFrame& F, EMode Mode, FRig& Rig)
+{
+	std::string Why;
+	const std::vector<FXf> Local = B.Ref(Seed);
+	Rig = FRig();
+	if (!Rig.Build(B.Names, B.Parents, Local, Why)) std::printf("  (the rig: %s)\n", Why.c_str());
+	FPose Pose;
+	Pose.From(Rig, Local);
+	Apply(Rig, Pose, F, Mode);
+	return Pose;
+}
+
+// ------------------------------------------------------------------------------------------------------------------------ the tests
+
+static void Arithmetic()
+{
+	std::printf("turns\n");
+	const FVec P = Unit(Make(0.3, -0.8, 0.5)), S = Make(0.9, 0.2, 0.1);
+	const FRot Q = FromAxes(P, S);
+	Check("FromAxes takes x to the first direction", Degrees(Turn(Q, Make(1, 0, 0)), P) < 1e-6, Str(Turn(Q, Make(1, 0, 0))));
+	Check("and y to the second (made square to it)", Degrees(Turn(Q, Make(0, 1, 0)), Flat(S, P)) < 1e-6);
+	bool bAll = true;
+	std::mt19937 Rng(7);
+	std::uniform_real_distribution<double> U(-1.0, 1.0);
+	for (int K = 0; K < 200; ++K)
+	{
+		const FVec A = Unit(Make(U(Rng), U(Rng), U(Rng))), Bv = Unit(Make(U(Rng), U(Rng), U(Rng)));
+		const FRot R = FromAxes(A, Bv);
+		bAll = bAll && Degrees(Turn(R, Make(1, 0, 0)), A) < 1e-4 && Degrees(Turn(R, Make(0, 0, 1)), Cross(A, Flat(Bv, A))) < 1e-4;
+		bAll = bAll && Degrees(Turn(Between(A, Bv), A), Bv) < 1e-4;          // (to a ten-thousandth of a degree: acos near 1 is no finer)
+	}
+	Check("FromAxes and Between, 200 at random (all four cases of the matrix)", bAll);
+	Check("Between opposite directions", Degrees(Turn(Between(Make(1, 0, 0), Make(-1, 0, 0)), Make(1, 0, 0)), Make(-1, 0, 0)) < 1e-6);
+	const FRot A90 = AxisAngle(Make(0, 0, 1), 1.5707963267948966);
+	Check("a quarter turn about z takes x to y", Degrees(Turn(A90, Make(1, 0, 0)), Make(0, 1, 0)) < 1e-6);
+	Check("A * B turns by B first", Degrees(Turn(A90 * AxisAngle(Make(1, 0, 0), 1.5707963267948966), Make(0, 1, 0)), Turn(A90, Make(0, 0, 1))) < 1e-6);
+	Check("half of a turn is half the angle", Degrees(Turn(Part(A90, 0.5), Make(1, 0, 0)), Unit(Make(1, 1, 0))) < 1e-6);
+	FXf Pa, Ch;
+	Pa.R = Normal(MakeRot(0.2, -0.4, 0.1, 0.8)); Pa.T = Make(3, -5, 7);
+	Ch.R = Normal(MakeRot(-0.5, 0.1, 0.3, 0.6)); Ch.T = Make(-2, 4, 1);
+	const FXf Back = Mul(Relative(Ch, Pa), Pa);
+	Check("Relative then Mul gives the bone back", Length(Back.T - Ch.T) < 1e-9 && std::fabs(std::fabs(Back.R.W * Ch.R.W + Back.R.X * Ch.R.X + Back.R.Y * Ch.R.Y + Back.R.Z * Ch.R.Z) - 1.0) < 1e-9);
+}
+
+static std::string MoveText(int Frames, const char* Extra = "")
+{
+	std::ostringstream O;
+	O << "# a test\nmove Test\nfps 30\nmode upper\nframes " << Frames << "\nparts";
+	for (int P = 0; P < NumParts; ++P) O << ' ' << PartName(P);
+	O << '\n' << Extra;
+	for (int F = 0; F < Frames; ++F)
+	{
+		O << "f " << (F ? "0.25" : "0.000");
+		for (int P = 0; P < NumParts; ++P) O << " 1 0 0 0 0 " << (F ? "2" : "1");
+		O << "\r\n";
+	}
+	return O.str();
+}
+
+static void Reading()
+{
+	std::printf("move files\n");
+	FMove M;
+	std::string Why;
+	Check("a move file is read", ParseMove(MoveText(2), M, Why), Why);
+	Check("its name, rate, mode and frames", M.Name == "Test" && M.Fps == 30.0 && M.Mode == EMode::Upper && M.Frames.size() == 2);
+	Check("the directions come out unit length", std::fabs(Length(M.Frames[1].Second[FootR]) - 1.0) < 1e-9 && M.Frames[1].Lift == 0.25);
+	Check("it lasts from the first frame to the last", std::fabs(M.Length() - 1.0 / 30.0) < 1e-12);
+	const FFrame Mid = Sample(M, 0.5 / 30.0);
+	Check("between two frames, in between", std::fabs(Mid.Lift - 0.125) < 1e-9);
+	Check("after the end, the last frame", Sample(M, 9.0).Lift == 0.25);
+	std::string Bad = MoveText(2);
+	Bad.replace(Bad.rfind("1 0 0"), 5, "1 0");
+	Check("a line short of a number is not read", !ParseMove(Bad, M, Why) && Why.find("numbers") != std::string::npos, Why);
+	Check("a frame count that is wrong is not read", !ParseMove(MoveText(2).replace(MoveText(2).find("frames 2"), 8, "frames 3"), M, Why), Why);
+	std::string Parts = MoveText(1);
+	Parts.replace(Parts.find("pelvis"), 6, "hips");
+	Check("other parts are not read", !ParseMove(Parts, M, Why), Why);
+	Check("an empty file is not read", !ParseMove("", M, Why), Why);
+}
+
+static void Posing()
+{
+	std::printf("posing a skeleton\n");
+	const FBody B = MakeBody();
+	FRig Rig;
+	std::string Why;
+	Check("the made-up skeleton is a body", Rig.Build(B.Names, B.Parents, B.Ref(3), Why), Why);
+	// (Unreal's axes: x forward, y right, z up; turned a quarter to face +y, the right is -x)
+	Check("it faces +y, up +z, its right is -x", Degrees(Rig.Fwd, Make(0, 1, 0)) < 1e-4 && Degrees(Rig.Up, Make(0, 0, 1)) < 1e-4 && Degrees(Rig.Right, Make(-1, 0, 0)) < 1e-4,
+	      Str(Rig.Fwd) + Str(Rig.Right));
+	Check("its legs are measured", std::fabs(Rig.LegLength - 83.0) < 1.0, std::to_string(Rig.LegLength));
+
+	// the reference pose's own directions change nothing
+	{
+		FRig R2;
+		const FPose P = Posed(B, 3, RefFrame(Rig), EMode::Full, R2);
+		double Worst = 0.0;
+		for (int I = 0; I < R2.Num(); ++I) Worst = std::fmax(Worst, Length(P.At(I) - R2.At(I)));
+		Check("posed as itself, every joint stays where it is", Worst < 0.01, std::to_string(Worst) + " cm");
+	}
+
+	// a pose: turned a quarter to the right, the right arm out forward with the forearm up, the left knee up with the shin hanging
+	FFrame F = RefFrame(Rig);
+	const FVec Fw = Make(1, 0, 0), Rt = Make(0, 1, 0), Upv = Make(0, 0, 1);
+	F.First[Pelvis] = Rt; F.Second[Pelvis] = Upv;
+	F.First[Chest] = Unit(Fw + Rt); F.Second[Chest] = Upv;
+	F.First[UpperArmR] = Fw; F.Second[UpperArmR] = Upv;
+	F.First[LowerArmR] = Upv;
+	F.First[HandR] = Unit(Upv + Fw * 0.2); F.Second[HandR] = Rt * -1.0;
+	F.First[ThighL] = Unit(Rt + Upv * -0.1); F.Second[ThighL] = Upv * -1.0;
+	F.First[CalfL] = Upv * -1.0;
+	F.First[FootL] = Rt; F.Second[FootL] = Upv;
+	F.First[ThighR] = Upv * -1.0; F.Second[ThighR] = Fw * -1.0;
+	F.First[CalfR] = Upv * -1.0;
+	F.First[FootR] = Rt; F.Second[FootR] = Upv;
+
+	for (unsigned Seed : { 0u, 3u, 11u })
+	{
+		FRig R;
+		const FPose P = Posed(B, Seed, F, EMode::Full, R);
+		auto Dir = [&](const char* A, const char* Bn) { return Unit(P.At(Index(B, Bn)) - P.At(Index(B, A))); };
+		auto Want = [&](const FVec& V) { return InBody(R, V); };
+		const std::string S = " (bones' own axes " + std::string(Seed ? "turned at random, seed " + std::to_string(Seed) : "not turned") + ")";
+		Check(("the right upper arm points forward" + S).c_str(), Degrees(Dir("upperarm_r", "lowerarm_r"), Want(Fw)) < 0.5, std::to_string(Degrees(Dir("upperarm_r", "lowerarm_r"), Want(Fw))));
+		Check(("the right forearm points up" + S).c_str(), Degrees(Dir("lowerarm_r", "hand_r"), Want(Upv)) < 0.5);
+		const FVec Knuckles = (P.At(Index(B, "index_01_r")) + P.At(Index(B, "pinky_01_r"))) * 0.5;
+		Check(("the right hand points where it should" + S).c_str(), Degrees(Knuckles - P.At(Index(B, "hand_r")), Want(F.First[HandR])) < 0.5);
+		Check(("its index finger is on the side it should be" + S).c_str(),
+		      Degrees(Flat(P.At(Index(B, "index_01_r")) - P.At(Index(B, "pinky_01_r")), Want(F.First[HandR])), Want(Rt * -1.0)) < 1.0);
+		Check(("the left thigh points out to the side" + S).c_str(), Degrees(Dir("thigh_l", "calf_l"), Want(F.First[ThighL])) < 0.5);
+		Check(("the left shin hangs down" + S).c_str(), Degrees(Dir("calf_l", "foot_l"), Want(Upv * -1.0)) < 0.5);
+		const FVec Hips = Cross(R.Up, P.At(Index(B, "thigh_l")) - P.At(Index(B, "thigh_r")));
+		Check(("the hips face right" + S).c_str(), Degrees(Flat(Hips, R.Up), Want(Rt)) < 0.5, std::to_string(Degrees(Flat(Hips, R.Up), Want(Rt))));
+		const FVec Shoulders = Cross(R.Up, P.At(Index(B, "upperarm_l")) - P.At(Index(B, "upperarm_r")));
+		Check(("the chest faces forward-right" + S).c_str(), Degrees(Flat(Shoulders, R.Up), Want(Unit(Fw + Rt))) < 2.0, std::to_string(Degrees(Flat(Shoulders, R.Up), Want(Unit(Fw + Rt)))));
+		const double FootZ = std::fmin(Dot(P.At(Index(B, "foot_r")), R.Up) - Dot(R.At(Index(B, "foot_r")), R.Up),
+		                               Dot(P.At(Index(B, "ball_r")), R.Up) - Dot(R.At(Index(B, "ball_r")), R.Up));
+		Check(("the standing foot is on the floor" + S).c_str(), std::fabs(FootZ) < 0.01, std::to_string(FootZ));
+		// the twist bone, which no part turns, goes with its upper arm
+		Check(("a bone no part turns goes with its parent" + S).c_str(), Degrees(Dir("upperarm_r", "upperarm_twist_01_r"), Want(Fw)) < 0.5);
+	}
+	// the same pose whatever the bones' own axes
+	{
+		FRig R0, R1;
+		const FPose P0 = Posed(B, 0, F, EMode::Full, R0), P1 = Posed(B, 29, F, EMode::Full, R1);
+		double Worst = 0.0;
+		for (int I = 0; I < R0.Num(); ++I) Worst = std::fmax(Worst, Length(P0.At(I) - P1.At(I)));
+		Check("the joints end up in the same places whatever the bones' own axes", Worst < 0.01, std::to_string(Worst) + " cm");
+	}
+	// a jump: off the floor by the share of the leg
+	{
+		FFrame J = F;
+		J.Lift = 0.3;
+		FRig R;
+		const FPose P = Posed(B, 5, J, EMode::Full, R);
+		const double FootZ = Dot(P.At(Index(B, "foot_r")), R.Up) - Dot(R.At(Index(B, "foot_r")), R.Up);
+		Check("a jump lifts the lowest foot by its share of the leg", std::fabs(FootZ - 0.3 * R.LegLength) < 0.01, std::to_string(FootZ));
+	}
+	// over the legs: the legs and hips stay as they are
+	{
+		FRig R;
+		const FPose P = Posed(B, 5, F, EMode::Upper, R);
+		Check("over the legs, the legs stay as they were", Length(P.At(Index(B, "foot_l")) - R.At(Index(B, "foot_l"))) < 1e-6 &&
+		      Length(P.At(Index(B, "calf_r")) - R.At(Index(B, "calf_r"))) < 1e-6);
+		Check("and the arm still points forward", Degrees(P.At(Index(B, "lowerarm_r")) - P.At(Index(B, "upperarm_r")), InBody(R, Fw)) < 0.5);
+		std::vector<char> Mask;
+		Changes(R, EMode::Upper, Mask);
+		Check("over the legs changes the spine and above, not the thighs",
+		      Mask[size_t(Index(B, "spine_01"))] && Mask[size_t(Index(B, "hand_l"))] && Mask[size_t(Index(B, "head"))] && !Mask[size_t(Index(B, "thigh_l"))] && !Mask[size_t(Index(B, "pelvis"))]);
+		std::vector<FXf> Base = B.Ref(5);
+		Blend(Base, P.Local, 0.5, Mask);
+		FPose Half;
+		Half.From(R, Base);
+		const double Angle = Degrees(Half.At(Index(B, "lowerarm_r")) - Half.At(Index(B, "upperarm_r")), InBody(R, Fw));
+		Check("half way in, the arm is between where it was and where it goes", Angle > 10.0 && Angle < 80.0, std::to_string(Angle));
+	}
+	// a gun in the right hand: along the hand, the top on the index finger's side
+	{
+		FRig R;
+		R.Build(B.Names, B.Parents, B.Ref(13), Why);
+		FVec Along, Top, Grip;
+		Check("where a gun is held is found", GunInHand(R, 1, Along, Top, Grip));
+		const FXf Hand = R.RefSpace[size_t(R.Bone[HandR])];
+		const FVec AlongNow = Turn(Hand.R, Along), TopNow = Turn(Hand.R, Top);
+		Check("the barrel points out along the hand", Degrees(AlongNow, R.RefFirst[HandR]) < 15.0, std::to_string(Degrees(AlongNow, R.RefFirst[HandR])));
+		Check("the top of the gun is on the index finger's side", Dot(TopNow, R.RefSecond[HandR]) > 0.9);
+		Check("the grip is in the palm, a few cm from the wrist", Length(Grip) > 2.0 && Length(Grip) < 8.0, std::to_string(Length(Grip)));
+	}
+	// aiming: up and to the right, the arms, hands and head all the way, the chest half
+	{
+		FRig R;
+		R.Build(B.Names, B.Parents, B.Ref(19), Why);
+		FFrame Out = RefFrame(R);
+		Out.First[UpperArmR] = Fw; Out.Second[UpperArmR] = Upv;
+		Out.First[LowerArmR] = Fw;
+		const double Rad = 3.14159265358979323846 / 180.0;
+		FHow How;
+		How.Pitch = 30.0 * Rad;
+		How.Yaw = 40.0 * Rad;
+		FPose P;
+		P.From(R, B.Ref(19));
+		Apply(R, P, Out, EMode::Hold, How);
+		const FVec Arm = Unit(P.At(Index(B, "hand_r")) - P.At(Index(B, "lowerarm_r")));
+		const FVec WantArm = InBody(R, Make(std::cos(30.0 * Rad) * std::cos(40.0 * Rad), std::cos(30.0 * Rad) * std::sin(40.0 * Rad), std::sin(30.0 * Rad)));
+		Check("aimed 30 degrees up and 40 to the right, the forearm points there", Degrees(Arm, WantArm) < 0.5, std::to_string(Degrees(Arm, WantArm)));
+		const FVec Shoulders = Cross(R.Up, P.At(Index(B, "upperarm_l")) - P.At(Index(B, "upperarm_r")));
+		const double Turned = std::atan2(Dot(Shoulders, R.Right), Dot(Shoulders, R.Fwd)) / Rad;
+		Check("the chest turns half as far", std::fabs(Turned - 20.0) < 2.0, std::to_string(Turned));
+		Check("and the legs stay as they were", Length(P.At(Index(B, "foot_l")) - R.At(Index(B, "foot_l"))) < 1e-6);
+	}
+	// the gun hand only, held ready: the rest stays as it is
+	{
+		FRig R;
+		R.Build(B.Names, B.Parents, B.Ref(23), Why);
+		FFrame Out = RefFrame(R);
+		Out.First[UpperArmR] = Fw; Out.Second[UpperArmR] = Upv;
+		Out.First[LowerArmR] = Fw;
+		Out.First[UpperArmL] = Fw; Out.Second[UpperArmL] = Upv;
+		Out.First[Chest] = Unit(Fw + Rt);
+		FHow How;
+		How.bOnlyRightArm = true;
+		How.Pitch = -0.8;
+		FPose P;
+		P.From(R, B.Ref(23));
+		Apply(R, P, Out, EMode::Hold, How);
+		const FVec Arm = Unit(P.At(Index(B, "hand_r")) - P.At(Index(B, "lowerarm_r")));
+		Check("the right arm alone, pointed down and forward", Degrees(Arm, InBody(R, Make(std::cos(0.8), 0.0, -std::sin(0.8)))) < 0.5);
+		Check("the left arm and the chest stay as they were", Length(P.At(Index(B, "hand_l")) - R.At(Index(B, "hand_l"))) < 1e-6 &&
+		      Length(P.At(Index(B, "upperarm_r")) - R.At(Index(B, "upperarm_r"))) < 1e-6);
+		std::vector<char> Mask;
+		Changes(R, EMode::Hold, Mask, How);
+		Check("the right arm alone changes the right arm and what is on it, nothing else",
+		      Mask[size_t(Index(B, "upperarm_r"))] && Mask[size_t(Index(B, "index_01_r"))] && Mask[size_t(Index(B, "upperarm_twist_01_r"))] &&
+		      !Mask[size_t(Index(B, "clavicle_r"))] && !Mask[size_t(Index(B, "hand_l"))] && !Mask[size_t(Index(B, "spine_05"))]);
+	}
+	// a skeleton that is not a body
+	{
+		FRig R;
+		std::vector<std::string> Names = { "root", "bone" };
+		Check("a skeleton with no arms or legs is not used", !R.Build(Names, { -1, 0 }, { FXf(), FXf() }, Why), Why);
+	}
+}
+
+// ------------------------------------------------------------------------------------------------------------------------ the game's moves
+
+static std::string ReadFile(const std::string& Path)
+{
+	std::ifstream In(Path, std::ios::binary);
+	std::stringstream Text;
+	Text << In.rdbuf();
+	return Text.str();
+}
+
+// Every move in the plugin's Moves folder (their names given after --moves) is read and posed on the made-up skeleton: every joint stays
+// a finite number, no bone is stretched, and (the whole body) a foot is on the floor unless the move jumps.
+static void Shipped(const std::string& Dir, const std::vector<std::string>& Files)
+{
+	std::printf("the game's moves (%d in %s)\n", int(Files.size()), Dir.c_str());
+	const FBody B = MakeBody();
+	FRig Rig;
+	std::string Why;
+	const std::vector<FXf> Local = B.Ref(31);
+	Rig.Build(B.Names, B.Parents, Local, Why);
+	for (const std::string& F : Files)
+	{
+		FMove M;
+		const bool bRead = ParseMove(ReadFile(Dir + "/" + F), M, Why);
+		Check((F + " is read").c_str(), bRead, Why);
+		if (!bRead) continue;
+		Check((F + ": its name is its file's").c_str(), M.Name + ".txt" == F, M.Name);
+		bool bFinite = true, bFloor = true;
+		double Stretch = 0.0;
+		for (size_t K = 0; K < M.Frames.size(); ++K)
+		{
+			FPose P;
+			P.From(Rig, Local);
+			Apply(Rig, P, M.Frames[K], M.Mode);
+			double Low = 1e30;
+			for (int I = 0; I < Rig.Num(); ++I)
+			{
+				const FVec V = P.At(I);
+				bFinite = bFinite && std::isfinite(V.X) && std::isfinite(V.Y) && std::isfinite(V.Z);
+				const int Pa = Rig.Parents[size_t(I)];
+				if (Pa >= 0 && I != Rig.Bone[Pelvis])          // (the hips themselves are moved, up or down, to put a foot on the floor)
+					Stretch = std::fmax(Stretch, std::fabs(Length(P.At(I) - P.At(Pa)) - Length(Rig.At(I) - Rig.At(Pa))));
+				if (I == Rig.Bone[FootL] || I == Rig.Bone[FootR] || I == Rig.BallBone[0] || I == Rig.BallBone[1])
+					Low = std::fmin(Low, Dot(V, Rig.Up) - Dot(Rig.At(I), Rig.Up));
+			}
+			if (M.Mode == EMode::Full) bFloor = bFloor && std::fabs(Low - M.Frames[K].Lift * Rig.LegLength) < 0.01;
+		}
+		Check((F + ": every frame poses (no joint lost, no bone stretched" + (M.Mode == EMode::Full ? ", a foot on the floor)" : ")")).c_str(),
+		      bFinite && bFloor && Stretch < 0.01, std::to_string(Stretch) + " cm");
+	}
+}
+
+// ------------------------------------------------------------------------------------------------------------------------ a preview
+
+static int Preview(const char* MovePath, const char* OutPath)
+{
+	std::ifstream In(MovePath, std::ios::binary);
+	std::stringstream Text;
+	Text << In.rdbuf();
+	FMove M;
+	std::string Why;
+	if (!ParseMove(Text.str(), M, Why)) { std::printf("%s: %s\n", MovePath, Why.c_str()); return 1; }
+	const FBody B = MakeBody();
+	FRig Rig;
+	const std::vector<FXf> Local = B.Ref(17);
+	if (!Rig.Build(B.Names, B.Parents, Local, Why)) { std::printf("rig: %s\n", Why.c_str()); return 1; }
+	std::ofstream Out(OutPath);
+	Out << "frame";
+	for (const std::string& N : B.Names) Out << ',' << N << "_f," << N << "_r," << N << "_u";
+	Out << '\n';
+	const int Frames = M.Mode == EMode::Hold ? 20 : int(M.Frames.size());
+	for (int K = 0; K < Frames; ++K)
+	{
+		FPose P;
+		P.From(Rig, Local);
+		Apply(Rig, P, Sample(M, double(K) / M.Fps), M.Mode);
+		Out << K;
+		for (int I = 0; I < Rig.Num(); ++I)
+		{
+			const FVec V = P.At(I);
+			Out << ',' << Dot(V, Rig.Fwd) << ',' << Dot(V, Rig.Right) << ',' << Dot(V, Rig.Up);
+		}
+		Out << '\n';
+	}
+	std::printf("%s: %d frames\n", OutPath, Frames);
+	return 0;
+}
+
+int main(int Argc, char** Argv)
+{
+	if (Argc == 4 && std::string(Argv[1]) == "--preview") return Preview(Argv[2], Argv[3]);
+	Arithmetic();
+	Reading();
+	Posing();
+	if (Argc > 2 && std::string(Argv[1]) == "--moves") Shipped(Argv[2], std::vector<std::string>(Argv + 3, Argv + Argc));
+	std::printf(Failed ? "%d FAILED\n" : "all passed\n", Failed);
+	return Failed ? 1 : 0;
+}

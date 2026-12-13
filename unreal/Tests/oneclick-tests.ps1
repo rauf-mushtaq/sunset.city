@@ -79,8 +79,10 @@ try {
     New-Item -ItemType Directory -Force -Path (Join-Path $pdir 'Binaries\Win64') | Out-Null
     Set-Content -LiteralPath (Join-Path $pdir 'Source\SunsetCityGame\Private\Old.cpp') -Value '// gone'
     Set-Content -LiteralPath (Join-Path $pdir 'Binaries\Win64\kept.txt') -Value 'x'
+    Set-Content -LiteralPath (Join-Path $pdir 'Moves\Old_Move.txt') -Value '# gone'
     $pdir = Install-Plugin $dl $files $cs
     Check 'putting them in again removes old source files and keeps what was built' ((-not (Test-Path -LiteralPath (Join-Path $pdir 'Source\SunsetCityGame\Private\Old.cpp'))) -and (Test-Path -LiteralPath (Join-Path $pdir 'Binaries\Win64\kept.txt')))
+    Check 'the moves made from videos go in, and a move taken out of the plugin goes' ((Test-Path -LiteralPath (Join-Path $pdir 'Moves\PistolAim.txt')) -and -not (Test-Path -LiteralPath (Join-Path $pdir 'Moves\Old_Move.txt')))
     $u = Get-Content -Raw -LiteralPath (Join-Path $pdir 'SunsetCityGame.uplugin') | ConvertFrom-Json
     Check 'the plugin descriptor reads, with the game module' ($u.Modules[0].Name -eq 'SunsetCityGame')
 

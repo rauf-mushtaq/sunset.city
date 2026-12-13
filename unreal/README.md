@@ -38,13 +38,13 @@ City Sample supplies the graphics: about 4 km² of Nanite buildings down to the 
 > **Where it stands: written without a Windows machine, so check it as you go.**
 >
 > - There is no Unreal Engine, City Sample or Windows where this is written, so the C++ has been compiled only on your PC, by the build step of `SunsetCity.bat`. Each time something new is added, expect a compile error or two on the first build; send the report (on the desktop) and it gets fixed.
-> - Written but not yet seen working on a real PC (and, for the newest of these, not yet compiled): the radar, the shop and jobs menus, the radio and vibration, the armed animation (where the gun sits in the hand, how the upper body blends), your own motion-capture import, the SETTINGS screen (M) and changing City Sample's own keys, the low-memory settings for 8 GB cards, finding the newest plugin files on GitHub, the custody and hospital screen (and being moved back to where the game began while it is dark), the officers on foot (how they walk round things, their colour, and where the pistol sits), and the interiors (the rooms in Unreal's own light, going in and out of them, the shop's clerk, the gym and the garage). None of the interiors' C++ has been compiled yet.
+> - Written but not yet seen working on a real PC (and, for the newest of these, not yet compiled): the radar, the shop and jobs menus, the radio and vibration, the armed animation (where the gun sits in the hand, how the upper body blends), your own motion-capture import, the SETTINGS screen (M) and changing City Sample's own keys, the low-memory settings for 8 GB cards, finding the newest plugin files on GitHub, the custody and hospital screen (and being moved back to where the game began while it is dark), the officers on foot (how they walk round things, their colour, and where the pistol sits), the interiors (the rooms in Unreal's own light, going in and out of them, the shop's clerk, the gym and the garage), and the moves made from videos on City Sample's people (how they look over City Sample's own walking, where the gun sits in the hand, aiming). None of the moves' Unreal C++ has been compiled yet (their arithmetic is tested here, without Unreal).
 > - Things about City Sample and Lyra that were assumed and still need seeing: that City Sample's drivable cars are blueprints whose names end in `_Sandbox` with Chaos vehicle movement (and drive with no driver once `SetRequiresControllerForInputs(false)` is called), that the player character has a `hand_r` bone, that City Sample's own keys leave the ones used here free, and that Lyra's mannequin is called `SKM_Manny` (the officers are that mannequin; without it there are no officers on foot, only the cars).
 > - What *is* tested by a machine is the one-click script's own steps, on a made-up City Sample folder and a stand-in engine (`Tests/oneclick-tests.ps1`), here and on a real Windows machine in the `windows-oneclick` workflow.
 
 ## What is in it besides the wanted level
 
-- **Weapons and fighting** (on foot): fists, pistol, submachine gun, shotgun, rocket launcher, knife, grenades, kicks, ducking, hostages. Lyra's gun models and animations are copied in from the Lyra sample (the script does that if you have it), and your own motion capture can be dropped in (`C:\SunsetCity\MyMoves`).
+- **Weapons and fighting** (on foot): fists, pistol, submachine gun, shotgun, rocket launcher, knife, grenades, kicks, ducking, hostages. Your punches, kicks and knife, and how you hold and aim a gun, are moves made from videos (see *Moves from videos* below). Lyra's gun models are copied in from the Lyra sample (the script does that if you have it); its animations are the police officers' and the clerk's.
 - **People** near you can be hurt, knocked down or killed, and about one in nine carries a pistol and fights back.
 - **Settings** (M): the graphics, and controls you can change.
 - **A PS5 or PS4 controller** works on its own, by USB or Bluetooth, with vibration, the light bar and (PS5) the adaptive triggers: nothing else to install (see below).
@@ -56,7 +56,7 @@ City Sample supplies the graphics: about 4 km² of Nanite buildings down to the 
 - **Much of the web game is not here yet:** story missions and gangs, races, clothes, helicopters, boats and motorbikes, the big map (there is a radar and a waypoint), weather and time of day, and the police-chase gadgets. Helicopters, boats and motorbikes need models City Sample does not have.
 - **Four rooms, not a city of them:** each door opens one of the four rooms (every shop is the same corner shop), and a room is not the shape of the building it is in. The rooms are built out of sight under the city while you are in them; the street outside is not seen through the windows.
 - **The crowd:** City Sample's far-away people are Mass crowd agents, not actors, so only the ones near the camera can be hurt, and their reactions are simple.
-- **Animation is not GTA-quality:** Lyra's armed idle and jog, with a few actions over them. There are no hit or death animations of its own yet.
+- **Animation is not GTA-quality:** on you, City Sample's own walking and running with the moves from videos over it: five punches, kicks and knife moves and a pistol aim so far. Drawing a gun and reloading have no move of their own yet, and the rifles are held in one hand like the pistol until there is a video for them. There are no hit or death animations yet.
 - **The police cars look like ordinary cars with a light bar.** City Sample's cars have no police livery. They may drive on pavements, since they follow your trail.
 - **Collision only exists where City Sample has loaded the city,** which is near you, so police far away might see through a building for a moment.
 - **Sound** is made by code (gunshots, sirens, the radio's music): no recordings or voices.
@@ -116,6 +116,24 @@ City Sample has no guns or armed animations, so they come from Epic's free **Lyr
 3. Double-click **Sunset City** again: it finds it (next to City Sample, in `Documents\Unreal Projects`, in a folder named *Unreal*, *Projects*, *Epic* or *Games* at the top of a drive, among the projects Unreal has opened, or anywhere in the first five folder levels of a drive, under any project name) and copies the files in. If it still says Lyra was not found, **drag Lyra's `.uproject` file onto the Sunset City icon**: it is remembered from then on.
 
 It picks each file by what it is as well as by its name (a gun must be a skeletal mesh, not one of Lyra's blueprints with a similar name), and lists them in `Saved\SunsetCityLyra.txt` in the City Sample folder. The game logs each one as it loads it (`Sunset City: Lyra ...` in `Saved\Logs\CitySample.log`), and the checkup puts those lines in the desktop file.
+
+### Moves from videos
+
+Your punches, kicks and knife, and how you hold and aim a gun, were made from short phone videos of someone doing them: `tools/video_to_move.py` finds the body in each frame with Google's MediaPipe pose tracker and keeps only which way each part of the body points (the hips, chest, head, arms, hands, legs and feet), frame by frame. Nothing of the picture is kept, and the frames it reads are deleted as it goes. The moves are text files in the plugin's `Moves` folder:
+
+| Move | What it is |
+|---|---|
+| `Kick_Front`, `Kick_Front2`, `Kick_Knee` | Kicks (Q): one of them each time, not the same one twice running. |
+| `Punch_Hook` | A punch (left mouse with your fists; also the gym's punch bag). |
+| `Stab_Lunge` | The knife: a step in and a lunge with the right hand. |
+| `PistolAim` | The gun hand: held low and ready with a gun out, raised where the camera looks while you aim (right mouse) or shoot, with a kick when it fires. |
+| `Jump`, `SpinKick_1`, `SpinKick_2` | Kept but not used: City Sample has its own jump, and the spinning kicks lean over too far in places (the person was half out of the picture). |
+
+The part of a name before `_` says what it is for, so another kick only needs to be called `Kick_Something`. Names the game asks for: `Kick`, `Punch`, `Stab`, `Throw`, `Hit`, `EquipPistol`, `EquipRifle`, `ReloadPistol`, `ReloadRifle`, `ReloadShotgun`, and `RifleAim` for the other guns' pose (`--mode upper` for a move of the arms over walking, `--mode hold` for a pose).
+
+How it plays: while a move plays or a gun is out, your character's animation is Sunset City's own (`SunsetCityBodyAnim`). City Sample's animation keeps running underneath on a hidden copy of the body, so you still walk and run as before, and each move turns your character's own bones to point the way the person in the video pointed. That is worked out from where the joints are, not from how the bones were set up, so the same move fits City Sample's MetaHumans and Lyra's mannequin alike. A whole-body move turns you to where the camera looks and keeps you standing until it is done. Lyra's animations are no longer played on you: they were made for Lyra's mannequin, and on City Sample's people they twisted the arms (the pose all over the place when the gun came out). The gun is put in your hand from the hand itself, the barrel along the knuckles.
+
+To film more: the whole body in the picture all the time, side-on or at an angle rather than straight at the camera, plain light, one move per video with a still moment before and after. Then, with Python, `pip install mediapipe numpy pillow` and ffmpeg: `python unreal\tools\video_to_move.py my_video.mov Kick_Low --from 1.2 --to 2.4 --preview kick.gif` (the times are where the move starts and ends; the GIF is a stick figure to check it by).
 
 ## In the game
 
@@ -190,7 +208,10 @@ For the ray-traced presets, check that **Project Settings > Rendering** has **Su
 | `SunsetCityDirector` | The game: player, wanted level, police cars, hold-ups, the custody and hospital screen, what is kept between games. |
 | `SunsetCityOfficers` | The police on foot. |
 | `SunsetCityCombat` | The weapons, people who are hurt or fight back, grenades, rockets, hostages. |
-| `SunsetCityLyra`, `SunsetCityArmedAnim` | Lyra's gun models and animations, and the animation while a gun is in hand. |
+| `SunsetCityLyra`, `SunsetCityArmedAnim` | Lyra's gun models and animations (the police officers' and the clerk's), and their animation while a gun is in hand. |
+| `SunsetCityBody`, `SunsetCityBodyAnim`, `SunsetCityMoves.h` | The moves made from videos on you: which one plays when, your animation while one plays or a gun is out (City Sample's own underneath), and the arithmetic that turns a skeleton's bones to a move (plain C++). |
+| `Plugins/SunsetCityGame/Moves` | The moves, one text file each (see *Moves from videos*). |
+| `tools/video_to_move.py` | Makes a move from a video. |
 | `SunsetCityBinds` | SETTINGS (M): the graphics and the changeable controls. |
 | `SunsetCityInteriors` | The rooms: going in and out, building a room from `SunsetCityInteriorData.h`, the clerk, buying, sleeping, training, the kept car. |
 | `Plugins/SunsetCityGame/Interiors` | `downloads.txt` (the Poly Haven files, with sizes and checksums), `interiors.json` (each room's walls and floors and the models in it) and `sunset_interiors.py`, the editor import the script runs. |
@@ -201,22 +222,23 @@ For the ray-traced presets, check that **Project Settings > Rendering** has **Su
 | `SunsetCityHud` | The HUD (Slate). |
 | `SunsetCitySynth` | The siren and gunshots, made by code. |
 | `Tests/oneclick-tests.ps1` | The script's tests. |
-| `Tests/cpp` | The radio's music compiled and played without Unreal (stand-in headers), for `tests/unrealcode.mjs`. |
+| `Tests/cpp` | The radio's music, the PS controller's reports and the moves, compiled and run without Unreal (stand-in headers where Unreal's are needed), for `tests/unrealcode.mjs`. |
 
 The script's tests are `powershell -File unreal\Tests\oneclick-tests.ps1` on Windows. On a made-up City Sample folder they check:
 
 - finding City Sample;
 - the ray-tracing settings (set once, inside the right section, other settings kept, a second run changes nothing);
 - the `.uproject` (plugin added once, the rest kept, the original copied);
-- the plugin's files (`files.txt` matches the folder, old source removed, what was built kept);
+- the plugin's files (`files.txt` matches the folder, old source and moves removed, what was built kept);
 - the interiors' list of files (only Poly Haven files, each with a size and checksum; a file from anywhere else, or a name that leaves its folder, is refused before anything is downloaded);
 - with a stand-in engine, the whole run: it builds once, does not build again when nothing changed, builds again when the DLL is gone, and a failed build leaves the report with the compiler's error in it.
 
-Without Unreal, `node tests/unrealcode.mjs` (part of `npm test`) checks the plugin's C++ in three ways:
+Without Unreal, `node tests/unrealcode.mjs` (part of `npm test`) checks the plugin's C++ in these ways:
 
 - No local, parameter or loop variable in a member function has the name of one of its class's members. Unreal's build treats that as an error, and it is the mistake most likely to slip into code that is never compiled here.
 - Each `.cpp` includes the header of every Unreal class it uses whole (calls through, casts to, spawns). Unreal compiles a changed file on its own, so a class only forward-declared in a header stops the build there.
 - The radio's code is compiled with warnings as errors against stand-in headers, and each station is played for a minute and a half: never silent for long, never past full scale, and quiet when off.
+- The moves' arithmetic (`SunsetCityMoves.h`) is compiled with warnings as errors and poses a made-up skeleton, its bones' own axes turned at random: each part points where the move says (arms, legs, hands, the chest half-turned when aiming), a foot stays on the floor, and every move in the `Moves` folder is read and posed without a joint lost or a bone stretched.
 
 `node tests/interiors.mjs` checks the interiors: the import's geometry (its own self-test, in plain Python), that `interiors.json` and `SunsetCityInteriorData.h` are what `rooms.mjs` makes, that every model and texture is in `downloads.txt` and nothing else is, that each room has a floor, a way out, lights, and somewhere to stand that is not inside the furniture, that the game handles every spot in the rooms, and that the generated header compiles.
 

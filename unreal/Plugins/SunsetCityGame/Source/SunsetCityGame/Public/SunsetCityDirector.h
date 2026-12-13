@@ -35,6 +35,9 @@ class UAnimMontage;
 class UAnimInstance;
 class USkeletalMeshComponent;
 class USunsetArmedAnim;
+class USunsetBodyAnim;
+class USkeletalMesh;
+struct FSunsetMoveBook;
 class ACharacter;
 class USunsetCityRadio;
 class UAnimSequenceBase;
@@ -275,6 +278,18 @@ private:
 	void UpdateArmed();
 	void Disarm();
 
+	// moves made from videos, on the player (SunsetCityBody.cpp; the plugin's Moves folder): punches, kicks, the knife, the gun held and aimed
+	void LoadMoves();
+	bool PlayMove(const TCHAR* Group);
+	void UpdateBody(float Dt);
+	USunsetBodyAnim* BodyAnim() const;
+	USunsetBodyAnim* StartBody();
+	void EndBody();
+	void FaceCamera(ACharacter* C, bool bFace);
+	void BodyShot(float Strength);
+	bool PlayerCanUse(const UAnimSequenceBase* Anim) const;
+	bool GunGrip(USkeletalMeshComponent* Hand, const USkeletalMesh* Gun, float Ahead, FTransform& Out) const;
+
 	// police on foot (SunsetCityOfficers.cpp): out of a car that has stopped near you; at one star they come to arrest you, from two they shoot
 	void UpdateOfficers(float Dt);
 	void DropOfficers(FSunsetCop& Cop);
@@ -376,6 +391,10 @@ private:
 	UPROPERTY() TObjectPtr<UAnimMontage> ProbeMontage = nullptr;
 	UPROPERTY() TSubclassOf<UAnimInstance> OriginalAnimClass;
 	UPROPERTY() TWeakObjectPtr<ACharacter> ArmedChar;
+	TSharedPtr<FSunsetMoveBook> MoveBook;                                 // the moves from the plugin's Moves folder
+	UPROPERTY() TWeakObjectPtr<ACharacter> BodyChar;                      // the player, while its animation is Sunset City's body animation
+	UPROPERTY() TWeakObjectPtr<USkeletalMeshComponent> BodyDriver;        // (the hidden copy of its mesh City Sample's own animation runs on)
+	UPROPERTY() TSubclassOf<UAnimInstance> BodyOrigClass;
 	UPROPERTY() TObjectPtr<AActor> RoomActor = nullptr;                  // the room you are in (its walls, furniture, lights)
 	UPROPERTY() TMap<FString, TObjectPtr<UStaticMesh>> InteriorMeshes;   // (loaded as the rooms need them)
 	UPROPERTY() TObjectPtr<ACharacter> Clerk = nullptr;
@@ -421,7 +440,11 @@ private:
 	int32 SlotTry = 0;                           // (which of the slot names the character's animation has: found by trying them, see UpdateAnims)
 	float SlotProbe = -1.f;
 	bool bNoSlot = false;
-	bool bToldNoArmed = false;                   // (said once why a gun has no animations)
+	bool bToldMoves = false;                     // (said once why the moves do not fit the character)
+	bool bBodyFacing = false, bBodyOrient = true, bBodyDesired = false, bBodyYaw = false;
+	bool bBodyStill = false;                     // (standing still for a whole-body move)
+	float AimLinger = 0.f;                       // (after a shot, the gun stays up a moment)
+	FString LastMove;
 	FString HoldKey;
 	bool bOrigOrient = true, bOrigDesired = false, bOrigYaw = false;
 	float ArmedPause = 0.f;                      // (after C, the key for cars: City Sample's own animation is back while it gets in)

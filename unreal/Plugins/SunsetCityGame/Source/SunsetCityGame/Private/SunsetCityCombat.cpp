@@ -70,7 +70,7 @@ namespace SunsetCombat
 		USkeletalMeshComponent* Any = nullptr;
 		for (USkeletalMeshComponent* M : Meshes)
 		{
-			if (!M) continue;
+			if (!M || M->ComponentHasTag(TEXT("SunsetBodyDriver"))) continue;          // (the player's hidden copy: SunsetCityBody.cpp)
 			if (M->GetPhysicsAsset()) return M;
 			if (!Any) Any = M;
 		}
@@ -83,7 +83,7 @@ namespace SunsetCombat
 		if (A) A->GetComponents<USkeletalMeshComponent>(Meshes);
 		for (USkeletalMeshComponent* M : Meshes)
 		{
-			if (M && M->DoesSocketExist(TEXT("hand_r"))) return M->GetSocketLocation(TEXT("hand_r"));
+			if (M && !M->ComponentHasTag(TEXT("SunsetBodyDriver")) && M->DoesSocketExist(TEXT("hand_r"))) return M->GetSocketLocation(TEXT("hand_r"));
 		}
 		return Fallback;
 	}
@@ -222,6 +222,7 @@ void ASunsetCityDirector::FireGun(APlayerController* PC)
 	--Mag[Weapon];
 	Cooldown = G.Rate;
 	PlayAction(Weapon == 1 ? TEXT("FirePistol") : Weapon == 3 ? TEXT("FireShotgun") : TEXT("FireRifle"));
+	BodyShot(Weapon == 3 ? 1.f : Weapon == 1 ? 0.7f : 0.45f);          // (the gun up where the camera looks, and its kick)
 
 	const float Moving = FMath::Min(PlayerVel.Size() / 600.f, 1.f);
 	const float Spread = (bAiming ? G.SpreadAim : G.SpreadHip) + (G.Pellets > 1 ? 0.f : Moving * 0.02f);
@@ -520,6 +521,7 @@ void ASunsetCityDirector::LaunchRocket()
 	--Mag[4];
 	Cooldown = Guns[4].Rate;
 	PlayAction(TEXT("FireRifle"));
+	BodyShot(1.2f);
 	FVector Start, Dir;
 	AimTrace(Start, Dir, bAiming ? 0.f : 0.01f);
 	FHitResult H;
@@ -801,7 +803,7 @@ void ASunsetCityDirector::UpdateGunModel()
 	{
 		TArray<USkeletalMeshComponent*> Meshes;
 		PlayerPawn->GetComponents<USkeletalMeshComponent>(Meshes);
-		for (USkeletalMeshComponent* M : Meshes) if (M && M->DoesSocketExist(TEXT("hand_r"))) { Hand = M; break; }
+		for (USkeletalMeshComponent* M : Meshes) if (M && !M->ComponentHasTag(TEXT("SunsetBodyDriver")) && M->DoesSocketExist(TEXT("hand_r"))) { Hand = M; break; }
 	}
 	if (Hand && LyraGunModel(Hand)) { if (GunModel) GunModel->SetVisibility(false); return; }
 	if (GunSkel) GunSkel->SetVisibility(false);
@@ -820,8 +822,11 @@ void ASunsetCityDirector::UpdateGunModel()
 		GunModel->AttachToComponent(Hand, FAttachmentTransformRules::SnapToTargetNotIncludingScale, TEXT("hand_r"));
 		// (sizes in metres / 1: a cube is 1 m; length along the hand's forward axis)
 		static const FVector Sizes[6] = { FVector(0.01f), FVector(0.19f, 0.03f, 0.11f), FVector(0.38f, 0.05f, 0.13f), FVector(0.85f, 0.05f, 0.08f), FVector(1.1f, 0.12f, 0.12f), FVector(0.24f, 0.008f, 0.03f) };
+		// (held as this character's own hand closes, if its hand can be told; else along the hand bone's x)
+		FTransform Grip;
+		if (GunGrip(Hand, nullptr, float(Sizes[Weapon].X) * 30.f, Grip)) GunModel->SetRelativeTransform(Grip);
+		else GunModel->SetRelativeLocation(FVector(Sizes[Weapon].X * 30.f, 0.f, 0.f));
 		GunModel->SetRelativeScale3D(Sizes[Weapon]);
-		GunModel->SetRelativeLocation(FVector(Sizes[Weapon].X * 30.f, 0.f, 0.f));
 		GunModel->SetMaterial(0, Paint(Glow, this, Weapon == 5 ? FLinearColor(0.35f, 0.36f, 0.38f) : FLinearColor(0.015f, 0.015f, 0.017f)));
 	}
 	GunModel->SetVisibility(true);

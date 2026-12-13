@@ -181,10 +181,13 @@ function Get-FolderHash([string]$Root, [string[]]$Files) {
 }
 
 function Install-Plugin([string]$From, [string[]]$Files, [string]$ProjectDir) {
-    # Puts the plugin in the project's Plugins folder: its source and descriptor are replaced, what Unreal built from them is kept.
+    # Puts the plugin in the project's Plugins folder: its source, moves and descriptor are replaced (a file taken out of the plugin goes from
+    # there too), what Unreal built from them is kept.
     $to = Join-Path $ProjectDir ('Plugins\' + $PluginName)
-    $srcDir = Join-Path $to 'Source'
-    if (Test-Path -LiteralPath $srcDir) { Remove-Item -LiteralPath $srcDir -Recurse -Force }
+    foreach ($sub in @('Source', 'Moves')) {
+        $old = Join-Path $to $sub
+        if (Test-Path -LiteralPath $old) { Remove-Item -LiteralPath $old -Recurse -Force }
+    }
     New-Item -ItemType Directory -Force -Path $to | Out-Null
     foreach ($f in $Files) {
         $out = Join-Path $to ($f -replace '/', '\')

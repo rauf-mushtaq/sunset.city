@@ -4,8 +4,10 @@
 // City Sample's Content (same folders as in Lyra) and lists what it found in Saved\SunsetCityLyra.txt, as Key=/Game/Path/Name.Name.
 // Without that file the guns are simple shapes and the arms do not move.
 //
-// Lyra's animations are made for its mannequin; City Sample's people are MetaHumans, whose bones have the same names. The two skeletons are
-// marked compatible here, so the engine plays one's animations on the other by bone name.
+// Lyra's animations are made for its mannequin, and are played on the police and the shop's clerk (who are Lyra's mannequin). On the
+// player they are played only if the player is on the same skeleton: City Sample's MetaHumans have the same bone names, but played on
+// them by name Lyra's animations twist the arms (the bones point other ways). The player's own moves come from videos instead
+// (SunsetCityBody.cpp).
 // The animations are played in a slot of the character's own animation: the names Lyra and most projects use are tried in turn, and one
 // that does nothing (the animation has no such slot) is passed over. Only a slot for the upper body is used to hold a gun all the time
 // (a whole-body slot would freeze the legs); shots, reloads and punches can use the whole-body slot, as they are short.
@@ -140,7 +142,7 @@ UAnimInstance* ASunsetCityDirector::PlayerAnim() const
 	}
 	TArray<USkeletalMeshComponent*> Meshes;
 	P->GetComponents<USkeletalMeshComponent>(Meshes);
-	for (USkeletalMeshComponent* M : Meshes) if (M && M->GetAnimInstance()) return M->GetAnimInstance();
+	for (USkeletalMeshComponent* M : Meshes) if (M && !M->ComponentHasTag(TEXT("SunsetBodyDriver")) && M->GetAnimInstance()) return M->GetAnimInstance();
 	return nullptr;
 }
 
@@ -171,9 +173,10 @@ namespace SunsetLyra
 
 void ASunsetCityDirector::PlayAction(const TCHAR* Key, const TCHAR* Fallback)
 {
+	if (PlayMove(Key)) return;          // (a move made from a video: SunsetCityBody.cpp)
 	UAnimSequenceBase* Anim = Cast<UAnimSequenceBase>(LyraAsset(Key));
 	if (!Anim && Fallback) Anim = Cast<UAnimSequenceBase>(LyraAsset(Fallback));
-	if (!Anim) return;
+	if (!Anim || !PlayerCanUse(Anim) || BodyAnim()) return;          // (made for another skeleton, it would twist the arms)
 	if (USunsetArmedAnim* Armed = ArmedAnim())
 	{
 		SunsetLyra::MakeCompatible(Armed, Anim);
@@ -207,7 +210,8 @@ void ASunsetCityDirector::UpdateAnims(float Dt)
 {
 	ArmedPause = FMath::Max(0.f, ArmedPause - Dt);
 	UpdateArmed();
-	if (ArmedAnim()) return;
+	UpdateBody(Dt);
+	if (ArmedAnim() || BodyAnim()) return;
 	UAnimInstance* AI = PlayerAnim();
 	if (!AI || Lyra.Num() == 0 || bNoSlot) return;
 
@@ -249,7 +253,7 @@ void ASunsetCityDirector::UpdateAnims(float Dt)
 	if (HoldMontage && AI->Montage_IsPlaying(HoldMontage)) return;
 	if (AI->IsAnyMontagePlaying()) return;          // (a shot or a reload: the hold comes back after it)
 	UAnimSequenceBase* Seq = Cast<UAnimSequenceBase>(LyraAsset(*Want));
-	if (!Seq || Seq->IsA<UAnimMontage>()) return;
+	if (!Seq || Seq->IsA<UAnimMontage>() || !PlayerCanUse(Seq)) return;
 	SunsetLyra::MakeCompatible(AI, Seq);
 	const FName Slot = SunsetLyra::Slots[SlotTry];
 	HoldMontage = AI->PlaySlotAnimationAsDynamicMontage(Seq, Slot, 0.25f, 0.25f, 1.f, 100000);
@@ -289,6 +293,14 @@ bool ASunsetCityDirector::LyraGunModel(USkeletalMeshComponent* Hand)
 			}
 		}
 		if (Hand->DoesSocketExist(TEXT("weapon_r"))) { Bone = TEXT("weapon_r"); Rel = FTransform::Identity; }
+		// a character on another skeleton than Lyra's (its bones' axes differ): held as its own hand closes, worked out from the hand
+		const UAnimSequenceBase* Probe = Cast<UAnimSequenceBase>(LyraAsset(TEXT("FirePistol")));
+		FTransform Own;
+		if ((!Probe || !PlayerCanUse(Probe)) && !Hand->DoesSocketExist(TEXT("weapon_r")) && GunGrip(Hand, Mesh, 0.f, Own))
+		{
+			Bone = TEXT("hand_r");
+			Rel = Own;
+		}
 		GunSkel->AttachToComponent(Hand, FAttachmentTransformRules::SnapToTargetNotIncludingScale, Bone);
 		GunSkel->SetRelativeTransform(Rel);
 	}
@@ -317,7 +329,7 @@ void ASunsetCityDirector::UpdateArmed()
 	auto Get = [this, W](const TCHAR* What) -> UAnimSequenceBase*
 	{
 		UAnimSequenceBase* A = Cast<UAnimSequenceBase>(LyraAsset(*FString::Printf(TEXT("%s%s"), What, W)));
-		return (A && !A->IsA<UAnimMontage>() && !A->IsValidAdditive()) ? A : nullptr;
+		return (A && !A->IsA<UAnimMontage>() && !A->IsValidAdditive() && PlayerCanUse(A)) ? A : nullptr;
 	};
 	FSunsetArmedSet Set;
 	Set.Idle = Get(TEXT("Hold"));
@@ -326,19 +338,8 @@ void ASunsetCityDirector::UpdateArmed()
 	Set.Dir[1] = Get(TEXT("Bwd"));
 	Set.Dir[2] = Get(TEXT("Left"));
 	Set.Dir[3] = Get(TEXT("Right"));
-	const bool bWant = M && bOnFoot && !bOtherPawn && ArmedPause <= 0.f && Weapon >= 1 && Weapon <= 4 && (Set.Idle || Set.Dir[0]) && C->GetMesh()->GetAnimInstance();
-	if (M && bOnFoot && !bOtherPawn && Weapon >= 1 && Weapon <= 4 && !Set.Idle && !Set.Dir[0] && !bToldNoArmed)
-	{
-		// (a gun out with no animations to hold it by: say why, once a game, where it is seen)
-		bToldNoArmed = true;
-		const FString Why = !bLyraList
-			? FString(TEXT("Lyra Starter Game was not on this PC when the game was set up. It is free: Epic Games Launcher, Fab Library, \"Lyra Starter Game\", Create Project (for Unreal 5.6), then close the game and double-click Sunset City again"))
-			: LyraListed == 0 ? FString(TEXT("Lyra was found, but not the animations the game wants from it. Close the game, double-click Sunset City and send what it says"))
-			: FString::Printf(TEXT("%d of the %d things copied in from Lyra did not load. Close the game, double-click Sunset City and send what it says"), LyraNotLoaded + LyraWrongKind, LyraListed);
-		Note(TEXT("No gun animations: ") + Why + TEXT("."));
-		Hud.SmallTime = 14.f;
-		UE_LOG(LogTemp, Warning, TEXT("Sunset City: no armed animation for the %s: %s (Lyra list %s, %d listed, %d loaded)"), W, *Why, bLyraList ? TEXT("there") : TEXT("missing"), LyraListed, Lyra.Num());
-	}
+	// (with the player on another skeleton than Lyra's, none of them are used: the gun is held by the moves from videos, SunsetCityBody.cpp)
+	const bool bWant = M && bOnFoot && !bOtherPawn && ArmedPause <= 0.f && Weapon >= 1 && Weapon <= 4 && (Set.Idle || Set.Dir[0]) && C->GetMesh()->GetAnimInstance() && !BodyAnim();
 
 	USunsetArmedAnim* A = ArmedAnim();
 	if (A && (!bWant || ArmedChar.Get() != C)) { Disarm(); A = nullptr; }
