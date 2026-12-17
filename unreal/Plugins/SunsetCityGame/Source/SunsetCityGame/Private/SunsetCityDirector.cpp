@@ -60,6 +60,7 @@ namespace
 {
 	const TCHAR* Section = TEXT("SunsetCity");
 	const float HoldUpSeconds = 7.f;
+	const float BankJobSeconds = 12.f;
 	const float BustSeconds = 3.f;
 
 	// A plain glowing material made here (the plugin brings no assets): unlit, its colour (and brightness) set by "Color". Opaque for the
@@ -310,7 +311,11 @@ void ASunsetCityDirector::Tick(float Dt)
 	Hud.bReloading = Reload > 0.f;
 	Hud.bOnFoot = bOnFoot;
 	Hud.bAiming = bAiming;
-	if (HoldUp >= 0.f) { Hud.Progress = HoldUp / HoldUpSeconds; Hud.ProgressText = TEXT("Holding up the place: stay close"); }
+	if (HoldUp >= 0.f)
+	{
+		Hud.Progress = HoldUp / (bBankJob ? BankJobSeconds : HoldUpSeconds);
+		Hud.ProgressText = bBankJob ? TEXT("The bank job: keep the gun on the teller") : TEXT("Holding up the place: stay close");
+	}
 	else if (BustTime > 0.05f) { Hud.Progress = BustTime / BustSeconds; Hud.ProgressText = TEXT("Police: \"Get on the ground!\"  Move to get away"); }
 	else if (Train >= 0.f) { Hud.Progress = TrainProgress(); Hud.ProgressText = TEXT("Training"); }
 	else Hud.Progress = -1.f;
@@ -502,25 +507,30 @@ void ASunsetCityDirector::StartHoldUp(APlayerController* PC)
 	HeldUp.Add(Cell, Now);
 	HoldUp = 0.f;
 	HoldUpAt = PlayerLoc;
+	bBankJob = false;
 	Say(TEXT("HOLD-UP"), TEXT("Stay close until the money is in the bag"));
 }
 
 void ASunsetCityDirector::UpdateHoldUp(float Dt)
 {
 	if (HoldUp < 0.f) return;
-	if (!bOnFoot || FVector::Dist2D(PlayerLoc, HoldUpAt) > 450.f) { HoldUp = -1.f; Note(TEXT("You left before the money was in the bag.")); return; }
+	if (!bOnFoot || FVector::Dist2D(PlayerLoc, HoldUpAt) > 450.f) { HoldUp = -1.f; bBankJob = false; Note(TEXT("You left before the money was in the bag.")); return; }
 	const float Before = HoldUp;
 	HoldUp += Dt;
-	if (Before < 2.f && HoldUp >= 2.f && Wanted < 1) SetWanted(1, TEXT("The alarm is ringing"));
-	if (HoldUp >= HoldUpSeconds)
+	// (a bank's alarm brings more police, and the money in its vault is far more than a till's)
+	const int32 AlarmStars = bBankJob ? 2 : 1;
+	if (Before < 2.f && HoldUp >= 2.f && Wanted < AlarmStars) SetWanted(AlarmStars, bBankJob ? TEXT("The bank's alarm is ringing") : TEXT("The alarm is ringing"));
+	if (HoldUp >= (bBankJob ? BankJobSeconds : HoldUpSeconds))
 	{
-		const int64 Got = int64(FMath::RandRange(6, 35)) * 100;
+		const int64 Got = int64(bBankJob ? FMath::RandRange(80, 250) : FMath::RandRange(6, 35)) * 100;
 		AddMoney(Got);
 		HoldUp = -1.f;
 		if (Job == 0) ++JobCount;
-		AddCharge(TEXT("Armed robbery"));
-		if (Wanted < 2) SetWanted(2);
-		Say(TEXT("+") + Dollars(Got), TEXT("Now get away"));
+		AddCharge(bBankJob ? TEXT("Bank robbery") : TEXT("Armed robbery"));
+		const int32 Stars = bBankJob ? 3 : 2;
+		if (Wanted < Stars) SetWanted(Stars);
+		Say(TEXT("+") + Dollars(Got), bBankJob ? TEXT("The vault's money is in the bag: now get away") : TEXT("Now get away"));
+		bBankJob = false;
 	}
 }
 
@@ -581,6 +591,7 @@ void ASunsetCityDirector::EndOfChase(const FString& Text, int64 Fine)
 	Health = 100.f;
 	ResetCombat();
 	HoldUp = -1.f;
+	bBankJob = false;
 	BustTime = 0.f;
 	SlowMo = 2.5f;
 	UGameplayStatics::SetGlobalTimeDilation(GetWorld(), 0.25f);

@@ -155,6 +155,13 @@ bool ASunsetCityDirector::MenuTick(APlayerController* PC)
 	if (AnyPressed(PC, { EKeys::Down, EKeys::S, EKeys::Gamepad_DPad_Down, EKeys::Gamepad_LeftStick_Down, EKeys::MouseScrollDown })) MenuCursor = (MenuCursor + 1) % N;
 	const ESunsetAct Opener = MenuKind == 2 ? ESunsetAct::Jobs : ESunsetAct::HoldUp;
 	const FKey* OpenKeys = Controls.Keys[int32(Opener)];
+	if (MenuKind == 6 && AnyPressed(PC, { OpenKeys[0], OpenKeys[1] }))
+	{
+		// (WHAT IS THIS PLACE?: E again picks, so E, E goes into the building as guessed)
+		MenuChoose(MenuCursor);
+		if (MenuKind != 0) BuildMenu();
+		return true;
+	}
 	if (AnyPressed(PC, { EKeys::Escape, EKeys::BackSpace, EKeys::Gamepad_FaceButton_Right, OpenKeys[0], OpenKeys[1] })) { CloseMenu(PC); return true; }
 	if (AnyPressed(PC, { EKeys::Enter, EKeys::SpaceBar, EKeys::Gamepad_FaceButton_Bottom, EKeys::LeftMouseButton })) MenuChoose(MenuCursor);
 	if (MenuKind != 0) BuildMenu();

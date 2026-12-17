@@ -1,4 +1,4 @@
-// The Unreal interiors (the corner shop, the flat, the boxing gym and the garage), checked here without Unreal:
+// The Unreal interiors (the corner shop, the flat, the boxing gym, the garage and the bank), checked here without Unreal:
 //   1. The import script's geometry (plain Python: walls cut into pieces, faces pointing into the room, models moved to their room) passes its own
 //      self-test. Skipped (and said so) when there is no python3.
 //   2. What the editor imports and what the game builds from were made from the same design: interiors.json and SunsetCityInteriorData.h are what
@@ -33,7 +33,11 @@ const json = JSON.parse(fs.readFileSync(path.join(PLUGIN, 'Interiors/interiors.j
 const header = fs.readFileSync(DATA_H, 'utf8');
 check('interiors.json is what rooms.mjs makes', JSON.stringify(json) === JSON.stringify(interiorsJson(rooms)), 'run: node unreal/tools/interiors/rooms.mjs');
 check('SunsetCityInteriorData.h is what rooms.mjs makes', header === dataHeader(rooms), 'run: node unreal/tools/interiors/rooms.mjs');
-check('four rooms: the shop, the flat, the gym and the garage', rooms.map(R => R.kind).join() === 'shop,home,gym,garage', rooms.map(R => R.kind).join());
+check('five rooms: the shop, the flat, the gym, the garage and the bank', rooms.map(R => R.kind).join() === 'shop,home,gym,garage,bank', rooms.map(R => R.kind).join());
+const kindsCpp = fs.readFileSync(CPP, 'utf8').match(/PlaceKinds\[NumPlaces\] = \{([^}]*)\}/);
+check('the game has a place for every room', !!kindsCpp && rooms.every(R => kindsCpp[1].includes(`"${R.kind}"`)), kindsCpp && kindsCpp[1]);
+const tones = header.match(/static const FSurface Surfaces\[\] = \{([\s\S]*?)\n\t\};/);
+check('every wall and floor has its own colour, for when its material is missing', !!tones && Object.keys(json.surfaces).every(k => tones[1].includes(`"SCS_${k}_X"`)));
 
 console.log('the files to download');
 const lines = fs.readFileSync(path.join(PLUGIN, 'Interiors/downloads.txt'), 'utf8').split('\n').filter(l => l && !l.startsWith('#'));
@@ -77,6 +81,7 @@ check('the shop has a counter and a clerk', byKind('shop').includes('counter') &
 check('the flat has a bed and a fridge', byKind('home').includes('bed') && byKind('home').includes('fridge'));
 check('the gym has things to train on', ['bag', 'speedbag', 'weights'].every(k => byKind('gym').includes(k)));
 check('the garage has a space for the car', byKind('garage').includes('park'));
+check('the bank has a teller\'s window and a teller', byKind('bank').includes('teller') && byKind('bank').includes('clerk'));
 
 console.log('the C++');
 const bare = header.match(/[^\w.]\d+f\b/);

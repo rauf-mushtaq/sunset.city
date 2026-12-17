@@ -1214,6 +1214,13 @@ function Write-Checkup([string]$UProject, [string]$ScHome, [string]$OutFile = ''
         $err = @(Get-Content -LiteralPath ($ilog + '.err') -ErrorAction SilentlyContinue | Where-Object { $_ -match '\S' } | Select-Object -First 20)
         if ($err.Count) { & $add 'interiors.log.err:'; foreach ($l in $err) { & $add ('  ' + $l) } }
     }
+    # what the city's parts round each door are called, and what the game took each building to be (the game writes it as you go up to doors)
+    $blds = Join-Path $cityDir 'Saved\SunsetCityBuildings.txt'
+    if (Test-Path -LiteralPath $blds) {
+        $bl = @(Get-Content -LiteralPath $blds -ErrorAction SilentlyContinue | Where-Object { $_ -match '\S' -and -not $_.StartsWith('#') })
+        & $add ('Saved\SunsetCityBuildings.txt: ' + $bl.Count + ' doors looked at; the first 30 (where: what the game took it to be (the words that said so): the names round it):')
+        foreach ($l in ($bl | Select-Object -First 30)) { & $add ('  ' + $(if ($l.Length -gt 600) { $l.Substring(0, 600) + ' ...' } else { $l })) }
+    }
 
     # the last game
     & $add ''
@@ -1243,7 +1250,7 @@ function Write-Checkup([string]$UProject, [string]$ScHome, [string]$OutFile = ''
         }
         $fails = @(Select-String -LiteralPath $gl -Pattern 'Failed to (load|find) .*(/Game/(Characters|Weapons|Animations|Animation|SunsetCity|Audio|Effects)|SunsetCity)' -ErrorAction SilentlyContinue | Select-Object -First 25)
         foreach ($h in $fails) { & $add ('  ' + $h.Line) }
-        $bad = @($hits | Where-Object { $_.Line -match 'could not be loaded|wrong kind|not there|left out|no room out of sight|is not one of City Sample|plain walls instead|drawable NO' })
+        $bad = @($hits | Where-Object { $_.Line -match 'could not be loaded|wrong kind|not there|left out|no room out of sight|is not one of City Sample|plain walls instead|painted plain instead|gave up waiting|drawable NO' })
         if ($bad.Count -gt 0) { $missing.Add('The last game could not load or use everything it wanted (' + $bad.Count + ' lines about it below, under "The last game").') }
     } else {
         & $add '--- The last game: no log of it (not played yet since the logs were cleared)'

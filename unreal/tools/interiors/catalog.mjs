@@ -155,6 +155,24 @@ export const SURFACES = {
   door_wood: s('dark_paneled_wood', '1k', 1.4),
 };
 
+// Each texture's colour on average (its 1k colour map's pixels averaged, as linear RGB): what the game paints a wall or floor with if its own
+// material did not come in with it (SunsetCityInteriors.cpp), so a room is never left grey.
+const TONES = {
+  terrazzo_tiles: [0.251, 0.153, 0.096], herringbone_parquet: [0.294, 0.163, 0.075], rubber_tiles: [0.014, 0.015, 0.018],
+  hangar_concrete_floor: [0.034, 0.03, 0.026], white_stucco: [0.68, 0.651, 0.629], brick_wall_001: [0.138, 0.076, 0.05],
+  plastered_wall_04: [0.266, 0.255, 0.244], long_white_tiles: [0.62, 0.577, 0.483], kitchen_wood: [0.164, 0.114, 0.07],
+  wooden_panels: [0.079, 0.017, 0.007], marble_01: [0.443, 0.337, 0.194], painted_metal_shutter: [0.216, 0.229, 0.24],
+  blue_metal_plate: [0.023, 0.049, 0.074], brown_leather: [0.082, 0.027, 0.005], leather_red_02: [0.079, 0.026, 0.011],
+  cotton_jersey: [0.54, 0.405, 0.337], poly_wool_herringbone: [0.192, 0.179, 0.165], dark_paneled_wood: [0.024, 0.008, 0.006],
+};
+// A surface's colour on its own (linear RGB), its roughness and how metal it is.
+export function surfaceTone(sf) {
+  const c = sf.color || [1, 1, 1];
+  const t = sf.tex ? TONES[sf.tex] : [1, 1, 1];
+  if (!t) throw new Error('no tone for ' + sf.tex);
+  return { color: [0, 1, 2].map(i => Math.round(t[i] * c[i] * 1000) / 1000), rough: sf.rough ?? (sf.tex ? 0.7 : 0.6), metal: sf.metal ?? 0 };
+}
+
 // The files of a surface's three maps (colour, normal, ambient/rough/metal), as downloaded.
 export function surfaceMaps(sf) {
   if (!sf.tex) return {};

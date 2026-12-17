@@ -1,4 +1,4 @@
-// Sunset City's interiors, designed here: a corner shop, an apartment, a boxing gym and a garage.
+// Sunset City's interiors, designed here: a corner shop, an apartment, a boxing gym, a garage and a bank.
 //
 //   node unreal/tools/interiors/rooms.mjs          writes Interiors/interiors.json (what the editor builds: sunset_interiors.py) and
 //                                                   Source/.../Private/SunsetCityInteriorData.h (where the game puts everything: SunsetCityInteriors.cpp)
@@ -11,7 +11,7 @@
 import fs from 'fs';
 import path from 'path';
 import { fileURLToPath } from 'url';
-import { MODELS, SURFACES, surfaceMaps, PLUGIN, catalogJson } from './catalog.mjs';
+import { MODELS, SURFACES, surfaceMaps, surfaceTone, PLUGIN, catalogJson } from './catalog.mjs';
 import { commonRoot, fileUrl } from './preview.mjs';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -768,9 +768,159 @@ function garage() {
   return R;
 }
 
+// ------------------------------------------------------------------------------------------------------------------ the bank
+
+// A banking hall: marble floor and columns under a coffered ceiling, tall windows either side of the glass door, the tellers' counter across
+// the back with one window open, and the vault's round door in the back wall behind it.
+function bank() {
+  const R = new Room('bank', 'BANK', { w: 1100, d: 1300, h: 460, ev: 7.0, kind: 'bank' });
+  const W = 550, H = R.h;
+  const holes = { front: [], back: [], left: [], right: [] };
+  holes.front.push(entryDoor(R, 'front', 0, { glass: true, frame: 'paint_dark' }));
+  holes.front.push(windowIn(R, 'front', -500, -140, 70, 380, { frame: 'paint_dark', sillSurface: 'marble', nits: 2400, transom: 300 }));
+  holes.front.push(windowIn(R, 'front', 140, 500, 70, 380, { frame: 'paint_dark', sillSurface: 'marble', nits: 2400, transom: 300 }));
+  for (const [a0, a1] of [[200, 420], [520, 740]]) {
+    holes.left.push(windowIn(R, 'left', a0, a1, 320, 420, { frame: 'paint_dark', sill: false, nits: 2000 }));
+    holes.right.push(windowIn(R, 'right', a0, a1, 320, 420, { frame: 'paint_dark', sill: false, nits: 2000 }));
+  }
+  shell(R, { floor: 'marble', ceiling: 'ceiling', walls: { front: 'stucco_warm', back: 'stucco_warm', left: 'stucco_warm', right: 'stucco_warm' }, holes, skirting: false });
+
+  // dark wood panelling round the walls up to 1.2 m, on a black plinth, with a rail along its top (round the vault's frame at the back)
+  const wainscot = (f, y0, y1) => {
+    R.fb('wainscot', f, [0, y0, 0], [2.2, y1, 12], 'black_matte');
+    R.fb('wainscot', f, [0, y0, 12], [1.6, y1, 118], 'panels');
+    R.fb('wainscot', f, [0, y0, 118], [3.5, y1, 124], 'door_wood');
+  };
+  wainscot(F(0, -W, 90), -R.d, 0);
+  wainscot(F(0, W, -90), 0, R.d);
+  wainscot(F(R.d, 0, 180), -W, -160); wainscot(F(R.d, 0, 180), 160, W);
+  // the coffered ceiling: beams across and along it, a cornice round the top of the walls
+  const xs = [135, 330, 525, 720, 915, 1110];
+  for (const x of xs) R.box('coffers', [x - 12, -W, H - 28], [x + 12, W, H], 'paint_white');
+  for (const y of [-330, -110, 110, 330]) R.box('coffers', [0, y - 12, H - 28], [R.d, y + 12, H], 'paint_white');
+  R.box('coffers', [0, -W, H - 34], [R.d, -W + 16, H], 'paint_white'); R.box('coffers', [0, W - 16, H - 34], [R.d, W, H], 'paint_white');
+  R.box('coffers', [R.d - 16, -W, H - 34], [R.d, W, H], 'paint_white'); R.box('coffers', [0, -W, H - 34], [16, W, H], 'paint_white');
+  // four marble columns under the beams
+  for (const x of [330, 720]) for (const y of [-330, 330]) {
+    R.box('columns', [x - 42, y - 42, 0], [x + 42, y + 42, 18], 'marble');
+    R.cyl('columns', [x, y, 22], 8, 37, 'marble', { n: 32 });
+    R.cyl('columns', [x, y, (26 + H - 44) / 2], H - 70, 30, 'marble', { n: 32 });
+    R.cyl('columns', [x, y, H - 40], 8, 35, 'marble', { n: 32 });
+    R.box('columns', [x - 40, y - 40, H - 36], [x + 40, y + 40, H - 28], 'paint_white');
+    R.block([x - 42, y - 42, 0], [x + 42, y + 42, H], 1);
+  }
+  // a runner from the door, and a mat inside it
+  R.box('floor_bits', [130, -100, 0], [640, 100, 1.0], 'rug');
+  R.box('floor_bits', [4, -80, 0], [124, 80, 1.2], 'mat');
+
+  // the tellers' counter across the hall: wood on a black plinth, a marble top, and screens of wood between three windows (one open)
+  const CX0 = 930, CX1 = 1005;
+  R.box('counter', [CX0 + 3, -W, 0], [CX1, W, 10], 'black_matte');
+  R.box('counter', [CX0, -W, 10], [CX1, W, 100], 'panels');
+  R.box('counter', [CX0 - 5, -W, 100], [CX1 + 5, W, 105], 'marble');
+  for (let y = -W + 55; y < W - 20; y += 110) R.box('counter', [CX0 - 2, y - 2, 14], [CX0, y + 2, 96], 'door_wood');
+  const windows = [-300, 0, 300];
+  for (const [a, b] of [[-W, -375], [-225, -75], [75, 225], [375, W]]) R.box('counter', [940, a, 105], [955, b, 250], 'panels');
+  for (const y of windows) {
+    for (const e of [y - 75, y + 75]) R.box('counter', [937, e - 2.5, 105], [958, e + 2.5, 250], 'steel');
+    R.box('counter', [922, y - 32, 104], [960, y + 32, 105.6], 'steel');          // (the tray under the window)
+    if (y !== 0) R.box('counter', [946, y - 73, 112], [949, y + 73, 250], 'canvas');          // (closed: its blind is down)
+    R.glow([936, y - 70, 249.4], [1000, y + 70, 250], [1, 0.9, 0.75], 300);
+    R.lamp({ type: 'rect', at: [968, y, 248], look: [968, y, 0], lm: 1400, k: 3000, reach: 500, w: 140, h: 60, shadow: y === 0 });
+  }
+  R.box('counter', [CX0 - 4, -W, 250], [CX1 + 4, W, 300], 'panels');
+  R.box('counter', [CX0 - 6, -W, 300], [CX1 + 6, W, 306], 'door_wood');
+  R.block([CX0 - 5, -W, 0], [CX1 + 5, W, 306], 1);
+  // the teller's machine, papers and a lamp at the open window
+  R.prop('register', 970, 55, 105, 0, { solid: false });
+  R.prop('books', 985, -45, 105, 90, { scale: 0.5, solid: false });
+  R.spot('teller', 860, 0, { yaw: 0, r: 85 });
+  R.spot('clerk', 1045, 0, { yaw: 180, r: 40 });
+
+  // the vault's round door in the back wall: a steel frame, the door, its chrome rim, bolts, hinges, the wheel and the dial
+  const vf = F(R.d, 0, 180, 0);          // local +x: out of the back wall (room -x); local +y: room -y
+  const V = 'vault', vz = 150;
+  R.fb(V, vf, [0, -150, 10], [10, 150, 290], 'steel');
+  R.fc(V, vf, [10.5, 0, vz], 1, 118, 'black_matte', { axis: 'x', n: 40 });
+  R.fc(V, vf, [16, 0, vz], 10, 108, 'steel', { axis: 'x', n: 40 });
+  R.fc(V, vf, [22, 0, vz], 2, 112, 'chrome', { axis: 'x', n: 40 });
+  R.fc(V, vf, [24.5, 0, vz], 3, 100, 'steel', { axis: 'x', n: 40 });
+  for (let i = 0; i < 16; i++) { const a = i * Math.PI / 8; R.fc(V, vf, [27, 90 * Math.cos(a), vz + 90 * Math.sin(a)], 3, 3.5, 'chrome', { axis: 'x', n: 10 }); }
+  for (const z of [vz - 55, vz + 55]) R.fb(V, vf, [8, 108, z - 15], [28, 130, z + 15], 'steel');
+  R.fc(V, vf, [30, 0, vz], 8, 14, 'chrome', { axis: 'x', n: 24 });
+  R.fc(V, vf, [35, 0, vz], 92, 2.2, 'chrome', { axis: 'y', n: 10 }); R.fc(V, vf, [35, 0, vz], 92, 2.2, 'chrome', { axis: 'z', n: 10 });
+  for (const [ly, lz] of [[46, 0], [-46, 0], [0, 46], [0, -46]]) R.fc(V, vf, [35, ly, vz + lz], 6, 4, 'chrome', { axis: ly ? 'y' : 'z', n: 12 });
+  R.fc(V, vf, [28, -52, vz + 58], 4, 10, 'black_gloss', { axis: 'x', n: 24 }); R.fc(V, vf, [31, -52, vz + 58], 2, 3, 'chrome', { axis: 'x', n: 12 });
+  R.fblock(vf, [0, -150, 0], [40, 150, 290], 0);
+  R.prop('clock', R.d - 4, 0, 322, 180, { scale: 2.2 });
+  downlight(R, R.d - 90, -60, { lm: 700, k: 3000, cone: 50, shadow: true }); downlight(R, R.d - 90, 60, { lm: 700, k: 3000, cone: 50 });
+
+  // the staff's side: filing cabinets, a credenza either side of the vault, a desk with a lamp
+  R.prop('drawers', 1085, -W + 25, 0, 90); R.prop('drawers', 1205, -W + 25, 0, 90);
+  R.prop('sideboard', R.d - 27, -330, 0, 180); R.prop('sideboard', R.d - 27, 330, 0, 180);
+  R.prop('books', R.d - 24, -420, 68, 180, { solid: false }); R.prop('vase', R.d - 26, -250, 68, 0, { scale: 0.7, solid: false });
+  R.prop('plant_small', R.d - 26, 260, 68, 30, { solid: false }); R.prop('books', R.d - 24, 400, 68, 180, { solid: false, scale: 0.8 });
+  R.prop('dining_table', 1130, 380, 0, 0); R.prop('dining_chair', 1130, 315, 0, 90);
+  R.prop('desk_lamp', 1150, 405, 74.6, -140, { solid: false });
+  { const a = glowAt('desk_lamp', 1150, 405, 74.6, -140); R.lamp({ type: 'spot', at: a, look: [a[0] - 25, a[1] - 20, 0], lm: 450, k: 2700, reach: 450, cone: 60, shadow: true }); }
+  R.prop('books', 1115, 395, 74.6, 20, { scale: 0.6, solid: false });
+  R.prop('carton', 1240, 470, 0, 10); R.prop('carton', 1240, 470, 34.2, -6);
+  for (const y of [-300, 0, 300]) downlight(R, 1120, y, { lm: 650, k: 3000 });
+
+  // the customers' side: writing desks between the columns, the queue's posts and ropes, benches, a sofa and chairs, plants, an ATM
+  for (const y of [-185, 185]) {
+    R.box('desks', [480, y - 20, 0], [570, y + 20, 100], 'panels');
+    R.box('desks', [445, y - 32, 100], [605, y + 32, 106], 'marble');
+    R.cyl('desks', [500, y + (y < 0 ? 20 : -20), 108], 4, 1.0, 'chrome', { n: 10 }); R.cyl('desks', [550, y + (y < 0 ? 20 : -20), 108], 4, 1.0, 'chrome', { n: 10 });
+    R.block([445, y - 32, 0], [605, y + 32, 106], 1);
+  }
+  const QX = 790, posts = [-420, -270, -150, 150, 270, 420];
+  for (const y of posts) {
+    R.cyl('queue', [QX, y, 1.5], 3, 15, 'chrome', { n: 20 });
+    R.cyl('queue', [QX, y, 49], 92, 2.5, 'chrome', { n: 12 });
+    R.cyl('queue', [QX, y, 97], 5, 4, 'chrome', { n: 12 });
+  }
+  for (const [a, b] of [[-420, -270], [-270, -150], [150, 270], [270, 420]]) {
+    R.cyl('queue', [QX, (a + b) / 2, 88], b - a - 8, 1.6, 'rope_red', { axis: 'y', n: 10 });
+    R.block([QX - 4, a, 0], [QX + 4, b, 95], 1);
+  }
+  for (const x of [215, 445, 615]) R.prop('bench', x, -W + 32, 0, 90);
+  R.prop('picture_a', 330, -W + 1, 175, 90); R.prop('picture_b', 600, -W + 2, 190, 90);
+  R.prop('sofa', 430, W - 45, 0, -90);
+  R.prop('coffee_table', 430, 395, 0, 0);
+  R.prop('books', 405, 395, 39, 90, { scale: 0.5, solid: false }); R.prop('vase', 460, 395, 39, 0, { scale: 0.6, solid: false });
+  R.prop('armchair', 245, 400, 0, 0); R.prop('armchair', 615, 400, 0, 180);
+  R.prop('picture_c', 430, W - 2, 190, -90);
+  R.prop('plant_big', 75, -485, 0, 20); R.prop('plant_big', 75, 485, 0, 70);
+  R.prop('plant_big', 860, -490, 0, 0); R.prop('plant_big', 860, 490, 0, 45);
+  R.prop('plant_mid', 820, W - 40, 0, 10);
+  // the cash machine on the right wall by the door: a grey box, its lit screen, keys and the slot for the card
+  const af = F(0, W, -90);          // local +x: out of the right wall (room -y); local +y: room +x
+  R.fb('atm', af, [0, 120, 0], [42, 190, 165], 'paint_grey');
+  R.fb('atm', af, [42, 124, 108], [43, 186, 150], 'black_gloss');
+  R.fglow(af, [43, 128, 112], [43.4, 182, 146], [0.55, 0.75, 1.0], 160);
+  R.fb('atm', af, [42, 130, 88], [52, 180, 92], 'steel');
+  R.fb('atm', af, [42, 168, 98], [44, 180, 101], 'black_matte');
+  R.fb('atm', af, [42, 128, 60], [44, 182, 66], 'black_matte');
+  R.fblock(af, [0, 120, 0], [52, 190, 165], 1);
+  extinguisher(R, F(0, 0, 0), -100);
+  R.prop('fire_alarm', 1.4, 100, 150, 0);
+  R.prop('camera', 40, W - 22, H - 40, -40, { solid: false }); R.prop('camera', 40, -W + 22, H - 40, 40, { solid: false });
+  R.prop('camera', R.d - 40, W - 22, H - 40, -140, { solid: false });
+
+  // the lights: lamps hanging in the coffers over the hall, downlights along the sides
+  for (const x of [230, 625]) for (const y of [-220, 220]) hangLamp(R, 'lamp_hanging', x, y, { lm: 4200, k: 3000, cone: 75, shadow: x === 625 });
+  for (const x of [230, 625]) downlight(R, x, 0, { lm: 800, k: 3000 });
+
+  R.shot('in', [70, 0, 165], [900, 0, 160]);
+  R.shot('counter', [780, -160, 170], [1000, 60, 140]);
+  R.shot('hall', [880, 420, 180], [100, -300, 150]);
+  return R;
+}
+
 // ------------------------------------------------------------------------------------------------------------------ out
 
-export function design() { return [shop(), apartment(), gym(), garage()]; }
+export function design() { return [shop(), apartment(), gym(), garage(), bank()]; }
 
 export function interiorsJson(rooms) {
   const used = new Set();
@@ -794,6 +944,7 @@ export function interiorsJson(rooms) {
 
 const c = s => JSON.stringify(s);
 const f1 = v => { const r = r1(v); return (Number.isInteger(r) ? r.toFixed(1) : String(r)) + 'f'; };
+const f3 = v => { const r = Math.round(v * 1000) / 1000; return (Number.isInteger(r) ? r.toFixed(1) : String(r)) + 'f'; };
 
 export function dataHeader(rooms) {
   const L = [];
@@ -808,6 +959,7 @@ export function dataHeader(rooms) {
   L.push('\tstruct FLamp { int Type; float X, Y, Z, Pitch, Yaw, Lumens, Kelvin, Reach, Cone, W, H; bool bShadow, bWindow; };          // Type 0 point, 1 spot, 2 panel');
   L.push('\tstruct FGlow { float X0, Y0, Z0, X1, Y1, Z1, R, G, B, Nits; bool bWindow; };');
   L.push('\tstruct FSpot { const char* Kind; float X, Y, Z, Yaw, Radius; };');
+  L.push('\tstruct FSurface { const char* Name; float R, G, B, Rough, Metal; };          // a wall\'s or floor\'s colour on its own (linear), if its material is missing');
   L.push('\tstruct FRoom');
   L.push('\t{');
   L.push('\t\tconst char* Name; const char* Title; const char* Kind; float SizeX, SizeY, SizeZ, EV, SpawnX, SpawnY, SpawnYaw;');
@@ -837,6 +989,11 @@ export function dataHeader(rooms) {
     L.push('\t};');
     L.push('');
   }
+  const usedS = [...new Set(rooms.flatMap(R => Object.values(R.pieces).flatMap(shapes => shapes.map(s => s.s))))].sort();
+  L.push('\tstatic const FSurface Surfaces[] = {');
+  for (const k of usedS) { const t = surfaceTone(SURFACES[k]); L.push(`\t\t{ ${c('SCS_' + k + '_X')}, ${[...t.color, t.rough, t.metal].map(f3).join(', ')} },`); }
+  L.push('\t};');
+  L.push('');
   L.push('\tstatic const FRoom Rooms[] = {');
   for (const R of rooms) {
     const n = R.name.charAt(0).toUpperCase() + R.name.slice(1);

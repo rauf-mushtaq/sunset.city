@@ -15,6 +15,7 @@
 //   5. The moves made from videos (SunsetCityMoves.h, plain C++): a made-up skeleton posed by them whatever its bones' own axes, and every move in
 //      the plugin's Moves folder read and posed (unreal/Tests/cpp/moves_test.cpp).
 //   6. The weapons' models and skins (SunsetCityGunMesh.h) compiled and checked (unreal/Tests/cpp/guns_test.cpp).
+//   7. What a building is from its parts' names (SunsetCityPlaces.h) compiled and checked (unreal/Tests/cpp/places_test.cpp).
 import fs from 'node:fs';
 import path from 'node:path';
 import os from 'node:os';
@@ -235,6 +236,21 @@ else {
     const run = spawnSync(exe, [], { encoding: 'utf8', timeout: 60000 });
     process.stdout.write((run.stdout || '').split('\n').filter(l => !l.startsWith('  ok')).join('\n').trimEnd().replace(/^/gm, '     ') + '\n');
     check('every weapon is held by its grip, shoots from its barrel, has its own skin, and the rocket launcher is a tube with a rocket in it', run.status === 0, (run.stdout || '').split('\n').filter(l => l.includes('FAIL')).join('\n') + (run.stderr || ''));
+  }
+  fs.rmSync(dir, { recursive: true, force: true });
+}
+
+console.log('what a building is, from its parts\' names');
+if (!cxx) console.log('  (skipped: no C++ compiler here)');
+else {
+  // SunsetCityPlaces.h is plain C++: a bank's parts make a bank, names that say nothing leave it to the player, the menu has every kind once
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'sc-places-'));
+  const exe = path.join(dir, 'places_test');
+  const cc = spawnSync(cxx, ['-std=c++17', '-O1', '-Wall', '-Wextra', '-Wshadow', '-Wconversion', '-Werror', '-o', exe, path.join(ROOT, 'unreal/Tests/cpp/places_test.cpp')], { encoding: 'utf8' });
+  check('it compiles with warnings as errors (' + cxx + ')', cc.status === 0, (cc.stderr || '').split('\n').slice(0, 12).join('\n'));
+  if (cc.status === 0) {
+    const run = spawnSync(exe, [], { encoding: 'utf8', timeout: 60000 });
+    check('a bank\'s parts make a bank and a garage\'s a garage, names that say nothing ask the player, and the menu has every kind once', run.status === 0, (run.stdout || '').split('\n').filter(l => l.includes('FAIL')).join('\n') + (run.stderr || ''));
   }
   fs.rmSync(dir, { recursive: true, force: true });
 }

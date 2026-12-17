@@ -322,9 +322,15 @@ private:
 	void UpdateRadio(float Real);
 	void FillRadar();
 
-	// interiors (SunsetCityInteriors.cpp): corner shops, apartments, boxing gyms and garages, each room built out of sight under the street
+	// interiors (SunsetCityInteriors.cpp): corner shops, apartments, boxing gyms, garages and banks, each room built out of sight under the street
 	void LoadInteriors();
 	void SaveInteriors();
+	void WarmInteriors();
+	int32 RoomStillBuilding() const;
+	// What a door's building is: yours, what you said, what its parts are called, or a guess (bKnown false: E asks WHAT IS THIS PLACE?).
+	int32 PlaceAt(const FIntPoint& Cell, const FHitResult& Door, bool& bKnown);
+	int32 PlaceByLooks(const FIntPoint& Cell, const FHitResult& Door);
+	bool GoToPlace(APlayerController* PC, int32 Place);
 	bool InteriorKey(APlayerController* PC);
 	void UpdateInterior(APlayerController* PC, float Real);
 	bool DoorAhead(FHitResult& Out) const;
@@ -464,6 +470,7 @@ private:
 	float Unseen = 0.f, SpawnTimer = 0.f, BustTime = 0.f, LastStarUp = -100.f;
 	bool bAnySees = false, bNearArrest = false;
 	float HoldUp = -1.f;
+	bool bBankJob = false;                       // (the hold-up under way is a bank's: longer, more money, more police)
 	FVector HoldUpAt = FVector::ZeroVector;
 	TMap<FIntPoint, double> HeldUp;              // (a place, by its 40 m square: when it was last held up)
 	float SearchRetry = 0.f;
@@ -486,7 +493,7 @@ private:
 	float Armour = 0.f;                          // body armour (from the shop): takes two thirds of each hit until it is used up
 	int32 RadioStation = 0;                      // (-1: off; kept between games)
 	float RadioLoud = 0.f;
-	int32 MenuKind = 0, MenuCursor = 0;          // (0 no menu, 1 the shop, 2 the jobs)
+	int32 MenuKind = 0, MenuCursor = 0;          // (0 no menu, 1 the shop, 2 the jobs, 3 to 5 for sale or membership at a door, 6 what a building is)
 	FString MenuMessage;
 	int32 Job = -1, JobCount = 0;                // the job under way (-1: none), and how far it has got
 	float JobTime = 0.f;
@@ -508,6 +515,10 @@ private:
 	FVector DoorAt = FVector::ZeroVector, DoorOut = FVector::ZeroVector, PendingAt = FVector::ZeroVector, PendingOut = FVector::ZeroVector;
 	float DoorOutYaw = 0.f, PendingYaw = 0.f;
 	int32 PendingRoom = -1;
+	int32 PendingGuess = 0;                      // (the guess on top of WHAT IS THIS PLACE?)
+	TMap<FIntPoint, int32> PlaceChosen;          // what you said the buildings are, by their 50 m squares (kept between games)
+	TMap<FIntPoint, int32> PlaceSeen;            // what their parts' names said (-1: nothing to go by), looked at once each
+	float RoomWait = 0.f;                        // (how long the screen has stayed dark for a room to get ready)
 	bool bOwnHome = false, bOwnGarage = false, bGym = false;      // (kept between games)
 	FIntPoint HomeCell = FIntPoint::ZeroValue, GarageCell = FIntPoint::ZeroValue;
 	FVector HomeDoor = FVector::ZeroVector, GarageDoor = FVector::ZeroVector;
