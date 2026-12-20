@@ -189,6 +189,8 @@ namespace SunsetMoves
 		EReady Ready = EReady::Turned;    // (holds)
 		bool bLeftHand = false;           // (holds) the left hand holds the gun: its palm at LeftSpot in the gun's frame (x along the barrel, y
 		FVec LeftSpot, LeftKnuckles, LeftSide;          // right, z up, from the right palm), its knuckles and index finger's side these ways
+		bool bLoop = false;               // it goes round and round (walking, breathing): the last frame is the first again
+		double Stride = 0.0;              // (walking, running) how far the body goes in one time round, as a share of the leg's length
 		std::vector<FFrame> Frames;
 		double Length() const { return Frames.size() > 1 ? double(Frames.size() - 1) / Fps : 0.0; }
 	};
@@ -216,6 +218,8 @@ namespace SunsetMoves
 			else if (Key == "fps") Out.Fps = std::atof(Rest.c_str());
 			else if (Key == "mode") Out.Mode = Rest == "upper" ? EMode::Upper : Rest == "hold" ? EMode::Hold : Rest == "torso" ? EMode::Torso : EMode::Full;
 			else if (Key == "aim") { Out.Aim = std::fmin(1.0, std::fmax(0.0, std::atof(Rest.c_str()))); bAimSaid = true; }
+			else if (Key == "loop") Out.bLoop = std::atoi(Rest.c_str()) != 0;
+			else if (Key == "stride") Out.Stride = std::fmax(0.0, std::atof(Rest.c_str()));
 			else if (Key == "ready") Out.Ready = Rest == "right" ? EReady::Right : Rest == "arms" ? EReady::Arms : Rest == "none" ? EReady::None : EReady::Turned;
 			else if (Key == "lefthand")
 			{
@@ -291,6 +295,13 @@ namespace SunsetMoves
 			O.Second[P] = Unit(F0.Second[P] * (1.0 - A) + F1.Second[P] * A, F0.Second[P]);
 		}
 		return O;
+	}
+
+	// A move that goes round (bLoop) at Phase of the way round (any number: only what is after the point counts).
+	inline FFrame SampleRound(const FMove& M, double Phase)
+	{
+		const double P = Phase - std::floor(Phase);
+		return Sample(M, P * M.Length());
 	}
 
 	// ------------------------------------------------------------------------------------------------------------------------ the skeleton
@@ -472,6 +483,7 @@ namespace SunsetMoves
 	{
 		double Pitch = 0.0, Yaw = 0.0;
 		bool bOnlyRightArm = false, bArmsOnly = false;
+		double LegsYaw = 0.0;          // (Full) the hips and the legs turned this far to the right (radians): walking to the side or back
 	};
 
 	// Poses Pose (which starts as the character's own) as the move's frame F. Full: the whole body, the feet put on the floor (or as high
@@ -483,11 +495,17 @@ namespace SunsetMoves
 		const FRot Aim = AxisAngle(Rig.Up, How.Yaw) * AxisAngle(Rig.Right, -How.Pitch);
 		const FRot HalfAim = AxisAngle(Rig.Up, How.Yaw * 0.5) * AxisAngle(Rig.Right, -How.Pitch * 0.5);
 		const bool bAimed = How.Pitch != 0.0 || How.Yaw != 0.0;
+		const FRot Legs = AxisAngle(Rig.Up, How.LegsYaw);
 		FVec W1[NumParts], W2[NumParts];
 		for (int P = 0; P < NumParts; ++P)
 		{
 			W1[P] = InBody(Rig, F.First[P]);
 			W2[P] = InBody(Rig, F.Second[P]);
+			if (How.LegsYaw != 0.0 && (P == Pelvis || P >= ThighL))
+			{
+				W1[P] = Turn(Legs, W1[P]);
+				W2[P] = Turn(Legs, W2[P]);
+			}
 			if (!bAimed || !(P == Chest || P == Head || (P >= UpperArmL && P <= HandR))) continue;
 			const FRot& By = P == Chest ? HalfAim : Aim;
 			W1[P] = Turn(By, W1[P]);

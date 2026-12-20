@@ -101,6 +101,9 @@ CHEST_UP = 30.0                      # the chest's turning point above the hips'
 SHOULDER = (0.0, 17.0, 22.0)         # each shoulder from the chest's turning point
 NECK_UP = 28.0
 ANKLE_Z = 9.0                        # the ankle over the floor, the foot flat
+LEG = THIGH + CALF                   # a leg's length as the game measures it (the hip to the ankle)
+BALL = (14.0, -7.0)                  # the ball of the foot from the ankle: along the toes, along the sole's up
+HEEL = (-5.0, -8.0)                  # the back of the heel, the same way
 PALM = HAND * 0.55                   # where the palm holds a grip, along the hand from the wrist (the game's GunInHand)
 GRIP_TILT = math.atan(0.2)           # a gun's barrel is along the hand turned a little towards the index finger (GunInHand)
 
@@ -201,8 +204,15 @@ def solve(v):
         out['calf_' + s] = (calf, None)
         out['foot_' + s] = (toes, sole)
         at['hip_' + s], at['knee_' + s], at['ankle_' + s] = hip, knee, ankle
-        at['toe_' + s] = add(ankle, add(mul(toes, 14.0), mul(sole, -7.0)))
+        at['toe_' + s] = add(ankle, add(mul(toes, BALL[0]), mul(sole, BALL[1])))
     return out, at
+
+
+def lift_of(at):
+    """how high the lowest foot is off the floor, as a share of the leg (the game puts it there: a run's moment with both feet up); the
+    ankles and the balls of the feet against where they are standing"""
+    low = min(min(at['ankle_' + s][2] - ANKLE_Z, at['toe_' + s][2] - (ANKLE_Z + BALL[1])) for s in 'lr')
+    return low / LEG if low > 0.3 else 0.0
 
 
 # ------------------------------------------------------------------------------------------------------------------------ easing
@@ -263,6 +273,9 @@ class Move:
             out.append({f: lerp(a[f], b[f], s) for f in Pose.FIELDS})
         return out
 
+    loop = False
+    stride = None
+
     def text(self):
         lines = ['# Sunset City move %s: %s. Made from key poses by unreal/tools/make_moves.py: which way each part of the body points'
                  % (self.name, self.what),
@@ -275,17 +288,119 @@ class Move:
         if self.lefthand:
             spot, knuckles, side = SUPPORT[self.lefthand]
             lines.append('lefthand ' + ' '.join('%.3f' % x for x in list(spot) + list(unit(knuckles)) + list(unit(side))))
+        if self.loop:
+            lines.append('loop 1')
+        if self.stride:
+            lines.append('stride %.4f' % (self.stride / LEG))
         frames = self.frames()
         lines.append('frames %d' % len(frames))
         lines.append('parts ' + ' '.join(PARTS))
         for v in frames:
-            parts, _ = solve(v)
-            nums = [0.0]
+            parts, at = solve(v)
+            nums = [lift_of(at)]
             for p in PARTS:
                 a, b = parts[p]
                 nums += list(a) + (list(b) if b is not None else [0.0, 0.0, 0.0])
             lines.append('f ' + ' '.join('%.3f' % (0.0 if abs(x) < 0.0005 else x) for x in nums))
         return '\n'.join(lines) + '\n'
+
+
+class Cycle(Move):
+    """A move that goes round and round (walking, running, standing and breathing): fn(p) gives a pose's numbers for p from 0 to 1 round
+    the cycle (the last frame the same as the first). stride: how far the body goes in one cycle (cm, on this body), for the game to play it
+    as fast as the character moves (as a share of the leg in the file)."""
+    loop = True
+
+    def __init__(self, name, what, period, fn, stride=None, mode='full'):
+        Move.__init__(self, name, what, mode=mode)
+        self.period, self.fn, self.stride = period, fn, stride
+
+    def frames(self):
+        n = max(2, int(round(self.period * FPS)))
+        out = []
+        for i in range(n + 1):
+            v = dict(Pose.FIELDS)
+            v.update(self.fn((i % n) / n))
+            out.append(v)
+        return out
+
+
+def cycle(name, what, period, fn, **kw):
+    MOVES.append(Cycle(name, what, period, fn, **kw))
+
+
+def smooth(t):
+    t = max(0.0, min(1.0, t))
+    return t * t * (3 - 2 * t)
+
+
+def foot_turned(deg, u, w):
+    """a point on the foot (u along the toes, w along the sole's up, from the ankle), the toes turned up by deg: forward and up"""
+    a = math.radians(deg)
+    return (u * math.cos(a) - w * math.sin(a), u * math.sin(a) + w * math.cos(a))
+
+
+def gait(stride, duty, heel0, strike, off, swing_up, swing_peak=0.45, flat_at=0.15, roll_at=0.55, width=10.0, give=0.97):
+    """Where each foot is (the ankle, forward and up) and how its toes point, for p round a walk or a run from the right heel coming
+    down (p 0; the left one at p 0.5). On the floor for duty of the cycle: the heel landing heel0 ahead of the hips, toes up by strike, flat
+    from flat_at of the way, rolled onto the ball from roll_at until it leaves toes down by off; the floor going back under it as fast as the
+    body goes forward (stride in a cycle), so it does not slide. Then swung through the air, swing_up at the most (swing_peak of the way),
+    to land again. And how high the hips can be (cm, their middle) for the legs on the floor to reach, bent a little (give)."""
+    travel = stride * duty
+
+    def stance(q):
+        hx = heel0 - travel * q
+        if q < roll_at:
+            a = strike * (1 - smooth(q / flat_at))
+            dx, dz = foot_turned(a, *HEEL)
+            return (hx - dx, ANKLE_Z + HEEL[1] - dz), a
+        a = off * smooth((q - roll_at) / (1 - roll_at))
+        dx, dz = foot_turned(a, *BALL)
+        return (hx + BALL[0] - HEEL[0] - dx, ANKLE_Z + BALL[1] - dz), a
+
+    leave, leave_a = stance(1.0)
+    land, land_a = stance(0.0)
+    # (the foot's speed as it leaves and lands: the floor's, so the swing joins on smoothly)
+    tangent = -travel * (1 - duty) / duty
+
+    def swing(s):
+        h00, h10, h01, h11 = 2 * s ** 3 - 3 * s ** 2 + 1, s ** 3 - 2 * s ** 2 + s, -2 * s ** 3 + 3 * s ** 2, s ** 3 - s ** 2
+        x = h00 * leave[0] + h10 * tangent + h01 * land[0] + h11 * tangent
+        bump = math.sin(math.pi * min(1.0, s / (2 * swing_peak))) if s < swing_peak else math.sin(math.pi * (0.5 + 0.5 * (s - swing_peak) / (1 - swing_peak)))
+        z = leave[1] + (land[1] - leave[1]) * smooth(s) + swing_up * bump
+        a = leave_a + (0.0 - leave_a) * smooth(s / 0.5) if s < 0.5 else land_a * smooth((s - 0.5) / 0.5)
+        return (x, z), a
+
+    def foot(p):
+        p %= 1.0
+        if p < duty:
+            (x, z), a = stance(p / duty)
+            return (x, z), a, True
+        (x, z), a = swing((p - duty) / (1 - duty))
+        return (x, z), a, False
+
+    def hips_z(p):
+        """the highest the hips' middle can be at p, for the feet on the floor to be reached (none on the floor: as high as standing)"""
+        best = PELVIS_Z
+        for side, q in ((1.0, p), (-1.0, p + 0.5)):
+            (x, z), _, down = foot(q)
+            if down:
+                reach = give * LEG
+                best = min(best, z - HIP[2] + math.sqrt(max(0.0, reach * reach - x * x)))
+        return best
+
+    def at(p, side):
+        """the foot on side (1 right, -1 left) at p: the ankle (forward, right, up), the toes' pitch, whether it is on the floor"""
+        (x, z), a, down = foot(p if side > 0 else p + 0.5)
+        return (x, width * side, z), a, down
+
+    return at, hips_z
+
+
+def round_smooth(values, reach):
+    """values round a cycle, each the mean of those within reach of it (going round)"""
+    n = len(values)
+    return [sum(values[(i + j) % n] for j in range(-reach, reach + 1)) / (2 * reach + 1) for i in range(n)]
 
 
 # ------------------------------------------------------------------------------------------------------------------------ guns in hand

@@ -36,6 +36,7 @@ namespace SunsetControls
 			{ TEXT("Mark"), TEXT("Mark the spot you look at on the radar"), EKeys::B, FKey(), FKey() },          // (M was this, until M opened SETTINGS)
 			{ TEXT("Jobs"), TEXT("Jobs (the phone)"), EKeys::J, FKey(), FKey() },
 			{ TEXT("Radio"), TEXT("Next radio station"), EKeys::N, FKey(), FKey() },
+			{ TEXT("People"), TEXT("PEOPLE: be anyone you have seen"), EKeys::P, FKey(), FKey() },
 		};
 		return D[i];
 	}

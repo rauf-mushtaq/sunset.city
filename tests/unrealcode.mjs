@@ -16,6 +16,7 @@
 //      the plugin's Moves folder read and posed (unreal/Tests/cpp/moves_test.cpp).
 //   6. The weapons' models and skins (SunsetCityGunMesh.h) compiled and checked (unreal/Tests/cpp/guns_test.cpp).
 //   7. What a building is from its parts' names (SunsetCityPlaces.h) compiled and checked (unreal/Tests/cpp/places_test.cpp).
+//   8. A person's look kept as text, and a few words for it (SunsetCityLookText.h) compiled and checked (unreal/Tests/cpp/look_test.cpp).
 import fs from 'node:fs';
 import path from 'node:path';
 import os from 'node:os';
@@ -266,6 +267,21 @@ else {
   if (cc.status === 0) {
     const run = spawnSync(exe, [], { encoding: 'utf8', timeout: 60000 });
     check('a bank\'s parts make a bank and a garage\'s a garage, names that say nothing ask the player, and the menu has every kind once', run.status === 0, (run.stdout || '').split('\n').filter(l => l.includes('FAIL')).join('\n') + (run.stderr || ''));
+  }
+  fs.rmSync(dir, { recursive: true, force: true });
+}
+
+console.log('a person\'s look, kept as text');
+if (!cxx) console.log('  (skipped: no C++ compiler here)');
+else {
+  // SunsetCityLookText.h is plain C++: a look written and read back as it was, what is not one refused, the same person kept once, a few words for it
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'sc-look-'));
+  const exe = path.join(dir, 'look_test');
+  const cc = spawnSync(cxx, ['-std=c++17', '-O1', '-Wall', '-Wextra', '-Wshadow', '-Wconversion', '-Werror', '-o', exe, path.join(ROOT, 'unreal/Tests/cpp/look_test.cpp')], { encoding: 'utf8' });
+  check('it compiles with warnings as errors (' + cxx + ')', cc.status === 0, (cc.stderr || '').split('\n').slice(0, 12).join('\n'));
+  if (cc.status === 0) {
+    const run = spawnSync(exe, [], { encoding: 'utf8', timeout: 60000 });
+    check('a look reads back as it was written, what is not one is refused, the same person is kept once, and it has a few words', run.status === 0, (run.stdout || '').split('\n').filter(l => l.includes('FAIL')).join('\n') + (run.stderr || ''));
   }
   fs.rmSync(dir, { recursive: true, force: true });
 }

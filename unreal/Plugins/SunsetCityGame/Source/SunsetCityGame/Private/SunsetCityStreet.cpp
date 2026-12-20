@@ -74,6 +74,7 @@ void ASunsetCityDirector::StreetKeys(APlayerController* PC)
 		if (Wanted > 0 && Job < 0) Note(TEXT("No one gives you work while the police are after you."));
 		else OpenMenu(PC, 2);
 	}
+	if (Controls.Pressed(PC, ESunsetAct::People)) OpenMenu(PC, 7);          // (PEOPLE: SunsetCityPeople.cpp)
 }
 
 void ASunsetCityDirector::Rumble(float Strength, float Seconds, bool bHeavy)
@@ -131,6 +132,7 @@ void ASunsetCityDirector::BuildMenu()
 		Add(TEXT("Leave"), FString(), false);
 		Hud.MenuFoot = FString::Printf(TEXT("You have %s"), *Cash(Money));
 	}
+	else if (MenuKind == 7) BuildPeopleMenu();
 	else if (MenuKind >= 3) BuildInteriorMenu();          // (a door: an apartment or a garage for sale, a gym's membership)
 	else if (MenuKind == 2)
 	{
@@ -153,7 +155,7 @@ bool ASunsetCityDirector::MenuTick(APlayerController* PC)
 	if (N == 0) { CloseMenu(PC); return false; }
 	if (AnyPressed(PC, { EKeys::Up, EKeys::W, EKeys::Gamepad_DPad_Up, EKeys::Gamepad_LeftStick_Up, EKeys::MouseScrollUp })) MenuCursor = (MenuCursor + N - 1) % N;
 	if (AnyPressed(PC, { EKeys::Down, EKeys::S, EKeys::Gamepad_DPad_Down, EKeys::Gamepad_LeftStick_Down, EKeys::MouseScrollDown })) MenuCursor = (MenuCursor + 1) % N;
-	const ESunsetAct Opener = MenuKind == 2 ? ESunsetAct::Jobs : ESunsetAct::HoldUp;
+	const ESunsetAct Opener = MenuKind == 2 ? ESunsetAct::Jobs : MenuKind == 7 ? ESunsetAct::People : ESunsetAct::HoldUp;
 	const FKey* OpenKeys = Controls.Keys[int32(Opener)];
 	if (MenuKind == 6 && AnyPressed(PC, { OpenKeys[0], OpenKeys[1] }))
 	{
@@ -172,6 +174,7 @@ void ASunsetCityDirector::MenuChoose(int32 Index)
 {
 	const int32 N = Hud.MenuItems.Num();
 	if (Index == N - 1) { CloseMenu(nullptr); return; }          // (Leave, Close)
+	if (MenuKind == 7) { PeopleMenuChoose(Index); return; }
 	if (MenuKind >= 3) { InteriorMenuChoose(Index); return; }
 	if (MenuKind == 1)
 	{

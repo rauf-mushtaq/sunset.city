@@ -266,20 +266,24 @@ int32 SSunsetCityHud::OnPaint(const FPaintArgs& Args, const FGeometry& G, const 
 		Text(S.CustodyFoot, Cx, BY + 22.f * K, Font("Regular", 18.f), FLinearColor(1.f, 1.f, 1.f, 0.6f * A), 0.5f, L4 + 1);
 	}
 
-	// a menu over the paused game: the shop, the jobs
+	// a menu over the paused game: the shop, the jobs, PEOPLE (a long one shows the rows round the cursor, and how many more there are)
 	if (S.bMenu)
 	{
 		const int32 L5 = L2 + 2;
 		const FLinearColor Gold(1.f, 0.82f, 0.45f, 1.f), Dim(1.f, 1.f, 1.f, 0.4f), Bright(1.f, 1.f, 1.f, 0.95f);
 		Box(0.f, 0.f, float(Size.X), float(Size.Y), FLinearColor(0.01f, 0.01f, 0.03f, 0.6f), L5);
 		const float W = FMath::Min(float(Size.X) - 80.f * K, 1100.f * K), X0 = (float(Size.X) - W) * 0.5f, RowH = 40.f * K;
-		const float PanelH = 150.f * K + RowH * float(S.MenuItems.Num());
+		const int32 RowsAll = S.MenuItems.Num();
+		const int32 RowsShown = FMath::Min(RowsAll, FMath::Max(5, int32((float(Size.Y) - 300.f * K) / RowH)));
+		const int32 FirstRow = RowsAll > RowsShown ? FMath::Clamp(S.MenuCursor - RowsShown / 2, 0, RowsAll - RowsShown) : 0;
+		const float PanelH = 150.f * K + RowH * float(RowsShown);
 		float Y = FMath::Max(40.f * K, (float(Size.Y) - PanelH) * 0.5f);
 		Box(X0 - 24.f * K, Y - 24.f * K, W + 48.f * K, PanelH + 48.f * K, FLinearColor(0.03f, 0.03f, 0.06f, 0.92f), L5);
 		Text(S.MenuTitle, X0, Y, Font("Bold", 36.f), Bright, 0.f, L5 + 1);
 		Text(S.MenuFoot, X0 + W, Y + 12.f * K, Font("Regular", 18.f), Gold, 1.f, L5 + 1);
+		if (FirstRow > 0) Text(FString::Printf(TEXT("%d more above"), FirstRow), X0 + W, Y + 44.f * K, Font("Regular", 15.f), Dim, 1.f, L5 + 1);
 		Y += 70.f * K;
-		for (int32 i = 0; i < S.MenuItems.Num(); ++i)
+		for (int32 i = FirstRow; i < FirstRow + RowsShown; ++i)
 		{
 			const bool bHere = i == S.MenuCursor, bDim = S.MenuDim.IsValidIndex(i) && S.MenuDim[i];
 			if (bHere) Box(X0 - 10.f * K, Y - 5.f * K, W + 20.f * K, RowH - 2.f * K, FLinearColor(1.f, 0.82f, 0.45f, 0.18f), L5 + 1);
@@ -287,6 +291,8 @@ int32 SSunsetCityHud::OnPaint(const FPaintArgs& Args, const FGeometry& G, const 
 			if (S.MenuPrices.IsValidIndex(i) && !S.MenuPrices[i].IsEmpty()) Text(S.MenuPrices[i], X0 + W, Y, Font("Bold", 20.f), bDim ? Dim : Gold, 1.f, L5 + 2);
 			Y += RowH;
 		}
+		const int32 Below = RowsAll - FirstRow - RowsShown;
+		if (Below > 0) Text(FString::Printf(TEXT("%d more below"), Below), X0 + W, Y - 6.f * K, Font("Regular", 15.f), Dim, 1.f, L5 + 1);
 		Y += 14.f * K;
 		if (!S.MenuMessage.IsEmpty()) Text(S.MenuMessage, X0, Y, Font("Regular", 18.f), Gold, 0.f, L5 + 1);
 		Text(TEXT("Up / down: pick    Enter or Cross: choose    Backspace or Circle: leave"), X0 + W, Y + 34.f * K, Font("Regular", 15.f), Dim, 1.f, L5 + 1);
@@ -304,6 +310,7 @@ int32 SSunsetCityHud::OnPaint(const FPaintArgs& Args, const FGeometry& G, const 
 			TEXT("Grenade: ") + L(ESunsetAct::Grenade) + TEXT("        Duck: ") + L(ESunsetAct::Duck) + TEXT("        Hostage: ") + L(ESunsetAct::Hostage),
 			TEXT("At a building: ") + L(ESunsetAct::HoldUp) + TEXT(" (fists: go in, or buy; a gun out: hold it up)        Graphics: ") + L(ESunsetAct::Graphics) + TEXT("        This: ") + L(ESunsetAct::Help),
 			TEXT("Jobs: ") + L(ESunsetAct::Jobs) + TEXT("        Mark a waypoint where you look: ") + L(ESunsetAct::Mark) + TEXT("        Radio (in a car): ") + L(ESunsetAct::Radio),
+			TEXT("People (be anyone you have seen in the street): ") + L(ESunsetAct::People),
 			TEXT("M (or F2, or hold ") + C.KeyName(EKeys::Gamepad_Special_Left) + TEXT(" on the controller): SETTINGS, the graphics and any of these keys, and City Sample's own"),
 		};
 		const int32 NLines = Lines.Num();

@@ -59,16 +59,27 @@ namespace SunsetCombat
 		return D;
 	}
 
-	// The skeletal mesh that carries the physics body (a MetaHuman is several meshes following one body).
+	// A character's own mesh, if it is one the others can follow (not the player's hidden copy: SunsetCityBody.cpp).
+	USkeletalMeshComponent* OwnMeshOf(const AActor* A)
+	{
+		const ACharacter* C = Cast<ACharacter>(A);
+		USkeletalMeshComponent* Own = C ? C->GetMesh() : nullptr;
+		return (Own && !Own->ComponentHasTag(TEXT("SunsetBodyDriver"))) ? Own : nullptr;
+	}
+
+	// The skeletal mesh that carries the physics body (a MetaHuman is several meshes following one body; so is a look someone wears:
+	// SunsetCityPeople.cpp).
 	USkeletalMeshComponent* BodyOf(const AActor* A)
 	{
 		if (!A) return nullptr;
+		USkeletalMeshComponent* Own = OwnMeshOf(A);
+		if (Own && Own->GetPhysicsAsset()) return Own;
 		TArray<USkeletalMeshComponent*> Meshes;
 		A->GetComponents<USkeletalMeshComponent>(Meshes);
-		USkeletalMeshComponent* Any = nullptr;
+		USkeletalMeshComponent* Any = Own;
 		for (USkeletalMeshComponent* M : Meshes)
 		{
-			if (!M || M->ComponentHasTag(TEXT("SunsetBodyDriver"))) continue;          // (the player's hidden copy: SunsetCityBody.cpp)
+			if (!M || M->ComponentHasTag(TEXT("SunsetBodyDriver")) || M->ComponentHasTag(TEXT("SunsetLook"))) continue;
 			if (M->GetPhysicsAsset()) return M;
 			if (!Any) Any = M;
 		}
@@ -77,11 +88,14 @@ namespace SunsetCombat
 
 	FVector HandOf(const AActor* A, const FVector& Fallback)
 	{
+		const USkeletalMeshComponent* Own = OwnMeshOf(A);
+		if (Own && Own->DoesSocketExist(TEXT("hand_r"))) return Own->GetSocketLocation(TEXT("hand_r"));
 		TArray<USkeletalMeshComponent*> Meshes;
 		if (A) A->GetComponents<USkeletalMeshComponent>(Meshes);
 		for (USkeletalMeshComponent* M : Meshes)
 		{
-			if (M && !M->ComponentHasTag(TEXT("SunsetBodyDriver")) && M->DoesSocketExist(TEXT("hand_r"))) return M->GetSocketLocation(TEXT("hand_r"));
+			if (M && !M->ComponentHasTag(TEXT("SunsetBodyDriver")) && !M->ComponentHasTag(TEXT("SunsetLook")) && M->DoesSocketExist(TEXT("hand_r")))
+				return M->GetSocketLocation(TEXT("hand_r"));
 		}
 		return Fallback;
 	}

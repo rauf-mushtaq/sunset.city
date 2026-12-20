@@ -6,6 +6,7 @@
 #include "Components/SkeletalMeshComponent.h"
 #include "Engine/Texture.h"
 #include "Engine/Texture2D.h"
+#include "GameFramework/Character.h"
 #include "GameFramework/Pawn.h"
 #include "HAL/IConsoleManager.h"
 #include "Materials/Material.h"
@@ -240,9 +241,16 @@ void ASunsetCityDirector::UpdateGunModel()
 	USkeletalMeshComponent* Hand = nullptr;
 	if (bShow && PlayerPawn.Get())
 	{
+		// (the body's own mesh first; a look's parts worn over it are not it, nor our body driver)
+		const ACharacter* Char = Cast<ACharacter>(PlayerPawn.Get());
+		USkeletalMeshComponent* Own = Char ? Char->GetMesh() : nullptr;
+		if (Own && Own->DoesSocketExist(TEXT("hand_r")) && !Own->ComponentHasTag(TEXT("SunsetBodyDriver"))) Hand = Own;
 		TArray<USkeletalMeshComponent*> Meshes;
-		PlayerPawn->GetComponents<USkeletalMeshComponent>(Meshes);
-		for (USkeletalMeshComponent* M : Meshes) if (M && !M->ComponentHasTag(TEXT("SunsetBodyDriver")) && M->DoesSocketExist(TEXT("hand_r"))) { Hand = M; break; }
+		if (!Hand) PlayerPawn->GetComponents<USkeletalMeshComponent>(Meshes);
+		for (USkeletalMeshComponent* M : Meshes)
+		{
+			if (M && !M->ComponentHasTag(TEXT("SunsetBodyDriver")) && !M->ComponentHasTag(TEXT("SunsetLook")) && M->DoesSocketExist(TEXT("hand_r"))) { Hand = M; break; }
+		}
 	}
 	const bool bLyra = Hand && LyraGunModel(Hand);
 	if (!bLyra && GunSkel) GunSkel->SetVisibility(false);
@@ -279,10 +287,21 @@ void ASunsetCityDirector::BuildGun(USkeletalMeshComponent* Hand)
 	GunMesh->AttachToComponent(Hand, FAttachmentTransformRules::SnapToTargetNotIncludingScale, TEXT("hand_r"));
 	FTransform Grip;
 	GunMesh->SetRelativeTransform(GunGrip(Hand, nullptr, 0.f, Grip) ? Grip : FTransform::Identity);
-	GunMesh->ClearAllMeshSections();
+	FVector Muzzle = FVector::ZeroVector;
+	bGunMuzzleAt = FillWeaponMesh(GunMesh, Weapon, &GunRounds, Muzzle);
+	GunMuzzleAt = Muzzle;
+}
+
+// A weapon's model into a mesh, a section to each paint: the sections that are its round into Rounds. True (and where a shot leaves it, in
+// its own space) if it is a gun.
+bool ASunsetCityDirector::FillWeaponMesh(UProceduralMeshComponent* Into, int32 ForWeapon, TArray<int32>* Rounds, FVector& OutMuzzle)
+{
+	OutMuzzle = FVector::ZeroVector;
+	if (!Into) return false;
+	Into->ClearAllMeshSections();
 	if (!GunSkin) GunSkin = SunsetGuns::MakeSkinMaterial();
 
-	const SunsetGunMesh::FModel Model = SunsetGunMesh::ModelOf(Weapon);
+	const SunsetGunMesh::FModel Model = SunsetGunMesh::ModelOf(ForWeapon);
 	for (int32 i = 0; i < int32(Model.Sections.size()); ++i)
 	{
 		const SunsetGunMesh::FSection& Piece = Model.Sections[size_t(i)];
@@ -311,16 +330,14 @@ void ASunsetCityDirector::BuildGun(USkeletalMeshComponent* Hand)
 			Corners.Add(Piece.Tris[t + 2]);
 			Corners.Add(Piece.Tris[t + 1]);
 		}
-		GunMesh->CreateMeshSection_LinearColor(i, Points, Corners, Normals, UV0, Marks, TArray<FProcMeshTangent>(), false);
+		Into->CreateMeshSection_LinearColor(i, Points, Corners, Normals, UV0, Marks, TArray<FProcMeshTangent>(), false);
 		const int32 Which = FMath::Clamp(Piece.Paint, 0, FMath::Max(Model.NumPaints - 1, 0));
-		if (Model.Paints && Model.NumPaints > 0) GunMesh->SetMaterial(i, SunsetGuns::PaintOf(GunSkin, GunMesh, Model.Paints[Which]));
-		if (Piece.bRound) GunRounds.Add(i);
+		if (Model.Paints && Model.NumPaints > 0) Into->SetMaterial(i, SunsetGuns::PaintOf(GunSkin, Into, Model.Paints[Which]));
+		if (Piece.bRound && Rounds) Rounds->Add(i);
 	}
-	if (Model.bGun)
-	{
-		GunMuzzleAt = FVector(Model.Muzzle.X, Model.Muzzle.Y, Model.Muzzle.Z);
-		bGunMuzzleAt = true;
-	}
+	if (!Model.bGun) return false;
+	OutMuzzle = FVector(Model.Muzzle.X, Model.Muzzle.Y, Model.Muzzle.Z);
+	return true;
 }
 
 // A Lyra gun in the skin of the weapon it stands for (its model's first paint, on all of it), over Lyra's own normal maps.

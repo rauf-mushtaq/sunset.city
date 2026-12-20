@@ -38,6 +38,8 @@ class UAnimInstance;
 class USkeletalMeshComponent;
 class USunsetArmedAnim;
 class USunsetBodyAnim;
+class USunsetLook;
+class USunsetPersonAnim;
 class USkeletalMesh;
 struct FSunsetMoveBook;
 class ACharacter;
@@ -66,14 +68,16 @@ struct FSunsetCop
 	float DropWait = 0.f;
 };
 
-// A police officer on foot, out of a police car that has stopped near you (SunsetCityOfficers.cpp): Lyra's mannequin with a pistol.
+// A police officer on foot, out of a police car that has stopped near you (SunsetCityOfficers.cpp): one of City Sample's people (their look
+// copied from the street: SunsetCityPeople.cpp) with a pistol.
 USTRUCT()
 struct FSunsetOfficer
 {
 	GENERATED_BODY()
 
 	UPROPERTY() TObjectPtr<ACharacter> Body = nullptr;
-	UPROPERTY() TObjectPtr<USkeletalMeshComponent> Gun = nullptr;
+	UPROPERTY() TObjectPtr<USceneComponent> Gun = nullptr;          // (the pistol, built: SunsetCityGunMesh.h)
+	FVector Muzzle = FVector::ZeroVector;                    // (where a shot leaves it, in its own space)
 	UPROPERTY() TObjectPtr<APawn> Car = nullptr;            // the car they came in (they go back to it)
 	float Health = 100.f;
 	bool bDown = false, bSees = false;
@@ -259,6 +263,8 @@ private:
 	void UpdateDuck(APlayerController* PC);
 	void UpdateGunModel();
 	void BuildGun(USkeletalMeshComponent* Hand);
+	// (a weapon's model into a mesh, each paint a section: the rounds' sections into Rounds; false if it is not a gun, else its muzzle)
+	bool FillWeaponMesh(UProceduralMeshComponent* Into, int32 ForWeapon, TArray<int32>* Rounds, FVector& OutMuzzle);
 	void SkinLyraGun(USkeletalMeshComponent* LyraGun, int32 ForWeapon);
 	bool BuiltMuzzle(FVector& Out) const;
 	void ResetCombat();
@@ -299,13 +305,31 @@ private:
 	// police on foot (SunsetCityOfficers.cpp): out of a car that has stopped near you; at one star they come to arrest you, from two they shoot
 	void UpdateOfficers(float Dt);
 	void DropOfficers(FSunsetCop& Cop);
-	ACharacter* SpawnOfficer(const FVector& Ground, float Yaw, USkeletalMeshComponent*& OutGun);
+	ACharacter* SpawnOfficer(const FVector& Ground, float Yaw, USceneComponent*& OutGun, FVector& OutMuzzle);
 	float WalkOfficer(FSunsetOfficer& Off, const FVector& Target, float Speed, float Dt);
 	void OfficerShoots(FSunsetOfficer& Off, float Dist);
 	bool HurtOfficer(AActor* A, float Damage, const FVector& Push, const FVector& At);
 	FSunsetOfficer* OfficerOf(const AActor* A);
 	int32 CrewOut(const APawn* Car) const;
 	void RemoveOfficer(int32 Index);
+
+	// people's looks (SunsetCityPeople.cpp): copied from City Sample's people in the street as you pass them, and worn by the police on foot,
+	// the clerks and the teller, and by the player (P: PEOPLE, kept between games)
+	void UpdateLooks(float Real);
+	USunsetLook* CaptureLook(ACharacter* From);
+	USunsetLook* KeepLook(USunsetLook* Look);
+	USunsetLook* PickLook(const USunsetLook* Avoid = nullptr) const;
+	ACharacter* SpawnPerson(const FVector& Feet, float Yaw, USunsetLook* Look, FName Tag, bool bAlways);
+	USunsetPersonAnim* PersonAnim(const AActor* A) const;
+	void TintClothes(ACharacter* Who, const FLinearColor& Colour);
+	bool WearLook(USunsetLook* Look);
+	void TakeOffLook();
+	void SaveLook();
+	void LoadLook();
+	FString LookName(const USunsetLook* Look) const;
+	ACharacter* PersonAhead() const;
+	void BuildPeopleMenu();
+	void PeopleMenuChoose(int32 Index);
 
 	// the shop, jobs, the radar and its waypoint, the radio and the controller's vibration (SunsetCityStreet.cpp)
 	void StreetKeys(APlayerController* PC);
@@ -411,7 +435,15 @@ private:
 	UPROPERTY() TObjectPtr<AActor> RoomActor = nullptr;                  // the room you are in (its walls, furniture, lights)
 	UPROPERTY() TMap<FString, TObjectPtr<UStaticMesh>> InteriorMeshes;   // (loaded as the rooms need them)
 	UPROPERTY() TObjectPtr<ACharacter> Clerk = nullptr;
-	UPROPERTY() TObjectPtr<UAnimSequenceBase> ClerkIdle = nullptr;
+	UPROPERTY() TArray<TObjectPtr<USunsetLook>> Looks;                   // the people seen in the street (their looks), the first seen first
+	UPROPERTY() TObjectPtr<USunsetLook> PlayerLook = nullptr;            // the one the player wears (none: their own)
+	TArray<TWeakObjectPtr<USceneComponent>> WornParts;                   // (what wearing it put on the player)
+	TArray<TWeakObjectPtr<USceneComponent>> HiddenOwn;                   // (the player's own parts, hidden under it)
+	TWeakObjectPtr<USkeletalMeshComponent> WornMesh;                     // (the player's mesh the parts follow)
+	uint8 WornTick = 0;                                                  // (its animation's tick option before)
+	TMap<TWeakObjectPtr<AActor>, double> LookTried;                      // (people looked at, and when)
+	float LookScan = 0.f;
+	bool bLookLoaded = false;
 	UPROPERTY() TObjectPtr<APawn> KeptCar = nullptr;                     // the car in the garage, while you are in there
 	UPROPERTY() TWeakObjectPtr<APawn> LastCar;                           // the car you were in last (for the garage)
 
@@ -494,7 +526,7 @@ private:
 	float Armour = 0.f;                          // body armour (from the shop): takes two thirds of each hit until it is used up
 	int32 RadioStation = 0;                      // (-1: off; kept between games)
 	float RadioLoud = 0.f;
-	int32 MenuKind = 0, MenuCursor = 0;          // (0 no menu, 1 the shop, 2 the jobs, 3 to 5 for sale or membership at a door, 6 what a building is)
+	int32 MenuKind = 0, MenuCursor = 0;          // (0 no menu, 1 the shop, 2 the jobs, 3 to 5 for sale or membership at a door, 6 what a building is, 7 PEOPLE)
 	FString MenuMessage;
 	int32 Job = -1, JobCount = 0;                // the job under way (-1: none), and how far it has got
 	float JobTime = 0.f;

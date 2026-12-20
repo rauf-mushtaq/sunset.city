@@ -1,5 +1,6 @@
 #include "SunsetCityBodyAnim.h"
 
+#include "Animation/AnimSequenceBase.h"
 #include "BonePose.h"
 #include "Components/SkeletalMeshComponent.h"
 #include "Engine/SkeletalMesh.h"
@@ -49,9 +50,7 @@ TSharedPtr<const SunsetMoves::FMove> FSunsetMoveBook::Find(const FString& MoveNa
 TSharedPtr<const SunsetMoves::FRig> FSunsetMoveBook::RigFor(const USkeletalMesh* SkelMesh)
 {
 	if (!SkelMesh) return TSharedPtr<const SunsetMoves::FRig>();
-	if (RigMesh.Get() == SkelMesh) return Rig;
-	RigMesh = SkelMesh;
-	Rig.Reset();
+	if (const TSharedPtr<const SunsetMoves::FRig>* Had = Rigs.Find(TWeakObjectPtr<const USkeletalMesh>(SkelMesh))) return *Had;
 	RigWhy.Reset();
 	const FReferenceSkeleton& RefSkel = SkelMesh->GetRefSkeleton();
 	const int32 Num = RefSkel.GetNum();
@@ -64,17 +63,20 @@ TSharedPtr<const SunsetMoves::FRig> FSunsetMoveBook::RigFor(const USkeletalMesh*
 		Parents[size_t(B)] = RefSkel.GetParentIndex(B);
 		RefLocal[size_t(B)] = SunsetBody::ToXf(RefSkel.GetRefBonePose()[B]);
 	}
+	// (bodies come and go: forget the ones whose mesh has gone)
+	for (auto It = Rigs.CreateIterator(); It; ++It) if (!It.Key().IsValid()) It.RemoveCurrent();
 	TSharedPtr<SunsetMoves::FRig> Made = MakeShared<SunsetMoves::FRig>();
 	std::string Why;
 	if (!Made->Build(Names, Parents, RefLocal, Why))
 	{
 		RigWhy = UTF8_TO_TCHAR(Why.c_str());
 		UE_LOG(LogTemp, Warning, TEXT("Sunset City: the moves do not fit %s: %s."), *SkelMesh->GetName(), *RigWhy);
-		return Rig;
+		Rigs.Add(TWeakObjectPtr<const USkeletalMesh>(SkelMesh), TSharedPtr<const SunsetMoves::FRig>());
+		return TSharedPtr<const SunsetMoves::FRig>();
 	}
-	Rig = Made;
+	Rigs.Add(TWeakObjectPtr<const USkeletalMesh>(SkelMesh), Made);
 	UE_LOG(LogTemp, Log, TEXT("Sunset City: the moves fit %s (%d bones, legs %.0f cm)."), *SkelMesh->GetName(), Num, Made->LegLength);
-	return Rig;
+	return Made;
 }
 
 // ------------------------------------------------------------------------------------------------------------------------ the game thread
@@ -302,6 +304,161 @@ bool FSunsetBodyProxy::Evaluate(FPoseContext& Output)
 		};
 		if (FadingMove.IsValid()) Layer(SunsetMoves::Sample(*FadingMove, double(OldTime)), FadingMove->Mode, TurnedBy(*FadingMove), OldWeight);
 		if (PlayingMove.IsValid()) Layer(SunsetMoves::Sample(*PlayingMove, double(MoveTime)), PlayingMove->Mode, TurnedBy(*PlayingMove), MoveWeight());
+	}
+
+	for (FCompactPoseBoneIndex I : OutPose.ForEachBoneIndex())
+	{
+		const int32 B = Bones.MakeMeshPoseIndex(I).GetInt();
+		if (B >= 0 && B < Num) OutPose[I] = SunsetBody::ToUe(Base[size_t(B)]);
+	}
+	return true;
+}
+
+// ------------------------------------------------------------------------------------------------------------------------ people the game puts out
+
+void FSunsetPersonProxy::PreUpdate(UAnimInstance* InAnimInstance, float DeltaSeconds)
+{
+	FAnimInstanceProxy::PreUpdate(InAnimInstance, DeltaSeconds);
+	USunsetPersonAnim* A = CastChecked<USunsetPersonAnim>(InAnimInstance);
+	BodyRig = A->Rig;
+	Moves = A->Moves;
+	const float Dt = FMath::Min(DeltaSeconds, 0.1f);
+
+	// how fast, and which way, from where the body faces: forward, or to a side (the legs turned that way, up to 70 degrees), or back (the
+	// cycle played backwards, the legs turned as far the other way)
+	FVector Vel = FVector::ZeroVector;
+	FRotator Facing = FRotator::ZeroRotator;
+	if (const AActor* Mover = A->GetOwningActor())
+	{
+		Vel = Mover->GetVelocity();
+		Facing = Mover->GetActorRotation();
+	}
+	const FVector Rel = Facing.UnrotateVector(FVector(Vel.X, Vel.Y, 0.0));
+	const float Ground = float(Rel.Size2D());
+	Speed = FMath::FInterpTo(Speed, Ground, Dt, 10.f);
+	float Way = Ground > 20.f ? float(FMath::Atan2(Rel.Y, Rel.X)) : 0.f;
+	const bool bBack = FMath::Abs(Way) > 1.92f;
+	if (bBack) Way -= FMath::Sign(Way) * PI;
+	LegsYaw = FMath::FInterpTo(LegsYaw, FMath::Clamp(Way, -1.22f, 1.22f), Dt, 6.f);
+	WalkShare = FMath::SmoothStep(15.f, 80.f, Speed);
+	RunShare = FMath::SmoothStep(190.f, 300.f, Speed);
+
+	// round the cycles: the walk and the run together (both start as the right heel comes down), as far as the body has gone over the stride
+	if (BodyRig.IsValid())
+	{
+		const double Leg = BodyRig->LegLength;
+		const double WalkStride = Moves.Walk.IsValid() ? Moves.Walk->Stride : 0.0, RunStride = Moves.Run.IsValid() ? Moves.Run->Stride : 0.0;
+		const double Stride = FMath::Lerp(WalkStride > 0.0 ? WalkStride : RunStride, RunStride > 0.0 ? RunStride : WalkStride, double(RunShare)) * Leg;
+		if (Stride > 1.0) Phase = FMath::Fmod(Phase + (bBack ? -1.f : 1.f) * Dt * Speed / float(Stride) + 1.f, 1.f);
+	}
+	if (Moves.Idle.IsValid() && Moves.Idle->Length() > 0.0) IdlePhase = FMath::Fmod(IdlePhase + Dt / float(Moves.Idle->Length()), 1.f);
+	if (Moves.Raise.IsValid() && Moves.Raise->Length() > 0.0) RaisePhase = FMath::Fmod(RaisePhase + Dt / float(Moves.Raise->Length()), 1.f);
+
+	// a pistol held ready, aimed, or the hands up
+	HoldAlpha = FMath::FInterpConstantTo(HoldAlpha, (A->bArmed && Moves.Hold.IsValid() && !A->bHandsUp) ? 1.f : 0.f, Dt, 4.f);
+	AimAlpha = FMath::FInterpConstantTo(AimAlpha, A->bAiming ? 1.f : 0.f, Dt, 6.f);
+	RaiseAlpha = FMath::FInterpConstantTo(RaiseAlpha, (A->bHandsUp && Moves.Raise.IsValid()) ? 1.f : 0.f, Dt, 4.f);
+	Pitch = A->AimPitch;
+	Yaw = A->AimYaw;
+	Kick = FMath::Min(1.5f, FMath::Max(0.f, Kick - Dt * 6.f) + A->PendingKick);
+	A->PendingKick = 0.f;
+
+	// a move played once (a flinch)
+	if (A->PendingOnce.IsValid())
+	{
+		Once = A->PendingOnce;
+		A->PendingOnce.Reset();
+		OnceTime = 0.f;
+	}
+	else if (Once.IsValid())
+	{
+		OnceTime += Dt;
+		if (OnceTime >= float(Once->Length())) Once.Reset();
+	}
+}
+
+bool FSunsetPersonProxy::Evaluate(FPoseContext& Output)
+{
+	FCompactPose& OutPose = Output.Pose;
+	const FBoneContainer& Bones = OutPose.GetBoneContainer();
+	const FReferenceSkeleton& RefSkel = Bones.GetReferenceSkeleton();
+	const int32 Num = RefSkel.GetNum();
+	if (!BodyRig.IsValid() || BodyRig->Num() != Num)
+	{
+		Output.ResetToRefPose();
+		return true;
+	}
+	const SunsetMoves::FRig& R = *BodyRig;
+	std::vector<SunsetMoves::FXf> Base = R.RefLocal;
+	SunsetMoves::FPose Posed;
+	std::vector<char> Mask;
+	auto Layer = [&](const SunsetMoves::FFrame& Frame, SunsetMoves::EMode LayerMode, const SunsetMoves::FHow& LayerHow, float Weight)
+	{
+		if (Weight <= 0.001f) return;
+		Posed.From(R, Base);
+		SunsetMoves::Apply(R, Posed, Frame, LayerMode, LayerHow);
+		SunsetMoves::Changes(R, LayerMode, Mask, LayerHow);
+		SunsetMoves::Blend(Base, Posed.Local, double(FMath::Min(Weight, 1.f)), Mask);
+	};
+
+	// standing, then walking, then running over it, as fast as they go (the legs turned the way they go)
+	SunsetMoves::FHow Going;
+	Going.LegsYaw = double(LegsYaw);
+	if (Moves.Idle.IsValid()) Layer(SunsetMoves::SampleRound(*Moves.Idle, double(IdlePhase)), SunsetMoves::EMode::Full, SunsetMoves::FHow(), 1.f);
+	if (Moves.Walk.IsValid()) Layer(SunsetMoves::SampleRound(*Moves.Walk, double(Phase)), SunsetMoves::EMode::Full, Going, Moves.Idle.IsValid() ? WalkShare : 1.f);
+	if (Moves.Run.IsValid()) Layer(SunsetMoves::SampleRound(*Moves.Run, double(Phase)), SunsetMoves::EMode::Full, Going, RunShare);
+
+	// hands up
+	if (Moves.Raise.IsValid()) Layer(SunsetMoves::SampleRound(*Moves.Raise, double(RaisePhase)), Moves.Raise->Mode, SunsetMoves::FHow(), RaiseAlpha);
+
+	// the pistol: low and ready in the right hand, or aimed where they look with both
+	if (Moves.Hold.IsValid() && HoldAlpha > 0.001f && !Moves.Hold->Frames.empty())
+	{
+		const SunsetMoves::FMove& H = *Moves.Hold;
+		const SunsetMoves::FFrame& AimedFrame = H.Frames.front();
+		const SunsetMoves::FFrame& ReadyFrame = H.Frames.size() > 1 ? H.Frames[1] : H.Frames.front();
+		SunsetMoves::FHow ReadyHow;
+		ReadyHow.bOnlyRightArm = H.Ready != SunsetMoves::EReady::Arms;
+		ReadyHow.bArmsOnly = H.Ready == SunsetMoves::EReady::Arms;
+		if (H.Ready == SunsetMoves::EReady::Turned) ReadyHow.Pitch = -0.85;
+		if (H.Ready != SunsetMoves::EReady::None)
+			Layer(H.Ready == SunsetMoves::EReady::Turned ? AimedFrame : ReadyFrame, SunsetMoves::EMode::Hold, ReadyHow, HoldAlpha * (1.f - AimAlpha));
+		SunsetMoves::FHow AimHow;
+		AimHow.Pitch = double(Pitch) * H.Aim;
+		AimHow.Yaw = double(Yaw) * H.Aim;
+		Layer(AimedFrame, SunsetMoves::EMode::Hold, AimHow, HoldAlpha * AimAlpha);
+
+		// the kick of a shot
+		if (Kick > 0.01f)
+		{
+			Posed.From(R, Base);
+			const SunsetMoves::FVec Across = SunsetMoves::Turn(SunsetMoves::AxisAngle(R.Up, double(Yaw * AimAlpha)), R.Right);
+			const double K = double(Kick);
+			Posed.TurnBone(R, R.Spine.back(), SunsetMoves::AxisAngle(Across, -0.03 * K));
+			Posed.TurnBone(R, R.Bone[SunsetMoves::UpperArmR], SunsetMoves::AxisAngle(Across, -0.09 * K));
+			Posed.TurnBone(R, R.Bone[SunsetMoves::HandR], SunsetMoves::AxisAngle(Across, -0.32 * K));
+			Base = Posed.Local;
+		}
+
+		// the left hand on the gun (while aimed, or all the time if both hands hold it)
+		const float Both = HoldAlpha * (H.Ready == SunsetMoves::EReady::Arms ? 1.f : AimAlpha);
+		if (H.bLeftHand && Both > 0.001f)
+		{
+			Posed.From(R, Base);
+			if (SunsetMoves::ReachLeftHand(R, Posed, H.LeftSpot, H.LeftKnuckles, H.LeftSide))
+			{
+				Mask.assign(size_t(Num), 0);
+				SunsetMoves::MarkFrom(R, R.Bone[SunsetMoves::UpperArmL], Mask);
+				SunsetMoves::Blend(Base, Posed.Local, double(FMath::Min(Both, 1.f)), Mask);
+			}
+		}
+	}
+
+	// a flinch
+	if (Once.IsValid())
+	{
+		const float In = FMath::Clamp(OnceTime / 0.06f, 0.f, 1.f), Out = FMath::Clamp((float(Once->Length()) - OnceTime) / 0.2f, 0.f, 1.f);
+		Layer(SunsetMoves::Sample(*Once, double(OnceTime)), Once->Mode, SunsetMoves::FHow(), FMath::Min(In, Out));
 	}
 
 	for (FCompactPoseBoneIndex I : OutPose.ForEachBoneIndex())

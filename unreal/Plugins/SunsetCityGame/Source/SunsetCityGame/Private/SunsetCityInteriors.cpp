@@ -28,13 +28,12 @@
 //   minute) until they are ready. A part that came in with no material at all is painted the colour of what it is made of instead.
 //   Without the interiors (no Saved\SunsetCityInteriors.txt), E at a shop front opens the shop's menu, as before.
 #include "SunsetCityDirector.h"
-#include "SunsetCityArmedAnim.h"
+#include "SunsetCityBodyAnim.h"
 #include "SunsetCityInteriorData.h"
 #include "SunsetCityPlaces.h"
 #include "SunsetCitySynth.h"
 
-#include "Animation/AnimMontage.h"
-#include "Animation/AnimSequenceBase.h"
+#include "Animation/AnimInstance.h"
 #include "AudioDevice.h"
 #include "ChaosVehicleMovementComponent.h"
 #include "Components/BoxComponent.h"
@@ -91,7 +90,6 @@ namespace SunsetRooms
 	enum EPlace : int32 { Shop = SunsetPlaces::Shop, Home = SunsetPlaces::Home, Gym = SunsetPlaces::Gym, Garage = SunsetPlaces::Garage, Bank = SunsetPlaces::Bank,
 		NumPlaces = SunsetPlaces::NumPlaces };
 	const char* const PlaceKinds[NumPlaces] = { "shop", "home", "gym", "garage", "bank" };
-	const TCHAR* const ClothesNames[] = { TEXT("Tint"), TEXT("BodyTint"), TEXT("Body Tint"), TEXT("BaseColor"), TEXT("Base Color"), TEXT("Color") };
 
 	FString Str(const char* S) { return FString(ANSI_TO_TCHAR(S)); }
 	bool Is(const char* A, const char* B) { return A && B && FCStringAnsi::Strcmp(A, B) == 0; }
@@ -378,14 +376,14 @@ bool ASunsetCityDirector::WallAhead(FHitResult& H, bool bTell, FString* Why) con
 	Solid.AddObjectTypesToQuery(ECC_WorldDynamic);
 	const FCollisionShape Ball = FCollisionShape::MakeSphere(18.f);
 
-	FVector Looks = CamRot.Vector(), Faces = Me->GetActorForwardVector();
-	Looks.Z = 0.0;
+	FVector LookWay = CamRot.Vector(), Faces = Me->GetActorForwardVector();
+	LookWay.Z = 0.0;
 	Faces.Z = 0.0;
-	Looks = Looks.GetSafeNormal();
+	LookWay = LookWay.GetSafeNormal();
 	Faces = Faces.GetSafeNormal();
-	if (Looks.IsNearlyZero()) Looks = Faces;
-	if (Faces.IsNearlyZero()) Faces = Looks;
-	if (Looks.IsNearlyZero()) { if (Why) *Why = TEXT("no way to look"); return false; }
+	if (LookWay.IsNearlyZero()) LookWay = Faces;
+	if (Faces.IsNearlyZero()) Faces = LookWay;
+	if (LookWay.IsNearlyZero()) { if (Why) *Why = TEXT("no way to look"); return false; }
 	const float HalfHeight = Cap ? Cap->GetScaledCapsuleHalfHeight() : 90.f;
 	const float Heights[3] = { HalfHeight * 0.7f, HalfHeight * 0.3f, HalfHeight * -0.2f };          // (from the middle of the body: head, chest, waist)
 
@@ -394,8 +392,8 @@ bool ASunsetCityDirector::WallAhead(FHitResult& H, bool bTell, FString* Why) con
 	FString Other;
 	for (int32 Turn = 0; Turn < 16; ++Turn)
 	{
-		const FVector Dir = Looks.RotateAngleAxis(22.5 * Turn, FVector::UpVector);
-		const float Ahead = float(FMath::Max(FVector::DotProduct(Dir, Looks), FVector::DotProduct(Dir, Faces)));
+		const FVector Dir = LookWay.RotateAngleAxis(22.5 * Turn, FVector::UpVector);
+		const float Ahead = float(FMath::Max(FVector::DotProduct(Dir, LookWay), FVector::DotProduct(Dir, Faces)));
 		if (Ahead < -0.2f) continue;          // (not behind)
 		const float Reach = Ahead > 0.64f ? 300.f : 150.f;
 		float HeadHigh = TNumericLimits<float>::Max();          // (how far away something was hit at head height, this way)
@@ -516,11 +514,11 @@ int32 ASunsetCityDirector::PlaceByLooks(const FIntPoint& Cell, const FHitResult&
 	}
 	// the names' words: the kind said most (a bank's own word counts for more than one of a shop's many), if it was said clearly
 	// (SunsetCityPlaces.h)
-	SunsetPlaces::FLooks Looks;
-	for (const FString& One : Names) Looks.Add(std::string(TCHAR_TO_UTF8(*One)));
-	const int32 Best = Looks.Best();
+	SunsetPlaces::FLooks Votes;
+	for (const FString& One : Names) Votes.Add(std::string(TCHAR_TO_UTF8(*One)));
+	const int32 Best = Votes.Best();
 	FString Heard;
-	for (const std::string& Wd : Looks.Heard)
+	for (const std::string& Wd : Votes.Heard)
 	{
 		if (!Heard.IsEmpty()) Heard += TEXT(" ");
 		Heard += UTF8_TO_TCHAR(Wd.c_str());
@@ -699,20 +697,8 @@ void ASunsetCityDirector::UpdateInterior(APlayerController* PC, float Real)
 	if (InRoom >= 0)
 	{
 		UpdateTraining(PC, Real);
-		// the clerk puts their hands up while the till is emptied (if there is a move for it)
-		if (IsValid(Clerk))
-		{
-			if (USunsetArmedAnim* Anim = Cast<USunsetArmedAnim>(Clerk->GetMesh()->GetAnimInstance()))
-			{
-				UAnimSequenceBase* Up = Cast<UAnimSequenceBase>(LyraAsset(TEXT("HandsUp")));
-				if (Up && Up->IsA<UAnimMontage>()) Up = nullptr;
-				if (Up)
-				{
-					Anim->Keep.AddUnique(Up);
-					Anim->Anims.Idle = HoldUp >= 0.f ? Up : ClerkIdle.Get();
-				}
-			}
-		}
+		// the clerk puts their hands up while the till is emptied
+		if (USunsetPersonAnim* Anim = IsValid(Clerk) ? PersonAnim(Clerk) : nullptr) Anim->bHandsUp = HoldUp >= 0.f;
 		const int32 Spot = (Train < 0.f && HoldUp < 0.f && bOnFoot) ? SpotHere() : -1;
 		Hud.Prompt = Spot >= 0 ? SpotPrompt(Spot) : FString();
 		return;
@@ -1181,51 +1167,28 @@ void ASunsetCityDirector::ClearRoom()
 {
 	if (IsValid(Clerk)) Clerk->Destroy();
 	Clerk = nullptr;
-	ClerkIdle = nullptr;
 	if (IsValid(KeptCar)) KeptCar->Destroy();
 	KeptCar = nullptr;
 	if (IsValid(RoomActor)) RoomActor->Destroy();
 	RoomActor = nullptr;
 }
 
-// The shop's clerk behind the counter: Lyra's mannequin standing (your own Idle move, or Lyra's), in a shop coat. No idle: no clerk (it would
-// stand like a scarecrow); the counter works the same.
+// The clerk (or the bank's teller) behind the counter: someone seen in the street, in a shop coat (a dark suit at the bank), standing at the
+// till with Sunset City's own animation. No one seen yet that the moves fit: no clerk; the counter works the same.
 void ASunsetCityDirector::SpawnClerk()
 {
-	const SunsetInteriorData::FSpot* S = SunsetRooms::FindSpot(SunsetInteriorData::Rooms[InRoom], "clerk");
-	USkeletalMesh* Manny = Cast<USkeletalMesh>(LyraAsset(TEXT("BodyManny")));
-	UAnimSequenceBase* Idle = nullptr;
-	for (const TCHAR* Key : { TEXT("Idle"), TEXT("IdleUnarmed") })
-	{
-		UAnimSequenceBase* A = Cast<UAnimSequenceBase>(LyraAsset(Key));
-		if (A && !A->IsA<UAnimMontage>() && !A->IsValidAdditive()) { Idle = A; break; }
-	}
-	if (!S || !Manny || !Idle) return;
-	FActorSpawnParameters SP;
-	SP.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
-	SP.ObjectFlags |= RF_Transient;
-	ACharacter* B = GetWorld()->SpawnActor<ACharacter>(ACharacter::StaticClass(), RoomOrigin + FVector(S->X, S->Y, S->Z + 90.f), FRotator(0.f, S->Yaw, 0.f), SP);
+	const SunsetInteriorData::FRoom& Here = SunsetInteriorData::Rooms[InRoom];
+	const SunsetInteriorData::FSpot* S = SunsetRooms::FindSpot(Here, "clerk");
+	if (!S) return;
+	ACharacter* B = SpawnPerson(RoomOrigin + FVector(S->X, S->Y, S->Z), S->Yaw, PickLook(), TEXT("SunsetClerk"), true);
 	if (!B) return;
-	B->Tags.Add(TEXT("SunsetClerk"));
-	USkeletalMeshComponent* M = B->GetMesh();
-	M->SetSkeletalMeshAsset(Manny);
-	M->SetRelativeLocationAndRotation(FVector(0, 0, -90.f), FRotator(0.f, -90.f, 0.f));
-	const FLinearColor Coat = SunsetRooms::Is(SunsetInteriorData::Rooms[InRoom].Kind, "bank") ? FLinearColor(0.015f, 0.02f, 0.05f, 1.f) : FLinearColor(0.16f, 0.025f, 0.03f, 1.f);
-	for (int32 s = 0; s < M->GetNumMaterials(); ++s)
+	TintClothes(B, SunsetRooms::Is(Here.Kind, "bank") ? FLinearColor(0.015f, 0.02f, 0.05f, 1.f) : FLinearColor(0.16f, 0.025f, 0.03f, 1.f));
+	if (USunsetPersonAnim* Anim = PersonAnim(B))
 	{
-		UMaterialInstanceDynamic* D = M->CreateDynamicMaterialInstance(s);
-		if (!D) continue;
-		for (const TCHAR* Name : SunsetRooms::ClothesNames) D->SetVectorParameterValue(Name, Coat);
-	}
-	M->SetAnimInstanceClass(USunsetArmedAnim::StaticClass());
-	if (USunsetArmedAnim* Anim = Cast<USunsetArmedAnim>(M->GetAnimInstance()))
-	{
-		Anim->Anims.Idle = Idle;
-		Anim->Keep.AddUnique(Idle);
+		if (TSharedPtr<const SunsetMoves::FMove> Till = MoveBook->Find(TEXT("Idle_Counter"))) Anim->Moves.Idle = Till;
 	}
 	if (UCharacterMovementComponent* CM = B->GetCharacterMovement()) CM->DisableMovement();
 	Clerk = B;
-	ClerkIdle = Idle;
 }
 
 // ------------------------------------------------------------------------------------------------------------------------ inside

@@ -483,3 +483,99 @@ def book(m):
             k(t1 + 0.06, 'linear', **peak),
             k(t2, 'smooth', chest=(0.0, 0.0, 0.0), head=(0.0, 0.0, 0.0)),
         ])
+
+    # ================================================================================================================ walking and running
+    # Cycles for the people the game puts in the street itself (the police on foot, a clerk): played round and round, as fast as they go.
+    # The feet come from make_moves.gait: each on the floor going back exactly as fast as the body goes forward (no sliding), rolling
+    # from the heel to the ball, then swung through to land again; the hips as high as the legs on the floor reach, a little bent.
+    cycle_, gait, smooth, round_smooth = m.cycle, m.gait, m.smooth, m.round_smooth
+    import math
+
+    def going(name, what, period, stride, duty, heel0, strike, off, swing_up, swing_peak, give, lean, sway, turn, counter, roll,
+              arm, bob, low_at):
+        foot_at, hips_z = gait(stride, duty, heel0, strike, off, swing_up, swing_peak=swing_peak, give=give)
+        n = int(round(period * m.FPS))
+        # (the hips rise and fall twice a cycle, lowest at low_at (a walk: as the feet swap; a run: as the leg on the floor bends most), by
+        # bob, as high as the legs on the floor let them be)
+        raw = [hips_z(i / n) for i in range(n)]
+        wave = [-math.cos(4 * math.pi * (i / n - low_at)) for i in range(n)]
+        base = min(r - bob * w for r, w in zip(raw, wave)) - 0.5
+
+        def at(p):
+            return base + bob * -math.cos(4 * math.pi * (p - low_at))
+
+        def fn(p):
+            c, s = math.cos(2 * math.pi * p), math.sin(2 * math.pi * p)
+            r_ankle, r_pitch, _ = foot_at(p, 1.0)
+            l_ankle, l_pitch, _ = foot_at(p, -1.0)
+            hz = at(p) - m.PELVIS_Z
+            v = dict(hips=(-turn * c, lean[0], -roll * s), hips_at=(0.0, sway * s, hz),
+                     chest=(turn * counter * c, lean[1], roll * 0.6 * s), head=(-turn * (counter - 1.0) * c, lean[2], 0.0),
+                     r_foot=r_ankle, r_toes=(7.0, r_pitch), r_knee=(0.0, 0.0),
+                     l_foot=l_ankle, l_toes=(-7.0, l_pitch), l_knee=(0.0, 0.0))
+            # (the arms hang from the shoulders, which go up and down with the hips)
+            v.update(arm(-c, 1.0, hz + 2.0))
+            v.update(arm(c, -1.0, hz + 2.0))
+            return v
+
+        cycle_(name, what, period, fn, stride=stride)
+
+    def walking_arm(a, side, drop):
+        """an arm swung forward (a 1) or back (-1), hanging loose: the right (side 1) or the left (-1); drop: how far the shoulders are
+        below standing"""
+        s = 'r' if side > 0 else 'l'
+        fwd = max(0.0, a)
+        return {s + '_hand': (2.0 + 15.0 * a, (20.0 - 2.0 * a) * side, 93.0 + drop + 5.0 * fwd * fwd),
+                s + '_dir': (0.12 + 0.3 * a, 0.1 * side, -1.0), s + '_side': (1.0, 0.0, 0.0), s + '_elbow': (-1.0, 0.15 * side, 0.0)}
+
+    def running_arm(a, side, drop):
+        """an arm swung in a run, the elbow bent near square: forward and up (a 1), or back by the hip (-1)"""
+        s = 'r' if side > 0 else 'l'
+        fwd = max(0.0, a)
+        return {s + '_hand': (8.0 + 20.0 * a, (19.0 - 5.0 * fwd) * side, 114.0 + drop + 9.0 * a + 4.0 * fwd),
+                s + '_dir': (0.75 + 0.2 * a, -0.25 * side, -0.25 + 0.55 * fwd), s + '_side': (0.0, 0.0, 1.0),
+                s + '_elbow': (-1.0, 0.45 * side, -0.2)}
+
+    going('Walk_Street', 'walking: heel to toe, the hips swaying and turning, the shoulders against them, the arms swinging loose',
+          period=1.10, stride=136.0, duty=0.60, heel0=33.6, strike=15.0, off=-35.0, swing_up=7.0, swing_peak=0.40, give=0.97,
+          lean=(-2.0, -1.0, 3.0), sway=2.0, turn=4.0, counter=1.8, roll=3.0, arm=walking_arm, bob=2.2, low_at=0.05)
+    going('Run_Jog', 'running: landing on the middle of the foot, pushing off the ball, both feet off the floor between steps, the arms '
+          'bent and pumping', period=0.72, stride=260.0, duty=0.36, heel0=27.0, strike=5.0, off=-45.0, swing_up=30.0, swing_peak=0.32,
+          give=0.93, lean=(-6.0, -4.0, 10.0), sway=1.5, turn=7.0, counter=1.7, roll=3.0, arm=running_arm, bob=3.5, low_at=0.18)
+
+    # ================================================================================================================ standing
+    def breathing(p):
+        """standing at ease: the chest rising and falling, the weight shifting a little from foot to foot, the head looking about"""
+        c, s = math.cos(2 * math.pi * p), math.sin(2 * math.pi * p)
+        breath = 0.5 - 0.5 * c
+        v = merge(standing, arms_down)
+        v.update(hips=(0.0, 0.0, -1.2 * s), hips_at=(0.0, 1.5 * s, -2.5), chest=(0.0, 1.0 * breath, 0.8 * s),
+                 head=(6.0 * math.sin(4 * math.pi * p) * smooth(abs(s)), -1.0 * breath, 0.0),
+                 r_hand=(5.0, 21.5, 93.0 + 0.8 * breath), l_hand=(5.0, -21.5, 93.0 + 0.8 * breath))
+        return v
+
+    cycle_('Idle_Stand', 'standing at ease, breathing, the weight shifting, looking about', 4.0, breathing)
+
+    def at_counter(p):
+        """behind a counter: both hands on it, leaning on them a little, looking up and about now and then"""
+        c, s = math.cos(2 * math.pi * p), math.sin(2 * math.pi * p)
+        breath = 0.5 - 0.5 * math.cos(4 * math.pi * p)
+        v = merge(standing)
+        v.update(hips=(0.0, -3.0, 0.0), hips_at=(-2.0, 1.0 * s, -3.0), chest=(0.0, -8.0 + 1.0 * breath, 0.0),
+                 head=(12.0 * s, 4.0 + 6.0 * smooth(max(0.0, c)), 0.0),
+                 r_hand=(32.0, 22.0, 99.0), r_dir=(1.0, 0.05, -0.15), r_side=(0.0, -1.0, 0.0), r_elbow=(-0.6, 1.0, 0.0),
+                 l_hand=(32.0, -22.0, 99.0), l_dir=(1.0, -0.05, -0.15), l_side=(0.0, 1.0, 0.0), l_elbow=(-0.6, -1.0, 0.0))
+        return v
+
+    cycle_('Idle_Counter', 'behind a counter, the hands on it, looking about', 6.0, at_counter)
+
+    def hands_up(p):
+        """the hands up by the head, palms out, shaking a little (the upper body only)"""
+        shake = 0.8 * math.sin(2 * math.pi * 3 * p)
+        v = merge(standing)
+        v.update(chest=(0.0, -4.0, 0.0), head=(0.0, -10.0 + shake, 0.0),
+                 r_hand=(10.0, 30.0, 158.0 + shake), r_dir=(0.1, 0.1, 1.0), r_side=(0.0, -1.0, 0.0), r_elbow=(0.0, 1.0, -0.6),
+                 l_hand=(10.0, -30.0, 158.0 - shake), l_dir=(0.1, -0.1, 1.0), l_side=(0.0, 1.0, 0.0), l_elbow=(0.0, -1.0, -0.6))
+        return v
+
+    cycle_('HandsUp_Scared', 'hands up, palms out, shaking: someone held up', 1.0, hands_up, mode='upper')

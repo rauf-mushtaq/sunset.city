@@ -189,6 +189,9 @@ void ASunsetCityDirector::EndPlay(const EEndPlayReason::Type Reason)
 		if (ACharacter* Ch = Cast<ACharacter>(PlayerPawn.Get())) if (UCharacterMovementComponent* CM = Ch->GetCharacterMovement()) CM->SetMovementMode(MOVE_Walking);
 	ReleaseHostage(true);
 	for (int32 i = Officers.Num() - 1; i >= 0; --i) RemoveOfficer(i);
+	TakeOffLook();          // (the look the player wears is kept in Saved\SunsetCityLook.txt as it is chosen)
+	PlayerLook = nullptr;
+	Looks.Reset();
 	Super::EndPlay(Reason);
 }
 
@@ -253,6 +256,7 @@ void ASunsetCityDirector::Tick(float Dt)
 	UpdateHostage(Dt);
 	UpdateProjectiles(Dt);
 	if (!bInside) UpdatePeople(Dt);
+	UpdateLooks(Real);          // (people's looks copied as you pass them; the one the player wears kept on: SunsetCityPeople.cpp)
 	UpdateGunModel();
 	UpdateAnims(Dt);
 

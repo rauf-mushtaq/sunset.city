@@ -204,6 +204,13 @@ static void Reading()
 	Flinch.replace(Flinch.find("mode upper"), 10, "mode torso");
 	Check("a flinch (the spine and the head only) is read", ParseMove(Flinch, M, Why) && M.Mode == EMode::Torso, Why);
 	Check("a left hand short of a number is not read", !ParseMove(MoveText(1, "lefthand 1 2 3\n"), M, Why) && Why.find("lefthand") != std::string::npos, Why);
+
+	// a cycle: round and round, and how far the body goes in one time round
+	Check("a walk is read as going round, with its stride", ParseMove(MoveText(3, "loop 1\nstride 1.64\n"), M, Why) && M.bLoop && M.Stride == 1.64, Why);
+	Check("round a cycle, a phase past one is that much into the next time round, and below nought from the end",
+	      std::fabs(SampleRound(M, 1.25).Lift - Sample(M, 0.25 * M.Length()).Lift) < 1e-9 &&
+	      std::fabs(SampleRound(M, -0.25).Lift - Sample(M, 0.75 * M.Length()).Lift) < 1e-9);
+	Check("any other move does not go round", ParseMove(MoveText(2), M, Why) && !M.bLoop && M.Stride == 0.0, Why);
 }
 
 static void Posing()
@@ -506,6 +513,43 @@ static void Shipped(const std::string& Dir, const std::vector<std::string>& File
 		}
 		Check((F + ": every frame poses (no joint lost, no bone stretched" + (M.Mode == EMode::Full ? ", a foot on the floor)" : ")")).c_str(),
 		      bFinite && bFloor && Stretch < 0.01, std::to_string(Stretch) + " cm");
+		// a cycle ends where it starts
+		if (M.bLoop)
+		{
+			double Off = std::fabs(M.Frames.front().Lift - M.Frames.back().Lift);
+			for (int P = 0; P < NumParts; ++P) Off = std::fmax(Off, Length(M.Frames.front().First[P] - M.Frames.back().First[P]));
+			Check((F + ": it goes round (its last frame is its first)").c_str(), Off < 1e-6, std::to_string(Off));
+		}
+		// walking and running at the speed its stride says: a foot on the floor stays where it is on the floor, not sliding (the body
+		// going forward as fast as the floor goes back under the foot)
+		if (M.bLoop && M.Stride > 0.0 && M.Mode == EMode::Full)
+		{
+			const double Speed = M.Stride * Rig.LegLength / M.Length();
+			double Slide = 0.0;
+			int Planted = 0;
+			std::vector<FPose> Poses(M.Frames.size());
+			for (size_t K = 0; K < M.Frames.size(); ++K)
+			{
+				Poses[K].From(Rig, Local);
+				Apply(Rig, Poses[K], M.Frames[K], M.Mode);
+			}
+			for (size_t K = 0; K + 1 < M.Frames.size(); ++K)
+			{
+				// (the ball of the foot, while it is on the floor: the foot flat, or rolling over it; not the heel, which is no bone)
+				for (int S = 0; S < 2; ++S)
+				{
+					const int Ball = Rig.BallBone[S];
+					auto Up = [&](size_t At) { return Dot(Poses[At].At(Ball), Rig.Up) - Dot(Rig.At(Ball), Rig.Up); };
+					if (Ball < 0 || Up(K) > 0.4 || Up(K + 1) > 0.4 || M.Frames[K].Lift > 0.0 || M.Frames[K + 1].Lift > 0.0) continue;
+					const double Was = Dot(Poses[K].At(Ball), Rig.Fwd) + Speed * double(K) / M.Fps;
+					const double Now = Dot(Poses[K + 1].At(Ball), Rig.Fwd) + Speed * double(K + 1) / M.Fps;
+					Slide = std::fmax(Slide, std::fabs(Now - Was));
+					++Planted;
+				}
+			}
+			Check((F + ": at the speed its stride says, a foot on the floor does not slide").c_str(), Planted > 4 && Slide < 1.0,
+			      std::to_string(Slide) + " cm in a frame, " + std::to_string(Planted) + " times on the floor");
+		}
 		// a hold with the left hand on the gun: it reaches it, aimed (and ready, if both hands hold it then)
 		if (M.Mode == EMode::Hold && M.bLeftHand)
 		{
