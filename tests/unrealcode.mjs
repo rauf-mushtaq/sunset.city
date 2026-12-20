@@ -205,7 +205,7 @@ else {
   fs.rmSync(dir, { recursive: true, force: true });
 }
 
-console.log('moves made from videos');
+console.log('the moves (made from videos and from key poses)');
 if (!cxx) console.log('  (skipped: no C++ compiler here)');
 else {
   // SunsetCityMoves.h is plain C++: posing a made-up skeleton (its bones' own axes turned at random) and every move in the plugin's Moves folder
@@ -220,6 +220,21 @@ else {
     process.stdout.write((run.stdout || '').trimEnd().replace(/^/gm, '       ') + '\n');
     check('the parts of the body point where the move says on any skeleton, and every move in the Moves folder poses', run.status === 0, run.stderr || '');
     check('there are moves for kicks, punches, the knife and holding a gun', ['Kick_', 'Punch_', 'Stab_', 'PistolAim.txt'].every(p => moves.some(m => m.startsWith(p))), moves.join(' '));
+    // every move the game asks for by name is there: each weapon held (and someone as a shield), drawn, reloaded and (the pump, the launcher)
+    // fired, grenades thrown, hits taken; and the game asks for each of them
+    const src = ['SunsetCityBody.cpp', 'SunsetCityCombat.cpp', 'SunsetCityDirector.cpp']
+      .map(f => fs.readFileSync(path.join(ROOT, 'unreal/Plugins/SunsetCityGame/Source/SunsetCityGame/Private', f), 'utf8')).join('\n');
+    const holds = ['Hold_Fists', 'Hold_Pistol', 'Hold_SMG', 'Hold_Shotgun', 'Hold_Rocket', 'Hold_Knife', 'Hold_HostagePistol', 'Hold_HostageKnife', 'Hold_HostageHands'];
+    const groups = ['EquipPistol', 'EquipRifle', 'EquipShotgun', 'EquipRocket', 'EquipKnife', 'ReloadPistol', 'ReloadRifle', 'ReloadShotgun', 'ReloadRocket',
+      'FireShotgun', 'FireRocket', 'Throw', 'Hit'];
+    const missing = holds.filter(h => !moves.includes(h + '.txt')).concat(groups.filter(g => !moves.some(m => m.startsWith(g + '_'))));
+    check('each weapon has its hold, its draw and its reload, and there are throws and hits', missing.length === 0, missing.join(' '));
+    const unasked = holds.concat(groups).filter(n => !src.includes('TEXT("' + n + '")'));
+    check('and the game asks for each of them', unasked.length === 0, unasked.join(' '));
+    // the moves made from key poses are made by unreal/tools/make_moves.py: what it would write now is what is in the folder
+    const made = spawnSync('python3', [path.join(ROOT, 'unreal/tools/make_moves.py'), '--check'], { encoding: 'utf8' });
+    if (made.error) console.log('  (the made moves not checked: no python3 here)');
+    else check('the moves made from key poses are as make_moves.py makes them', made.status === 0, (made.stdout || '') + (made.stderr || ''));
   }
   fs.rmSync(dir, { recursive: true, force: true });
 }

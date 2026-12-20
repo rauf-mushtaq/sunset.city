@@ -152,13 +152,23 @@ void FSunsetBodyProxy::PreUpdate(UAnimInstance* InAnimInstance, float DeltaSecon
 	A->bWholeBody = PlayingMove.IsValid() && PlayingMove->Mode == SunsetMoves::EMode::Full;
 	A->MoveLeft = PlayingMove.IsValid() ? (float(PlayingMove->Length()) - MoveTime) / FMath::Max(0.05f, MoveSpeed) : 0.f;
 
-	// the gun: held ready, or aimed
-	HoldMove = A->HoldPose;
+	// the weapon: held ready, or aimed (another weapon's hold: the one before blended away as this one comes in)
+	if (A->HoldPose != HoldMove)
+	{
+		if (HoldMove.IsValid() && HoldAlpha > OldHoldAlpha) { OldHold = HoldMove; OldHoldAlpha = HoldAlpha; }
+		HoldMove = A->HoldPose;
+		HoldAlpha = 0.f;
+	}
 	HoldAlpha = FMath::FInterpConstantTo(HoldAlpha, (A->bHolding && HoldMove.IsValid()) ? 1.f : 0.f, DeltaSeconds, 4.f);
+	if (OldHold.IsValid())
+	{
+		OldHoldAlpha -= DeltaSeconds / 0.25f;
+		if (OldHoldAlpha <= 0.f) { OldHold.Reset(); OldHoldAlpha = 0.f; }
+	}
 	AimAlpha = FMath::FInterpConstantTo(AimAlpha, A->bAimed ? 1.f : 0.f, DeltaSeconds, 7.f);
 	Pitch = A->AimPitch;
 	Yaw = A->AimYaw;
-	A->bHoldShown = HoldAlpha > 0.f;
+	A->bHoldShown = HoldAlpha > 0.f || OldHold.IsValid();
 
 	// the kick of a shot: at once, gone in a moment
 	Kick = FMath::Min(1.5f, FMath::Max(0.f, Kick - DeltaSeconds * 6.f) + A->PendingRecoil);
@@ -215,19 +225,40 @@ bool FSunsetBodyProxy::Evaluate(FPoseContext& Output)
 			SunsetMoves::Blend(Base, Posed.Local, double(FMath::Min(Weight, 1.f)), Mask);
 		};
 
-		// the gun: low and ready in the right hand, or aimed with the arms, the chest and the head where the camera looks
-		if (HoldMove.IsValid())
+		// the weapon: low and ready (the right arm, or both), or aimed with the arms, the chest and the head where the camera looks (as far
+		// as the hold says: a hostage's hold stays level)
+		auto HoldWeapon = [&](const SunsetMoves::FMove& H, float HoldShare)
 		{
-			const SunsetMoves::FFrame Held = SunsetMoves::Sample(*HoldMove, 0.0);
-			SunsetMoves::FHow Ready;
-			Ready.bOnlyRightArm = true;
-			Ready.Pitch = -0.85;
-			Layer(Held, SunsetMoves::EMode::Hold, Ready, HoldAlpha * (1.f - AimAlpha));
-			SunsetMoves::FHow Aimed;
-			Aimed.Pitch = double(Pitch);
-			Aimed.Yaw = double(Yaw);
-			Layer(Held, SunsetMoves::EMode::Hold, Aimed, HoldAlpha * AimAlpha);
-		}
+			if (HoldShare <= 0.001f) return;
+			const SunsetMoves::FFrame& AimedFrame = H.Frames.front();
+			const SunsetMoves::FFrame& ReadyFrame = H.Frames.size() > 1 ? H.Frames[1] : H.Frames.front();
+			const float ReadyWeight = HoldShare * (1.f - AimAlpha);
+			SunsetMoves::FHow ReadyHow;
+			switch (H.Ready)
+			{
+			case SunsetMoves::EReady::Turned:          // (a hold of one frame, as PistolAim: it turned down, the right arm only)
+				ReadyHow.bOnlyRightArm = true;
+				ReadyHow.Pitch = -0.85;
+				Layer(AimedFrame, SunsetMoves::EMode::Hold, ReadyHow, ReadyWeight);
+				break;
+			case SunsetMoves::EReady::Right:
+				ReadyHow.bOnlyRightArm = true;
+				Layer(ReadyFrame, SunsetMoves::EMode::Hold, ReadyHow, ReadyWeight);
+				break;
+			case SunsetMoves::EReady::Arms:
+				ReadyHow.bArmsOnly = true;
+				Layer(ReadyFrame, SunsetMoves::EMode::Hold, ReadyHow, ReadyWeight);
+				break;
+			case SunsetMoves::EReady::None:
+				break;
+			}
+			SunsetMoves::FHow AimHow;
+			AimHow.Pitch = double(Pitch) * H.Aim;
+			AimHow.Yaw = double(Yaw) * H.Aim;
+			Layer(AimedFrame, SunsetMoves::EMode::Hold, AimHow, HoldShare * AimAlpha);
+		};
+		if (OldHold.IsValid()) HoldWeapon(*OldHold, OldHoldAlpha);
+		if (HoldMove.IsValid()) HoldWeapon(*HoldMove, HoldAlpha);
 
 		// the kick of a shot: the muzzle up, the arm and the chest a little with it
 		if (Kick > 0.01f)
@@ -241,9 +272,36 @@ bool FSunsetBodyProxy::Evaluate(FPoseContext& Output)
 			Base = Posed.Local;
 		}
 
-		// a punch, a kick, the knife
-		if (FadingMove.IsValid()) Layer(SunsetMoves::Sample(*FadingMove, double(OldTime)), FadingMove->Mode, SunsetMoves::FHow(), OldWeight);
-		if (PlayingMove.IsValid()) Layer(SunsetMoves::Sample(*PlayingMove, double(MoveTime)), PlayingMove->Mode, SunsetMoves::FHow(), MoveWeight());
+		// the left hand on the gun (where the hold says), wherever the aim and the kick have put it: while aimed, and while ready too if both
+		// hands hold it then; not while a move has the arms (a reload, a throw: the move's own left hand)
+		const auto HasArms = [](const TSharedPtr<const SunsetMoves::FMove>& M) { return M.IsValid() && M->Mode != SunsetMoves::EMode::Torso; };
+		const float MoveBusy = FMath::Max(HasArms(PlayingMove) ? MoveWeight() : 0.f, HasArms(FadingMove) ? OldWeight : 0.f);
+		if (HoldMove.IsValid() && HoldMove->bLeftHand)
+		{
+			const float HandsShare = HoldMove->Ready == SunsetMoves::EReady::Arms ? 1.f : AimAlpha;
+			const float SupportWeight = HoldAlpha * HandsShare * (1.f - FMath::Clamp(MoveBusy, 0.f, 1.f));
+			if (SupportWeight > 0.001f)
+			{
+				Posed.From(R, Base);
+				if (SunsetMoves::ReachLeftHand(R, Posed, HoldMove->LeftSpot, HoldMove->LeftKnuckles, HoldMove->LeftSide))
+				{
+					Mask.assign(size_t(Num), 0);
+					SunsetMoves::MarkFrom(R, R.Bone[SunsetMoves::UpperArmL], Mask);
+					SunsetMoves::Blend(Base, Posed.Local, double(FMath::Min(SupportWeight, 1.f)), Mask);
+				}
+			}
+		}
+
+		// a punch, a kick, the knife, a reload, a throw, a flinch (turned where the camera looks as far as the move says: a shot, a throw)
+		const auto TurnedBy = [&](const SunsetMoves::FMove& M)
+		{
+			SunsetMoves::FHow How;
+			How.Pitch = double(Pitch) * M.Aim;
+			How.Yaw = double(Yaw) * M.Aim;
+			return How;
+		};
+		if (FadingMove.IsValid()) Layer(SunsetMoves::Sample(*FadingMove, double(OldTime)), FadingMove->Mode, TurnedBy(*FadingMove), OldWeight);
+		if (PlayingMove.IsValid()) Layer(SunsetMoves::Sample(*PlayingMove, double(MoveTime)), PlayingMove->Mode, TurnedBy(*PlayingMove), MoveWeight());
 	}
 
 	for (FCompactPoseBoneIndex I : OutPose.ForEachBoneIndex())

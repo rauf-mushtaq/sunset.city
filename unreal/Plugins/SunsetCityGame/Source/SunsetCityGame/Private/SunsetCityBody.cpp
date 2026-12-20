@@ -1,9 +1,12 @@
-// Moves made from videos, on the player (SunsetCityBodyAnim does the posing; SunsetCityMoves.h the arithmetic).
+// Sunset City's own moves, on the player (SunsetCityBodyAnim does the posing; SunsetCityMoves.h the arithmetic).
 //
-// unreal/tools/video_to_move.py turns a video of someone doing a move into a file in the plugin's Moves folder: which way each part of
-// the body points, frame by frame. A file's name says what it is for, by the part before "_": Kick_Front and Kick_Knee are both kicks
-// (one of them is picked each time), Punch_Hook a punch, Stab_Lunge the knife. PistolAim is the gun hand's pose: held low and ready with a
-// gun in hand, raised where the camera looks while aiming or shooting (RifleAim, if there is one, for the other guns).
+// The plugin's Moves folder holds them, each a file of which way each part of the body points, frame by frame: made from a video of someone
+// doing the move (unreal/tools/video_to_move.py), or from key poses (unreal/tools/make_moves.py). A file's name says what it is for, by
+// the part before "_": Kick_Front and Kick_Roundhouse are both kicks (one of them is picked each time), Punch_Jab a punch, Stab_Slash the
+// knife, EquipShotgun_Back the shotgun drawn, ReloadPistol_Mag the pistol reloaded, FireShotgun_Pump the shotgun fired, Throw_Lob a
+// grenade, Hit_Gut a hit taken. Hold_Pistol, Hold_SMG, Hold_Shotgun, Hold_Rocket, Hold_Knife and Hold_Fists are each weapon held: low and
+// ready, and raised where the camera looks while aiming or shooting, the left hand kept on the gun; Hold_HostagePistol and the others,
+// someone held in front as a shield. (PistolAim and RifleAim, a single pose, are used for a gun with no hold of its own.)
 //
 // While one plays, or a gun is in hand, the player's animation is Sunset City's body animation: City Sample's own animation goes on
 // moving the body (on a hidden copy of the mesh), and the moves are put on over it. Lyra's animations are not played on the player when
@@ -164,8 +167,9 @@ void ASunsetCityDirector::FaceCamera(ACharacter* C, bool bFace)
 	}
 }
 
-// A move for Group (Kick, Punch, Stab, ...), if there is one: true if it plays.
-bool ASunsetCityDirector::PlayMove(const TCHAR* Group)
+// A move for Group (Kick, Punch, Stab, ReloadPistol, ...), if there is one: true if it plays. Seconds: as long as that (stretched or
+// squeezed to fit: a reload as long as the gun's), else as long as it is.
+bool ASunsetCityDirector::PlayMove(const TCHAR* Group, float Seconds)
 {
 	if (!MoveBook.IsValid() || !Group || !bOnFoot) return false;
 	const TArray<TSharedPtr<const SunsetMoves::FMove>>* List = MoveBook->Groups.Find(FString(Group));
@@ -179,9 +183,12 @@ bool ASunsetCityDirector::PlayMove(const TCHAR* Group)
 	int32 Pick = FMath::RandRange(0, Can.Num() - 1);
 	if (Can.Num() > 1 && FString(UTF8_TO_TCHAR(Can[Pick]->Name.c_str())) == LastMove) Pick = (Pick + 1) % Can.Num();
 	const TSharedPtr<const SunsetMoves::FMove>& Chosen = Can[Pick];
+	// (a flinch does not cut a punch or a kick short)
+	if (Chosen->Mode == SunsetMoves::EMode::Torso && A->bWholeBody) return false;
 	LastMove = UTF8_TO_TCHAR(Chosen->Name.c_str());
-	A->PlayMove(Chosen, 1.f);
-	MeleeCooldown = FMath::Max(MeleeCooldown, float(Chosen->Length()) * 0.75f);          // (not faster than the move itself)
+	const float MoveLength = float(Chosen->Length());
+	A->PlayMove(Chosen, (Seconds > 0.f && MoveLength > 0.f) ? MoveLength / Seconds : 1.f);
+	if (Chosen->Mode == SunsetMoves::EMode::Full) MeleeCooldown = FMath::Max(MeleeCooldown, MoveLength * 0.75f);          // (not faster than the move itself)
 	if (Chosen->Mode == SunsetMoves::EMode::Full)
 	{
 		// the whole body: facing where the camera looks, standing where it is (the feet do the move)
@@ -214,19 +221,23 @@ void ASunsetCityDirector::UpdateBody(float Dt)
 	const bool bCan = C && bOnFoot && !bOtherPawn && ArmedPause <= 0.f && MoveBook.IsValid();
 	if (!bCan) { if (A) EndBody(); return; }
 
-	// the gun hand's pose: the gun's own if there is one, else the pistol's
+	// the weapon's hold: someone held as a shield, else the weapon's own, else (a gun) the single pose for it
+	static const TCHAR* Holds[6] = { TEXT("Hold_Fists"), TEXT("Hold_Pistol"), TEXT("Hold_SMG"), TEXT("Hold_Shotgun"), TEXT("Hold_Rocket"), TEXT("Hold_Knife") };
+	const int32 W = FMath::Clamp(Weapon, 0, 5);
 	TSharedPtr<const SunsetMoves::FMove> Hold;
-	if (Weapon >= 1 && Weapon <= 4)
-	{
-		if (Weapon >= 2) Hold = MoveBook->Find(TEXT("RifleAim"));
-		if (!Hold.IsValid()) Hold = MoveBook->Find(TEXT("PistolAim"));
-	}
-	if (!A && Hold.IsValid()) A = StartBody();
+	if (Hostage.IsValid()) Hold = MoveBook->Find(W == 1 ? TEXT("Hold_HostagePistol") : W == 5 ? TEXT("Hold_HostageKnife") : TEXT("Hold_HostageHands"));
+	if (!Hold.IsValid()) Hold = MoveBook->Find(Holds[W]);
+	if (!Hold.IsValid() && W >= 2 && W <= 4) Hold = MoveBook->Find(TEXT("RifleAim"));
+	if (!Hold.IsValid() && W >= 1 && W <= 4) Hold = MoveBook->Find(TEXT("PistolAim"));
+	if (Hold.IsValid() && Hold->Frames.empty()) Hold.Reset();
+	const bool bAim = bAiming || AimLinger > 0.f;
+	// (a hold with no ready pose, the fists' guard, shows only while aiming)
+	const bool bShow = Hold.IsValid() && (bAim || Hold->Ready != SunsetMoves::EReady::None);
+	if (!A && bShow) A = StartBody();
 	if (!A) return;
 
-	const bool bAim = bAiming || AimLinger > 0.f;
-	A->HoldPose = Hold;
-	A->bHolding = Hold.IsValid();
+	if (Hold.IsValid()) A->HoldPose = Hold;
+	A->bHolding = bShow;
 	A->bAimed = bAim;
 	// up or down as the camera looks, and left or right of where the body faces now (it turns to the camera while aiming)
 	const float Up = FMath::Clamp(float(FRotator::NormalizeAxis(CamRot.Pitch)), -70.f, 70.f);
@@ -242,7 +253,7 @@ void ASunsetCityDirector::UpdateBody(float Dt)
 		if (APlayerController* PC = GetWorld()->GetFirstPlayerController()) PC->SetIgnoreMoveInput(false);
 	}
 	// nothing held and nothing playing: City Sample's own animation back
-	if (!Hold.IsValid() && !A->IsBusy()) EndBody();
+	if (!bShow && !A->IsBusy()) EndBody();
 }
 
 // Where this character's right hand holds a gun, worked out from the hand itself (its knuckles): the gun's barrel along the hand, its top

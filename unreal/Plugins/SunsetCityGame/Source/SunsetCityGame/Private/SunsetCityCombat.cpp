@@ -128,7 +128,9 @@ void ASunsetCityDirector::SelectWeapon(int32 Slot)
 	Cooldown = 0.25f;
 	static const TCHAR* Names[6] = { TEXT("Fists"), TEXT("Pistol"), TEXT("Submachine gun"), TEXT("Shotgun"), TEXT("Rocket launcher"), TEXT("Knife") };
 	Note(Names[Slot]);
-	if (Slot >= 1 && Slot <= 4) PlayAction(Slot == 1 ? TEXT("EquipPistol") : TEXT("EquipRifle"));
+	// the weapon drawn: its own move (the shotgun and the launcher, if they have none, the rifle's)
+	static const TCHAR* Draws[6] = { nullptr, TEXT("EquipPistol"), TEXT("EquipRifle"), TEXT("EquipShotgun"), TEXT("EquipRocket"), TEXT("EquipKnife") };
+	if (Draws[Slot]) PlayAction(Draws[Slot], (Slot == 3 || Slot == 4) ? TEXT("EquipRifle") : nullptr);
 	if (GConfig) GConfig->SetInt(TEXT("SunsetCity"), TEXT("Weapon"), Weapon, GGameUserSettingsIni);
 }
 
@@ -155,7 +157,9 @@ void ASunsetCityDirector::StartReload()
 	if (Mag[Weapon] >= G.MagSize) return;
 	if (Spare[Weapon] == 0) { Note(TEXT("No ammunition left for this one.")); return; }
 	Reload = G.ReloadTime;
-	PlayAction(Weapon == 1 ? TEXT("ReloadPistol") : Weapon == 3 ? TEXT("ReloadShotgun") : TEXT("ReloadRifle"));
+	// the gun's own reload, as long as the reload takes
+	static const TCHAR* Reloads[5] = { nullptr, TEXT("ReloadPistol"), TEXT("ReloadRifle"), TEXT("ReloadShotgun"), TEXT("ReloadRocket") };
+	PlayAction(Reloads[Weapon], Weapon == 4 ? TEXT("ReloadRifle") : nullptr, G.ReloadTime);
 }
 
 void ASunsetCityDirector::UpdateReload(float Real)
@@ -520,7 +524,7 @@ void ASunsetCityDirector::LaunchRocket()
 	if (Mag[4] <= 0) { StartReload(); return; }
 	--Mag[4];
 	Cooldown = Guns[4].Rate;
-	PlayAction(TEXT("FireRifle"));
+	PlayAction(TEXT("FireRocket"), TEXT("FireRifle"));
 	BodyShot(1.2f);
 	FVector Start, Dir;
 	AimTrace(Start, Dir, bAiming ? 0.f : 0.01f);
@@ -746,6 +750,12 @@ void ASunsetCityDirector::ToggleHostage()
 		if (UCapsuleComponent* Cap = C->GetCapsuleComponent()) Cap->SetCollisionEnabled(ECollisionEnabled::NoCollision);
 	}
 	Best->AttachToActor(PlayerPawn.Get(), FAttachmentTransformRules::KeepWorldTransform);
+	// held close in front, facing the same way, the left arm round their neck (the hostage holds in the Moves folder have them 30 cm ahead)
+	if (const USceneComponent* Grabbed = Best->GetRootComponent())
+	{
+		Best->SetActorRelativeLocation(FVector(30.0, 0.0, Grabbed->GetRelativeLocation().Z));
+		Best->SetActorRelativeRotation(FRotator::ZeroRotator);
+	}
 	Hostage = Best;
 	if (Weapon >= 2 && Weapon <= 4) { Weapon = 1; Reload = 0.f; }
 	Say(TEXT("HOSTAGE"), TEXT("The police will not shoot while you hold them.  T: let go"));

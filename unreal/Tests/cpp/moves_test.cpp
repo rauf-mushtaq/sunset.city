@@ -188,6 +188,22 @@ static void Reading()
 	Parts.replace(Parts.find("pelvis"), 6, "hips");
 	Check("other parts are not read", !ParseMove(Parts, M, Why), Why);
 	Check("an empty file is not read", !ParseMove("", M, Why), Why);
+
+	// what a hold says: how far it aims, what its ready frame moves, where the left hand holds the gun
+	std::string Hold = MoveText(2, "aim 0.4\nready arms\nlefthand 23 -1.5 3 0 2 0 1 0 0\n");
+	Hold.replace(Hold.find("mode upper"), 10, "mode hold");
+	Check("a hold is read with how far it aims, what its ready frame moves and where the left hand holds the gun",
+	      ParseMove(Hold, M, Why) && M.Mode == EMode::Hold && M.Aim == 0.4 && M.Ready == EReady::Arms && M.bLeftHand && M.LeftSpot.X == 23.0 &&
+	      M.LeftSpot.Y == -1.5 && std::fabs(M.LeftKnuckles.Y - 1.0) < 1e-12 && std::fabs(M.LeftSide.X - 1.0) < 1e-12, Why);
+	std::string Plain = MoveText(1);
+	Plain.replace(Plain.find("mode upper"), 10, "mode hold");
+	Check("a hold that says no more aims all the way, its one frame turned down when ready, with no left hand",
+	      ParseMove(Plain, M, Why) && M.Aim == 1.0 && M.Ready == EReady::Turned && !M.bLeftHand, Why);
+	Check("any other move does not aim unless it says so", ParseMove(MoveText(1), M, Why) && M.Aim == 0.0 && !M.bLeftHand, Why);
+	std::string Flinch = MoveText(1);
+	Flinch.replace(Flinch.find("mode upper"), 10, "mode torso");
+	Check("a flinch (the spine and the head only) is read", ParseMove(Flinch, M, Why) && M.Mode == EMode::Torso, Why);
+	Check("a left hand short of a number is not read", !ParseMove(MoveText(1, "lefthand 1 2 3\n"), M, Why) && Why.find("lefthand") != std::string::npos, Why);
 }
 
 static void Posing()
@@ -345,6 +361,94 @@ static void Posing()
 		      Mask[size_t(Index(B, "upperarm_r"))] && Mask[size_t(Index(B, "index_01_r"))] && Mask[size_t(Index(B, "upperarm_twist_01_r"))] &&
 		      !Mask[size_t(Index(B, "clavicle_r"))] && !Mask[size_t(Index(B, "hand_l"))] && !Mask[size_t(Index(B, "spine_05"))]);
 	}
+	// both arms, held ready: the spine and the head stay as they are
+	{
+		FRig R;
+		R.Build(B.Names, B.Parents, B.Ref(29), Why);
+		FFrame Out = RefFrame(R);
+		for (int Up : { UpperArmL, UpperArmR }) { Out.First[Up] = Fw; Out.Second[Up] = Upv; Out.First[Up + 1] = Fw; }
+		Out.First[Chest] = Unit(Fw + Rt);
+		Out.First[Head] = Unit(Fw + Rt);
+		FHow How;
+		How.bArmsOnly = true;
+		FPose P;
+		P.From(R, B.Ref(29));
+		Apply(R, P, Out, EMode::Hold, How);
+		Check("both arms alone, each forearm pointed forward",
+		      Degrees(P.At(Index(B, "hand_l")) - P.At(Index(B, "lowerarm_l")), InBody(R, Fw)) < 0.5 &&
+		      Degrees(P.At(Index(B, "hand_r")) - P.At(Index(B, "lowerarm_r")), InBody(R, Fw)) < 0.5);
+		Check("the chest and the head stay as they were", Length(P.At(Index(B, "upperarm_r")) - R.At(Index(B, "upperarm_r"))) < 1e-6 &&
+		      Length(P.At(Index(B, "head")) - R.At(Index(B, "head"))) < 1e-6 && Length(P.At(Index(B, "foot_l")) - R.At(Index(B, "foot_l"))) < 1e-6);
+		std::vector<char> Mask;
+		Changes(R, EMode::Hold, Mask, How);
+		Check("both arms alone change both arms and what is on them, not the collarbones or the spine",
+		      Mask[size_t(Index(B, "upperarm_l"))] && Mask[size_t(Index(B, "index_01_l"))] && Mask[size_t(Index(B, "hand_r"))] &&
+		      Mask[size_t(Index(B, "upperarm_twist_01_r"))] && !Mask[size_t(Index(B, "clavicle_l"))] && !Mask[size_t(Index(B, "spine_05"))] &&
+		      !Mask[size_t(Index(B, "head"))]);
+	}
+	// a flinch: the spine and the head bend, the arms go with the chest as they are
+	{
+		FRig R;
+		const std::vector<FXf> Local = B.Ref(41);
+		R.Build(B.Names, B.Parents, Local, Why);
+		FFrame Out = RefFrame(R);
+		Out.First[Chest] = Unit(Fw - Upv * 0.6);
+		Out.Second[Chest] = Unit(Upv + Fw * 0.6);
+		Out.First[UpperArmR] = Upv;          // (not for a flinch)
+		FPose P;
+		P.From(R, Local);
+		Apply(R, P, Out, EMode::Torso);
+		Check("a flinch bends the chest forward", Dot(P.At(Index(B, "neck_01")) - R.At(Index(B, "neck_01")), InBody(R, Fw)) > 5.0);
+		bool bSame = true;
+		for (const char* N : { "upperarm_r", "lowerarm_r", "hand_r", "upperarm_l", "hand_l" })
+		{
+			const FXf& A = P.Local[size_t(Index(B, N))];
+			const FXf& Was = Local[size_t(Index(B, N))];
+			bSame = bSame && Length(A.T - Was.T) < 1e-9 && std::fabs(std::fabs(A.R.X * Was.R.X + A.R.Y * Was.R.Y + A.R.Z * Was.R.Z + A.R.W * Was.R.W) - 1.0) < 1e-9;
+		}
+		Check("and leaves each arm as it was on the chest", bSame);
+	}
+	// the left hand put on the gun in the right hand
+	{
+		FRig R;
+		R.Build(B.Names, B.Parents, B.Ref(37), Why);
+		FFrame Out = RefFrame(R);
+		Out.First[UpperArmR] = Unit(Fw * 0.3 - Upv); Out.Second[UpperArmR] = Fw;
+		Out.First[LowerArmR] = Fw;
+		Out.First[HandR] = Fw; Out.Second[HandR] = Upv;
+		FPose P;
+		P.From(R, B.Ref(37));
+		Apply(R, P, Out, EMode::Hold);
+		const FVec RightHand = P.At(Index(B, "hand_r"));
+		const FVec Spot = Make(2.0, -12.0, 4.0), Kn = Unit(Make(0.2, 0.8, 0.5)), Sd = Make(1.0, 0.0, 0.0);          // (within reach)
+		Check("the left hand is put on the gun", ReachLeftHand(R, P, Spot, Kn, Sd));
+		FVec O, X, Y, Z;
+		GunNow(R, P, O, X, Y, Z);
+		Check("the gun's frame is square, its barrel along the hand", std::fabs(Dot(X, Y)) < 1e-9 && std::fabs(Dot(Y, Z)) < 1e-9 &&
+		      Degrees(X, InBody(R, Fw)) < 15.0, Str(X));
+		const FVec Hand = P.At(Index(B, "hand_l")), Knuckles = (P.At(Index(B, "index_01_l")) + P.At(Index(B, "pinky_01_l"))) * 0.5;
+		const FVec Palm = Hand + (Knuckles - Hand) * 0.55;
+		const FVec Want = O + X * Spot.X + Y * Spot.Y + Z * Spot.Z;
+		Check("its palm is where the gun says", Length(Palm - Want) < 0.05, Str(Palm) + " " + Str(Want));
+		const FVec KnWant = X * Kn.X + Y * Kn.Y + Z * Kn.Z;
+		Check("its knuckles point the way the gun says", Degrees(Knuckles - Hand, KnWant) < 0.5, std::to_string(Degrees(Knuckles - Hand, KnWant)));
+		const FVec Index1 = Flat(P.At(Index(B, "index_01_l")) - P.At(Index(B, "pinky_01_l")), Unit(Knuckles - Hand));
+		Check("its index finger is on the side the gun says", Degrees(Index1, Flat(X * Sd.X + Y * Sd.Y + Z * Sd.Z, Unit(KnWant))) < 1.0);
+		double Stretch = 0.0;
+		for (int I = 0; I < R.Num(); ++I)
+		{
+			const int Pa = R.Parents[size_t(I)];
+			if (Pa >= 0) Stretch = std::fmax(Stretch, std::fabs(Length(P.At(I) - P.At(Pa)) - Length(R.At(I) - R.At(Pa))));
+		}
+		Check("no bone is stretched, and the right hand stays where it was", Stretch < 0.01 && Length(P.At(Index(B, "hand_r")) - RightHand) < 1e-9,
+		      std::to_string(Stretch));
+		FPose Far = P;
+		ReachLeftHand(R, Far, Make(300.0, 0.0, 0.0), Kn, Sd);
+		const FVec Sh = Far.At(Index(B, "upperarm_l")), El = Far.At(Index(B, "lowerarm_l")), Wr = Far.At(Index(B, "hand_l"));
+		const FVec FarWant = O + X * 300.0;
+		Check("a gun too far away: the arm reaches straight out for it", Degrees(El - Sh, Wr - El) < 1.0 && Degrees(Wr - Sh, FarWant - Sh) < 1.0,
+		      std::to_string(Degrees(El - Sh, Wr - El)));
+	}
 	// a skeleton that is not a body
 	{
 		FRig R;
@@ -402,6 +506,23 @@ static void Shipped(const std::string& Dir, const std::vector<std::string>& File
 		}
 		Check((F + ": every frame poses (no joint lost, no bone stretched" + (M.Mode == EMode::Full ? ", a foot on the floor)" : ")")).c_str(),
 		      bFinite && bFloor && Stretch < 0.01, std::to_string(Stretch) + " cm");
+		// a hold with the left hand on the gun: it reaches it, aimed (and ready, if both hands hold it then)
+		if (M.Mode == EMode::Hold && M.bLeftHand)
+		{
+			double Miss = 0.0;
+			for (size_t K = 0; K < M.Frames.size() && K < (M.Ready == EReady::Arms ? 2u : 1u); ++K)
+			{
+				FPose P;
+				P.From(Rig, Local);
+				Apply(Rig, P, M.Frames[K], M.Mode);
+				ReachLeftHand(Rig, P, M.LeftSpot, M.LeftKnuckles, M.LeftSide);
+				FVec O, X, Y, Z;
+				GunNow(Rig, P, O, X, Y, Z);
+				const FVec Hand = P.At(Rig.Bone[HandL]), Knuckles = (P.At(Rig.IndexBone[0]) + P.At(Rig.PinkyBone[0])) * 0.5;
+				Miss = std::fmax(Miss, Length(Hand + (Knuckles - Hand) * 0.55 - (O + X * M.LeftSpot.X + Y * M.LeftSpot.Y + Z * M.LeftSpot.Z)));
+			}
+			Check((F + ": the left hand reaches where it holds the gun").c_str(), Miss < 1.0, std::to_string(Miss) + " cm");
+		}
 	}
 }
 
@@ -422,17 +543,28 @@ static int Preview(const char* MovePath, const char* OutPath)
 	std::ofstream Out(OutPath);
 	Out << "frame";
 	for (const std::string& N : B.Names) Out << ',' << N << "_f," << N << "_r," << N << "_u";
+	if (M.bLeftHand) Out << ",support_f,support_r,support_u";
 	Out << '\n';
-	const int Frames = M.Mode == EMode::Hold ? 20 : int(M.Frames.size());
+	const int Frames = int(M.Frames.size());
 	for (int K = 0; K < Frames; ++K)
 	{
 		FPose P;
 		P.From(Rig, Local);
-		Apply(Rig, P, Sample(M, double(K) / M.Fps), M.Mode);
+		Apply(Rig, P, M.Frames[size_t(K)], M.Mode);
+		// (the left hand on the gun as the game keeps it: aimed, and ready if both hands hold it then)
+		const bool bSupport = M.bLeftHand && (K == 0 || M.Ready == EReady::Arms);
+		if (bSupport) ReachLeftHand(Rig, P, M.LeftSpot, M.LeftKnuckles, M.LeftSide);
 		Out << K;
 		for (int I = 0; I < Rig.Num(); ++I)
 		{
 			const FVec V = P.At(I);
+			Out << ',' << Dot(V, Rig.Fwd) << ',' << Dot(V, Rig.Right) << ',' << Dot(V, Rig.Up);
+		}
+		if (M.bLeftHand)
+		{
+			FVec O, X, Y, Z;
+			GunNow(Rig, P, O, X, Y, Z);
+			const FVec V = O + X * M.LeftSpot.X + Y * M.LeftSpot.Y + Z * M.LeftSpot.Z;
 			Out << ',' << Dot(V, Rig.Fwd) << ',' << Dot(V, Rig.Right) << ',' << Dot(V, Rig.Up);
 		}
 		Out << '\n';

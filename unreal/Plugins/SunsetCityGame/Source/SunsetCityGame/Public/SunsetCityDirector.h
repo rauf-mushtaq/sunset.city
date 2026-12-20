@@ -276,16 +276,17 @@ private:
 	UObject* LyraAsset(const TCHAR* Key) const;
 	UAnimInstance* PlayerAnim() const;
 	void LoadMyMoves();
-	void PlayAction(const TCHAR* Key, const TCHAR* Fallback = nullptr);
+	void PlayAction(const TCHAR* Key, const TCHAR* Fallback = nullptr, float Seconds = 0.f);
 	void UpdateAnims(float Dt);
 	bool LyraGunModel(USkeletalMeshComponent* Hand);
 	USunsetArmedAnim* ArmedAnim() const;
 	void UpdateArmed();
 	void Disarm();
 
-	// moves made from videos, on the player (SunsetCityBody.cpp; the plugin's Moves folder): punches, kicks, the knife, the gun held and aimed
+	// Sunset City's own moves, on the player (SunsetCityBody.cpp; the plugin's Moves folder, made from videos and from key poses): punches,
+	// kicks, the knife, each weapon held, aimed, drawn, fired and reloaded, grenades thrown, hits taken
 	void LoadMoves();
-	bool PlayMove(const TCHAR* Group);
+	bool PlayMove(const TCHAR* Group, float Seconds = 0.f);
 	void UpdateBody(float Dt);
 	USunsetBodyAnim* BodyAnim() const;
 	USunsetBodyAnim* StartBody();

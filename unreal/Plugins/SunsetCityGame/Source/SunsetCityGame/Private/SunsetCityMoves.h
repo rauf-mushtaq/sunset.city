@@ -166,7 +166,13 @@ namespace SunsetMoves
 	// Parts given by one direction (the rest by two: along or forward, then the way it bends or up)
 	inline bool OneWay(int P) { return P == LowerArmL || P == LowerArmR || P == CalfL || P == CalfR; }
 
-	enum class EMode { Full, Upper, Hold };
+	// Full: the whole body. Upper: the spine, the head and the arms, over the legs as they go. Torso: the spine and the head only (the arms go
+	// with the chest as they are: a flinch while a gun is aimed). Hold: a gun held (the first frame aimed, the second low and ready).
+	enum class EMode { Full, Upper, Hold, Torso };
+
+	// What a hold's ready frame moves: Turned (a hold of one frame: that frame turned down, the right arm only), Right (the second frame's
+	// right arm), Arms (both arms) or None (nothing: the hold shows only while aiming).
+	enum class EReady { Turned, Right, Arms, None };
 
 	struct FFrame
 	{
@@ -179,6 +185,10 @@ namespace SunsetMoves
 		std::string Name;
 		double Fps = 30.0;
 		EMode Mode = EMode::Full;
+		double Aim = 0.0;                 // how far it turns to where the camera looks (0..1; its frames are aimed level and straight ahead)
+		EReady Ready = EReady::Turned;    // (holds)
+		bool bLeftHand = false;           // (holds) the left hand holds the gun: its palm at LeftSpot in the gun's frame (x along the barrel, y
+		FVec LeftSpot, LeftKnuckles, LeftSide;          // right, z up, from the right palm), its knuckles and index finger's side these ways
 		std::vector<FFrame> Frames;
 		double Length() const { return Frames.size() > 1 ? double(Frames.size() - 1) / Fps : 0.0; }
 	};
@@ -189,6 +199,7 @@ namespace SunsetMoves
 		Out = FMove();
 		size_t Pos = 0;
 		int Expect = -1, Line = 0;
+		bool bAimSaid = false;
 		while (Pos < Text.size())
 		{
 			size_t End = Text.find('\n', Pos);
@@ -203,7 +214,27 @@ namespace SunsetMoves
 			const std::string Rest = Sp == std::string::npos ? std::string() : L.substr(Sp + 1);
 			if (Key == "move") Out.Name = Rest;
 			else if (Key == "fps") Out.Fps = std::atof(Rest.c_str());
-			else if (Key == "mode") Out.Mode = Rest == "upper" ? EMode::Upper : Rest == "hold" ? EMode::Hold : EMode::Full;
+			else if (Key == "mode") Out.Mode = Rest == "upper" ? EMode::Upper : Rest == "hold" ? EMode::Hold : Rest == "torso" ? EMode::Torso : EMode::Full;
+			else if (Key == "aim") { Out.Aim = std::fmin(1.0, std::fmax(0.0, std::atof(Rest.c_str()))); bAimSaid = true; }
+			else if (Key == "ready") Out.Ready = Rest == "right" ? EReady::Right : Rest == "arms" ? EReady::Arms : Rest == "none" ? EReady::None : EReady::Turned;
+			else if (Key == "lefthand")
+			{
+				double V[9];
+				const char* C = Rest.c_str();
+				int N = 0;
+				for (; N < 9; ++N)
+				{
+					char* Next = nullptr;
+					V[N] = std::strtod(C, &Next);
+					if (Next == C) break;
+					C = Next;
+				}
+				if (N != 9) { Why = "line " + std::to_string(Line) + " (lefthand) has " + std::to_string(N) + " numbers, not 9"; return false; }
+				Out.bLeftHand = true;
+				Out.LeftSpot = Make(V[0], V[1], V[2]);
+				Out.LeftKnuckles = Unit(Make(V[3], V[4], V[5]), Make(1, 0, 0));
+				Out.LeftSide = Unit(Make(V[6], V[7], V[8]), Make(0, 0, 1));
+			}
 			else if (Key == "frames") Expect = std::atoi(Rest.c_str());
 			else if (Key == "parts")
 			{
@@ -238,6 +269,7 @@ namespace SunsetMoves
 		if (Out.Fps <= 0.0) { Why = "its frame rate is not above 0"; return false; }
 		if (Out.Frames.empty()) { Why = "it has no frames"; return false; }
 		if (Expect >= 0 && Expect != int(Out.Frames.size())) { Why = "it says " + std::to_string(Expect) + " frames but has " + std::to_string(Out.Frames.size()); return false; }
+		if (!bAimSaid) Out.Aim = Out.Mode == EMode::Hold ? 1.0 : 0.0;          // (a hold aims, unless it says otherwise)
 		return true;
 	}
 
@@ -435,10 +467,11 @@ namespace SunsetMoves
 
 	// How a move is put on. Aimed: up (Pitch above 0) or down, and to the right (Yaw above 0) or left, in radians; the head, the arms and
 	// the hands go all the way, the chest half. bOnlyRightArm: only the right arm and hand (the gun hand, held ready), the rest as it is.
+	// bArmsOnly: both arms and hands, the rest as it is.
 	struct FHow
 	{
 		double Pitch = 0.0, Yaw = 0.0;
-		bool bOnlyRightArm = false;
+		bool bOnlyRightArm = false, bArmsOnly = false;
 	};
 
 	// Poses Pose (which starts as the character's own) as the move's frame F. Full: the whole body, the feet put on the floor (or as high
@@ -460,12 +493,13 @@ namespace SunsetMoves
 			W1[P] = Turn(By, W1[P]);
 			W2[P] = Turn(By, W2[P]);
 		}
-		const bool bFull = Mode == EMode::Full && !How.bOnlyRightArm;
+		const bool bArmsOnly = How.bOnlyRightArm || How.bArmsOnly;
+		const bool bFull = Mode == EMode::Full && !bArmsOnly;
 
 		if (bFull) Pose.TurnBone(Rig, Rig.Bone[Pelvis], ToWanted(Rig, Pose, Pelvis, W1[Pelvis], W2[Pelvis]));
 
 		// the chest, shared out along the spine; the head along the neck
-		if (!How.bOnlyRightArm)
+		if (!bArmsOnly)
 		{
 			const FRot Q = ToWanted(Rig, Pose, Chest, W1[Chest], W2[Chest]);
 			const double Share = 1.0 / double(Rig.Spine.size());
@@ -484,6 +518,7 @@ namespace SunsetMoves
 			Pose.TurnBone(Rig, Rig.Bone[Mid], Between(Now, W1[Mid]));
 			Pose.TurnBone(Rig, Rig.Bone[Tip], ToWanted(Rig, Pose, Tip, W1[Tip], W2[Tip]));
 		};
+		if (Mode == EMode::Torso && !bArmsOnly) return;
 		if (!How.bOnlyRightArm) Limb(UpperArmL, LowerArmL, HandL);
 		Limb(UpperArmR, LowerArmR, HandR);
 		if (!bFull) return;
@@ -504,19 +539,32 @@ namespace SunsetMoves
 		Pose.MoveBone(Rig, Rig.Bone[Pelvis], Rig.Up * (Want - Lowest));
 	}
 
-	// Which bones a mode changes: all (Full), or the spine and all above it (Upper, Hold); with bOnlyRightArm, the right arm and all on it.
+	// Bone From and every bone that hangs from it, added to Mask (which has a place for every bone).
+	inline void MarkFrom(const FRig& Rig, int From, std::vector<char>& Mask)
+	{
+		if (From < 0) return;
+		for (int I = From; I < Rig.Num(); ++I)
+		{
+			const int Pa = Rig.Parents[size_t(I)];
+			if (I == From || (Pa >= 0 && Mask[size_t(Pa)])) Mask[size_t(I)] = 1;
+		}
+	}
+
+	// Which bones a mode changes: all (Full), or the spine and all above it (Upper, Hold, Torso); with bOnlyRightArm, the right arm and all
+	// on it; with bArmsOnly, both arms.
 	inline void Changes(const FRig& Rig, EMode Mode, std::vector<char>& Out, const FHow& How = FHow())
 	{
 		const int N = Rig.Num();
-		const bool bAll = Mode == EMode::Full && !How.bOnlyRightArm;
+		const bool bAll = Mode == EMode::Full && !How.bOnlyRightArm && !How.bArmsOnly;
 		Out.assign(size_t(N), bAll ? 1 : 0);
 		if (bAll) return;
-		const int From = How.bOnlyRightArm ? Rig.Bone[UpperArmR] : Rig.Spine.front();
-		for (int I = 0; I < N; ++I)
+		if (How.bOnlyRightArm || How.bArmsOnly)
 		{
-			const int Pa = Rig.Parents[size_t(I)];
-			Out[size_t(I)] = char(I == From || (Pa >= 0 && Out[size_t(Pa)]));
+			MarkFrom(Rig, Rig.Bone[UpperArmR], Out);
+			if (!How.bOnlyRightArm) MarkFrom(Rig, Rig.Bone[UpperArmL], Out);
+			return;
 		}
+		MarkFrom(Rig, Rig.Spine.front(), Out);
 	}
 
 	// Base blended towards Moved by Weight (0..1), for the bones in Mask.
@@ -546,6 +594,49 @@ namespace SunsetMoves
 		Top = Unit(Flat(S, Along));
 		const FVec Knuckles = (Rig.At(Rig.IndexBone[Side]) + Rig.At(Rig.PinkyBone[Side])) * 0.5;
 		Grip = P * (Length(Knuckles - Rig.At(H)) * 0.55);
+		return true;
+	}
+
+	// Where the gun in the right hand is now (as GunInHand puts it): its frame's middle (the right palm) and its ways (X along the barrel, Y
+	// its right, Z its top), in the character's space. False if the hand has no fingers to tell by.
+	inline bool GunNow(const FRig& Rig, const FPose& Pose, FVec& O, FVec& X, FVec& Y, FVec& Z)
+	{
+		FVec Along, Top, Grip;
+		if (!GunInHand(Rig, 1, Along, Top, Grip)) return false;
+		const FXf& H = Pose.Space[size_t(Rig.Bone[HandR])];
+		O = H.T + Turn(H.R, Mul(H.S, Grip));
+		X = Unit(Turn(H.R, Along));
+		Z = Unit(Flat(Turn(H.R, Top), X));
+		Y = Cross(Z, X);
+		return true;
+	}
+
+	// The left hand put on the gun in the right hand: its palm at Spot (in the gun's frame: x along the barrel, y right, z up, from the right
+	// palm), its knuckles and its index finger's side pointing Knuckles and Side (also the gun's), the arm bent to reach it with the elbow
+	// on the side it is on now. False if the hands have no fingers to tell by. (Too far away: the arm straight towards it.)
+	inline bool ReachLeftHand(const FRig& Rig, FPose& Pose, const FVec& Spot, const FVec& Knuckles, const FVec& Side)
+	{
+		FVec O, X, Y, Z;
+		if (!GunNow(Rig, Pose, O, X, Y, Z) || Rig.IndexBone[0] < 0 || Rig.PinkyBone[0] < 0) return false;
+		const FVec K = Unit(X * Knuckles.X + Y * Knuckles.Y + Z * Knuckles.Z, X);
+		const FVec S = Unit(Flat(X * Side.X + Y * Side.Y + Z * Side.Z, K), Z);
+		const int Ua = Rig.Bone[UpperArmL], La = Rig.Bone[LowerArmL], Hl = Rig.Bone[HandL];
+		const double Palm = Length((Rig.At(Rig.IndexBone[0]) + Rig.At(Rig.PinkyBone[0])) * 0.5 - Rig.At(Hl)) * 0.55;
+		const FVec Wrist = O + X * Spot.X + Y * Spot.Y + Z * Spot.Z - K * Palm;
+
+		const FVec Sh = Pose.At(Ua), El = Pose.At(La), Wr = Pose.At(Hl);
+		const double A = Length(El - Sh), B = Length(Wr - El);
+		if (A < 1e-3 || B < 1e-3) return false;
+		const FVec U = Unit(Wrist - Sh, Rig.Fwd);
+		const double D = std::fmin(A + B - 1e-3, std::fmax(std::fabs(A - B) + 1e-3, Length(Wrist - Sh)));
+		const FVec Pole = Unit(Flat(El - Sh, U), Unit(Flat(Rig.Up * -1.0, U), Rig.Right * -1.0));
+		const double Ca = std::fmin(1.0, std::fmax(-1.0, (A * A + D * D - B * B) / (2.0 * A * D)));
+		const double Sa = std::sqrt(std::fmax(0.0, 1.0 - Ca * Ca));
+		const FVec NewEl = Sh + (U * Ca + Pole * Sa) * A;
+		Pose.TurnBone(Rig, Ua, Between(Unit(El - Sh), Unit(NewEl - Sh)));
+		const FVec ElNow = Pose.At(La);
+		Pose.TurnBone(Rig, La, Between(Unit(Pose.At(Hl) - ElNow), Unit(Sh + U * D - ElNow)));
+		Pose.TurnBone(Rig, Hl, ToWanted(Rig, Pose, HandL, K, S));
 		return true;
 	}
 }

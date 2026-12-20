@@ -1,0 +1,441 @@
+#!/usr/bin/env python3
+"""Sunset City's own moves, made from key poses: punches, kicks, the knife, every gun held, drawn, fired and reloaded, grenades thrown,
+hits taken. Each is written into the plugin's Moves folder as the same kind of file unreal/tools/video_to_move.py makes from a video: which
+way each part of the body points, frame by frame (x forward, y right, z up), nothing about bone lengths. So the game plays them on any
+character's skeleton (SunsetCityMoves.h): City Sample's MetaHumans and anyone else.
+
+A move here is a list of key poses in time. A pose gives the hips' turn and how high they are, the chest's turn on the hips, the head's on
+the chest, where each hand is and which way it points, and where each foot is on the floor (or in the air, for a kick). Hands and feet are
+placed in the body's own frame: x forward, y right, z up, from the floor between the feet as the body stood at the start. The arms and the legs are bent to reach (two bones, the elbow or the knee pointing the way it is told), on a body
+of a MetaHuman's proportions. Between key poses, every number goes smoothly from one to the next (each key says how: eased, snapped, ...).
+
+    python3 unreal/tools/make_moves.py              all of them
+    python3 unreal/tools/make_moves.py Punch_Jab    only these
+    python3 unreal/tools/make_moves.py --list       their names
+    python3 unreal/tools/make_moves.py --check      whether the files are as it makes them now (the tests run this)
+
+Then unreal/tools/preview_moves.py draws them (a sheet of pictures, and a moving picture of each), to look at before the game is built.
+"""
+import math
+import os
+import sys
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+OUT = os.path.normpath(os.path.join(HERE, '..', 'Plugins', 'SunsetCityGame', 'Moves'))
+FPS = 30
+
+# ------------------------------------------------------------------------------------------------------------------------ arithmetic
+
+
+def add(a, b): return (a[0] + b[0], a[1] + b[1], a[2] + b[2])
+def sub(a, b): return (a[0] - b[0], a[1] - b[1], a[2] - b[2])
+def mul(a, s): return (a[0] * s, a[1] * s, a[2] * s)
+def dot(a, b): return a[0] * b[0] + a[1] * b[1] + a[2] * b[2]
+def cross(a, b): return (a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0])
+def length(a): return math.sqrt(dot(a, a))
+
+
+def unit(a, otherwise=(1.0, 0.0, 0.0)):
+    n = length(a)
+    return mul(a, 1.0 / n) if n > 1e-9 else otherwise
+
+
+def flat(a, axis):
+    """a without its part along axis (a unit vector)"""
+    return sub(a, mul(axis, dot(a, axis)))
+
+
+def lerp(a, b, t):
+    if isinstance(a, (int, float)):
+        return a + (b - a) * t
+    return tuple(lerp(x, y, t) for x, y in zip(a, b))
+
+
+# A turn is a 3x3 matrix as its three columns: where x (forward), y (right) and z (up) go.
+def turn_yaw(deg):
+    """to the right (forward goes towards +y)"""
+    a = math.radians(deg)
+    return ((math.cos(a), math.sin(a), 0.0), (-math.sin(a), math.cos(a), 0.0), (0.0, 0.0, 1.0))
+
+
+def turn_pitch(deg):
+    """up (forward goes towards +z)"""
+    a = math.radians(deg)
+    return ((math.cos(a), 0.0, math.sin(a)), (0.0, 1.0, 0.0), (-math.sin(a), 0.0, math.cos(a)))
+
+
+def turn_roll(deg):
+    """leaning to the right (up goes towards +y)"""
+    a = math.radians(deg)
+    return ((1.0, 0.0, 0.0), (0.0, math.cos(a), -math.sin(a)), (0.0, math.sin(a), math.cos(a)))
+
+
+def apply(m, v):
+    return add(add(mul(m[0], v[0]), mul(m[1], v[1])), mul(m[2], v[2]))
+
+
+def compose(a, b):
+    """a after b"""
+    return (apply(a, b[0]), apply(a, b[1]), apply(a, b[2]))
+
+
+def ypr(yaw, pitch, roll):
+    return compose(turn_yaw(yaw), compose(turn_pitch(pitch), turn_roll(roll)))
+
+
+def about(axis, deg, v):
+    """v turned about a unit axis (by the right hand's rule in these numbers)"""
+    a = math.radians(deg)
+    c, s = math.cos(a), math.sin(a)
+    return add(add(mul(v, c), mul(cross(axis, v), s)), mul(axis, dot(axis, v) * (1 - c)))
+
+
+# ------------------------------------------------------------------------------------------------------------------------ the body
+
+# A MetaHuman's proportions (cm), standing: the same as the made-up skeleton in unreal/Tests/cpp/moves_test.cpp.
+UPPER_ARM, FOREARM, HAND = 28.3, 25.5, 8.5
+THIGH, CALF = 42.0, 41.0
+PELVIS_Z = 95.0                      # the hips' middle, standing straight
+HIP = (0.0, 10.0, -3.0)              # each hip joint from the hips' middle (y: + right)
+CHEST_UP = 30.0                      # the chest's turning point above the hips' middle (the middle of the spine)
+SHOULDER = (0.0, 17.0, 22.0)         # each shoulder from the chest's turning point
+NECK_UP = 28.0
+ANKLE_Z = 9.0                        # the ankle over the floor, the foot flat
+PALM = HAND * 0.55                   # where the palm holds a grip, along the hand from the wrist (the game's GunInHand)
+GRIP_TILT = math.atan(0.2)           # a gun's barrel is along the hand turned a little towards the index finger (GunInHand)
+
+
+def two_bone(root, target, a, b, pole):
+    """the middle joint for a limb from root reaching target (bones a and b long), bent the way pole points; and where the end got to"""
+    to = sub(target, root)
+    d = length(to)
+    u = unit(to, (0.0, 0.0, -1.0))
+    d = max(abs(a - b) + 0.01, min(a + b - 0.01, d))
+    n = unit(flat(pole, u), unit(flat((0.0, 0.0, -1.0), u), (1.0, 0.0, 0.0)))
+    ca = max(-1.0, min(1.0, (a * a + d * d - b * b) / (2 * a * d)))
+    sa = math.sqrt(max(0.0, 1 - ca * ca))
+    mid = add(root, mul(add(mul(u, ca), mul(n, sa)), a))
+    end = add(root, mul(u, d))
+    return mid, end
+
+
+class Pose:
+    """One key pose. Angles in degrees; places in cm. Every number has a default, so a key gives only what it changes from the last one."""
+    FIELDS = {
+        # the hips: turned (to the right, up, leaning right) and moved (forward, right, up) from standing over the middle of the feet
+        'hips': (0.0, 0.0, 0.0), 'hips_at': (0.0, 0.0, -2.0),
+        # the chest on the hips, the head on the chest
+        'chest': (0.0, 0.0, 0.0), 'head': (0.0, 0.0, 0.0),
+        # each hand: where the wrist is, which way the knuckles point and which way the index finger's side is (the thumb's side); and
+        # which way the elbow points
+        'r_hand': (6.0, 22.0, 94.0), 'r_dir': (0.15, 0.2, -1.0), 'r_side': (1.0, 0.0, 0.0), 'r_elbow': (-1.0, 0.3, 0.0),
+        'l_hand': (6.0, -22.0, 94.0), 'l_dir': (0.15, -0.2, -1.0), 'l_side': (1.0, 0.0, 0.0), 'l_elbow': (-1.0, -0.3, 0.0),
+        # each foot: where the ankle is (on the floor: forward, right, how high), which way the toes point (turned right, up) and which way
+        # the knee points (turned right from the toes, up from level)
+        'r_foot': (0.0, 11.0, ANKLE_Z), 'r_toes': (8.0, 0.0), 'r_knee': (0.0, 0.0),
+        'l_foot': (0.0, -11.0, ANKLE_Z), 'l_toes': (-8.0, 0.0), 'l_knee': (0.0, 0.0),
+    }
+
+    def __init__(self, **kw):
+        for k in kw:
+            if k not in self.FIELDS and k not in ('t', 'ease'):
+                raise KeyError(k)
+        self.values = kw
+
+    def filled(self, before):
+        v = dict(before)
+        v.update({k: x for k, x in self.values.items() if k in self.FIELDS})
+        return v
+
+
+PARTS = ['pelvis', 'chest', 'head', 'upperarm_l', 'lowerarm_l', 'hand_l', 'upperarm_r', 'lowerarm_r', 'hand_r',
+         'thigh_l', 'calf_l', 'foot_l', 'thigh_r', 'calf_r', 'foot_r']
+
+
+def solve(v):
+    """A pose's numbers, as each part's two directions (and the joints' places, for drawing)."""
+    hips = ypr(*v['hips'])
+    mid = add((0.0, 0.0, PELVIS_Z), v['hips_at'])
+    chest = compose(hips, ypr(*v['chest']))
+    head = compose(chest, ypr(*v['head']))
+    pivot = add(mid, apply(hips, (0.0, 0.0, CHEST_UP)))
+    out, at = {}, {'pelvis': mid, 'pivot': pivot, 'neck': add(pivot, apply(chest, (0.0, 0.0, NECK_UP)))}
+    at['head'] = add(at['neck'], apply(head, (2.0, 0.0, 12.0)))
+    out['pelvis'] = (hips[0], hips[2])
+    out['chest'] = (chest[0], chest[2])
+    out['head'] = (head[0], head[2])
+
+    for s, sign in (('l', -1.0), ('r', 1.0)):
+        shoulder = add(pivot, apply(chest, (SHOULDER[0], SHOULDER[1] * sign, SHOULDER[2])))
+        wanted = v[s + '_hand']
+        pole = v[s + '_elbow']
+        elbow, wrist = two_bone(shoulder, wanted, UPPER_ARM, FOREARM, pole)
+        at['miss_hand_' + s] = length(sub(wanted, wrist))
+        upper = unit(sub(elbow, shoulder))
+        fore = unit(sub(wrist, elbow))
+        bend = flat(fore, upper)
+        upper2 = unit(bend) if length(bend) > 0.05 else unit(flat(mul(pole, -1.0), upper), (1.0, 0.0, 0.0))
+        hand = unit(v[s + '_dir'])
+        side = unit(flat(v[s + '_side'], hand), unit(flat((0.0, 0.0, 1.0), hand)))
+        out['upperarm_' + s] = (upper, upper2)
+        out['lowerarm_' + s] = (fore, None)
+        out['hand_' + s] = (hand, side)
+        at['shoulder_' + s], at['elbow_' + s], at['wrist_' + s] = shoulder, elbow, wrist
+        at['knuckles_' + s] = add(wrist, mul(hand, HAND))
+
+        hip = add(mid, apply(hips, (HIP[0], HIP[1] * sign, HIP[2])))
+        ankle = v[s + '_foot']
+        toes_yaw, toes_pitch = v[s + '_toes']
+        toes = apply(ypr(toes_yaw, toes_pitch, 0.0), (1.0, 0.0, 0.0))
+        sole = apply(ypr(toes_yaw, toes_pitch, 0.0), (0.0, 0.0, 1.0))
+        k_yaw, k_up = v[s + '_knee']
+        knee_dir = apply(ypr(toes_yaw + k_yaw, k_up, 0.0), (1.0, 0.0, 0.0))
+        knee, got = two_bone(hip, ankle, THIGH, CALF, knee_dir)
+        at['miss_foot_' + s] = length(sub(ankle, got))
+        ankle = got
+        thigh = unit(sub(knee, hip))
+        calf = unit(sub(ankle, knee))
+        fold = flat(calf, thigh)
+        thigh2 = unit(fold) if length(fold) > 0.05 else unit(flat(mul(knee_dir, -1.0), thigh), (-1.0, 0.0, 0.0))
+        out['thigh_' + s] = (thigh, thigh2)
+        out['calf_' + s] = (calf, None)
+        out['foot_' + s] = (toes, sole)
+        at['hip_' + s], at['knee_' + s], at['ankle_' + s] = hip, knee, ankle
+        at['toe_' + s] = add(ankle, add(mul(toes, 14.0), mul(sole, -7.0)))
+    return out, at
+
+
+# ------------------------------------------------------------------------------------------------------------------------ easing
+
+def ease(kind, t):
+    t = max(0.0, min(1.0, t))
+    if kind == 'linear':
+        return t
+    if kind == 'in':           # slow, then fast (a wind-up into a strike)
+        return t * t * t
+    if kind == 'out':          # fast, then slow (a strike landing, a recoil)
+        return 1 - (1 - t) ** 3
+    if kind == 'snap':         # very fast out (a punch)
+        return 1 - (1 - t) ** 5
+    if kind == 'hold':         # stays, then jumps at the end
+        return 0.0 if t < 1.0 else 1.0
+    return t * t * (3 - 2 * t)  # 'smooth'
+
+
+class Move:
+    """mode: full (the whole body), upper (the spine, the head and the arms, over the legs as they go), torso (the spine and the head only:
+    the arms go with the chest as they are) or hold (a gun held: the first frame aimed, the second low and ready). aim: how far the move
+    turns to where the camera looks (0..1; its frames are aimed level and straight ahead). ready (holds): what the ready frame moves, right
+    (the right arm), arms (both) or none (nothing: only the aimed frame, while aiming). lefthand (holds): the gun the left hand holds, where
+    SUPPORT says (the game keeps it there wherever the gun goes)."""
+    def __init__(self, name, what, mode='full', aim=None, ready=None, lefthand=None, keys=(), hold_frames=None):
+        self.name, self.what, self.mode, self.aim, self.ready, self.lefthand = name, what, mode, aim, ready, lefthand
+        self.keys = list(keys)
+        self.hold_frames = hold_frames
+
+    def frames(self):
+        """every frame's numbers, from the keys (each key: t in seconds, and how it is reached: ease)"""
+        if self.hold_frames is not None:
+            values = []
+            v = dict(Pose.FIELDS)
+            for k in self.hold_frames:
+                v = k.filled(v)
+                values.append(dict(v))
+            return values
+        filled, v = [], dict(Pose.FIELDS)
+        for k in self.keys:
+            v = k.filled(v)
+            filled.append((k.values.get('t', 0.0), k.values.get('ease', 'smooth'), dict(v)))
+        end = filled[-1][0]
+        n = int(round(end * FPS)) + 1
+        out = []
+        for i in range(n):
+            t = i / FPS
+            j = 0
+            while j + 1 < len(filled) and filled[j + 1][0] <= t:
+                j += 1
+            if j + 1 >= len(filled):
+                out.append(filled[-1][2])
+                continue
+            t0, _, a = filled[j]
+            t1, kind, b = filled[j + 1]
+            s = ease(kind, (t - t0) / max(1e-6, t1 - t0))
+            out.append({f: lerp(a[f], b[f], s) for f in Pose.FIELDS})
+        return out
+
+    def text(self):
+        lines = ['# Sunset City move %s: %s. Made from key poses by unreal/tools/make_moves.py: which way each part of the body points'
+                 % (self.name, self.what),
+                 '# (x forward, y right, z up, as the body faced at the start).',
+                 'move ' + self.name, 'fps %d' % FPS, 'mode ' + self.mode]
+        if self.aim is not None:
+            lines.append('aim %.2f' % self.aim)
+        if self.ready:
+            lines.append('ready ' + self.ready)
+        if self.lefthand:
+            spot, knuckles, side = SUPPORT[self.lefthand]
+            lines.append('lefthand ' + ' '.join('%.3f' % x for x in list(spot) + list(unit(knuckles)) + list(unit(side))))
+        frames = self.frames()
+        lines.append('frames %d' % len(frames))
+        lines.append('parts ' + ' '.join(PARTS))
+        for v in frames:
+            parts, _ = solve(v)
+            nums = [0.0]
+            for p in PARTS:
+                a, b = parts[p]
+                nums += list(a) + (list(b) if b is not None else [0.0, 0.0, 0.0])
+            lines.append('f ' + ' '.join('%.3f' % (0.0 if abs(x) < 0.0005 else x) for x in nums))
+        return '\n'.join(lines) + '\n'
+
+
+# ------------------------------------------------------------------------------------------------------------------------ guns in hand
+
+def gun_hand(barrel, top):
+    """the hand's knuckles' way and its index finger's side, for a gun whose barrel and top point these ways (the game puts the barrel along
+    the hand turned a little towards the index finger: GunInHand)"""
+    a = unit(barrel)
+    t = unit(flat(top, a))
+    c, s = math.cos(GRIP_TILT), math.sin(GRIP_TILT)
+    return sub(mul(a, c), mul(t, s)), add(mul(a, s), mul(t, c))
+
+
+def wrist_for(palm, knuckles):
+    """the wrist, for the palm (where a gun's grip is) to be at palm"""
+    return sub(palm, mul(unit(knuckles), PALM))
+
+
+def held(palm, barrel=(1, 0, 0), top=(0, 0, 1)):
+    """the right hand holding a gun's grip at palm, the barrel and the top of the gun pointing these ways"""
+    k, s = gun_hand(barrel, top)
+    return {'r_hand': wrist_for(palm, k), 'r_dir': k, 'r_side': s}
+
+
+# Where the left hand holds each two-handed gun, in the gun's own frame (x along the barrel, y right, z up, from the middle of the right palm):
+# the palm's place, the way its knuckles point and its index finger's side. The game does the same (SunsetCityBody.cpp keeps the left hand
+# there while the gun is held).
+SUPPORT = {
+    'Pistol': ((1.0, -3.4, -1.6), (0.35, 0.55, 0.75), (1.0, 0.0, 0.0)),
+    'SMG': ((23.0, -1.5, 3.0), (0.25, 0.75, 0.6), (1.0, 0.0, 0.0)),
+    'Shotgun': ((29.0, -1.4, 1.8), (0.25, 0.75, 0.6), (1.0, 0.0, 0.0)),
+    'Rocket': ((18.0, -2.0, 6.5), (0.25, 0.75, 0.6), (1.0, 0.0, 0.0)),
+}
+
+
+def gun_frame(palm, barrel, top):
+    a = unit(barrel)
+    t = unit(flat(top, a))
+    r = cross(t, a)
+    return palm, a, r, t
+
+
+def on_gun(palm, barrel, top, v, point=True):
+    """a place (or, point False, a way) on the gun, from its own frame (x along the barrel, y right, z up, from the right palm)"""
+    o, a, r, t = gun_frame(palm, barrel, top)
+    w = add(add(mul(a, v[0]), mul(r, v[1])), mul(t, v[2]))
+    return add(o, w) if point else w
+
+
+def left_at(spot, knuckles, side, palm, barrel=(1, 0, 0), top=(0, 0, 1)):
+    """the left hand's palm at spot on the gun (its own frame), its knuckles and index finger's side pointing these ways (also its own)"""
+    at = on_gun(palm, barrel, top, spot)
+    k = unit(on_gun(palm, barrel, top, knuckles, False))
+    return {'l_hand': wrist_for(at, k), 'l_dir': k, 'l_side': on_gun(palm, barrel, top, side, False)}
+
+
+def left_on(gun, palm, barrel=(1, 0, 0), top=(0, 0, 1), slide=0.0):
+    """the left hand where it holds the gun (the right hand's palm at palm, the barrel and top pointing these ways); slide: that far
+    further along the barrel (a pump pulled back: below 0)"""
+    spot, k, s = SUPPORT[gun]
+    return left_at((spot[0] + slide, spot[1], spot[2]), k, s, palm, barrel, top)
+
+
+def both(gun, palm, barrel=(1, 0, 0), top=(0, 0, 1), **more):
+    d = held(palm, barrel, top)
+    d.update(left_on(gun, palm, barrel, top))
+    d.update(more)
+    return d
+
+
+def at_chest(values, offset):
+    """a place given from the chest's turning point in the chest's own frame (x out of the chest, y to its right, z up the spine), in the
+    body's frame, for a pose given as Pose fields (the rest as they stand)"""
+    v = dict(Pose.FIELDS)
+    v.update(values)
+    _, at = solve(v)
+    chest = compose(ypr(*v['hips']), ypr(*v['chest']))
+    return add(at['pivot'], apply(chest, offset))
+
+
+def at_chest_way(values, way):
+    """a way given in the chest's own frame, in the body's frame"""
+    v = dict(Pose.FIELDS)
+    v.update(values)
+    return apply(compose(ypr(*v['hips']), ypr(*v['chest'])), way)
+
+
+def k(t, ease='smooth', **kw):
+    kw.update({'t': t, 'ease': ease})
+    return Pose(**kw)
+
+
+MOVES = []
+
+
+def move(name, what, keys=(), **kw):
+    MOVES.append(Move(name, what, keys=keys, **kw))
+
+
+import make_moves_book  # noqa: E402  (the moves themselves)
+
+make_moves_book.book(sys.modules[__name__])
+
+
+def main(argv):
+    if '--check' in argv:
+        # what would be written now is what is in the folder (a move changed here and not made again, or made and not changed here)
+        stale = []
+        for m in MOVES:
+            path = os.path.join(OUT, m.name + '.txt')
+            try:
+                with open(path, newline='') as f:
+                    have = f.read()
+            except OSError:
+                have = None
+            if have != m.text():
+                stale.append(m.name)
+        if stale:
+            print('not as make_moves.py makes them now (run it again): ' + ' '.join(stale))
+            return 1
+        return 0
+    if '--list' in argv:
+        for m in MOVES:
+            print('%-22s %-6s %5.2f s  %s' % (m.name, m.mode, (len(m.frames()) - 1) / FPS, m.what))
+        return 0
+    want = [a for a in argv if not a.startswith('-')]
+    names = {m.name for m in MOVES}
+    for w in want:
+        if w not in names:
+            print('no move called', w)
+            return 1
+    os.makedirs(OUT, exist_ok=True)
+    for m in MOVES:
+        if want and m.name not in want:
+            continue
+        # a hand or a foot that cannot reach where it is told (more than a little): said, so the key can be put right
+        worst = {}
+        for i, v in enumerate(m.frames()):
+            _, at = solve(v)
+            for part in ('hand_l', 'hand_r', 'foot_l', 'foot_r'):
+                if at['miss_' + part] > worst.get(part, (2.0, 0))[0]:
+                    worst[part] = (at['miss_' + part], i)
+        for part, (miss, i) in sorted(worst.items()):
+            print('  %s: the %s is %.0f cm short of where it is told (frame %d)' % (m.name, part.replace('_', ' '), miss, i))
+        path = os.path.join(OUT, m.name + '.txt')
+        with open(path, 'w', newline='\n') as f:
+            f.write(m.text())
+        print('%s (%d frames)' % (os.path.relpath(path, os.path.join(HERE, '..', '..')), len(m.frames())))
+    return 0
+
+
+if __name__ == '__main__':
+    sys.exit(main(sys.argv[1:]))

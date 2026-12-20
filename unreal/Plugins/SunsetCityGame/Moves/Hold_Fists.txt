@@ -1,0 +1,10 @@
+# Sunset City move Hold_Fists: the fists up, ready to fight (while aiming with no weapon). Made from key poses by unreal/tools/make_moves.py: which way each part of the body points
+# (x forward, y right, z up, as the body faced at the start).
+move Hold_Fists
+fps 30
+mode hold
+aim 0.00
+ready none
+frames 1
+parts pelvis chest head upperarm_l lowerarm_l hand_l upperarm_r lowerarm_r hand_r thigh_l calf_l foot_l thigh_r calf_r foot_r
+f 0.000 1.000 0.000 0.000 0.000 0.000 1.000 0.936 0.341 -0.087 0.082 0.030 0.996 0.988 -0.003 -0.151 0.151 0.030 0.988 0.343 -0.126 -0.931 0.853 0.456 0.252 0.419 0.427 0.801 0.000 0.000 0.000 0.241 0.097 0.966 -0.970 0.024 0.240 0.409 0.092 -0.908 0.826 -0.461 0.325 0.331 -0.402 0.854 0.000 0.000 0.000 0.241 -0.097 0.966 -0.970 -0.024 0.240 0.213 -0.042 -0.976 -0.967 0.133 -0.217 -0.218 0.019 -0.976 0.000 0.000 0.000 0.990 -0.139 0.000 0.000 0.000 1.000 0.213 0.042 -0.976 -0.967 -0.133 -0.217 -0.218 -0.019 -0.976 0.000 0.000 0.000 0.990 0.139 0.000 0.000 0.000 1.000

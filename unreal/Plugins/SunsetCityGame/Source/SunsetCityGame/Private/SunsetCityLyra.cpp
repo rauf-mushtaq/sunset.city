@@ -171,9 +171,9 @@ namespace SunsetLyra
 	}
 }
 
-void ASunsetCityDirector::PlayAction(const TCHAR* Key, const TCHAR* Fallback)
+void ASunsetCityDirector::PlayAction(const TCHAR* Key, const TCHAR* Fallback, float Seconds)
 {
-	if (PlayMove(Key)) return;          // (a move made from a video: SunsetCityBody.cpp)
+	if (PlayMove(Key, Seconds) || (Fallback && PlayMove(Fallback, Seconds))) return;          // (Sunset City's own moves: SunsetCityBody.cpp)
 	UAnimSequenceBase* Anim = Cast<UAnimSequenceBase>(LyraAsset(Key));
 	if (!Anim && Fallback) Anim = Cast<UAnimSequenceBase>(LyraAsset(Fallback));
 	if (!Anim || !PlayerCanUse(Anim) || BodyAnim()) return;          // (made for another skeleton, it would twist the arms)

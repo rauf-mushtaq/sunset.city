@@ -1,9 +1,10 @@
-// The player's body while a move made from a video plays, or while a gun is in hand (SunsetCityBody.cpp says when).
+// The player's body while one of Sunset City's moves plays, or while a weapon is in hand (SunsetCityBody.cpp says when).
 //
 // City Sample's own animation still moves the body: it runs on a hidden copy of the character's mesh (the "driver"), and its pose is
 // taken from there each frame. The moves are put on over it (SunsetCityMoves.h turns the character's own bones so that each part of the
-// body points the way it did in the video): a punch, a kick or the knife with the whole body; the gun held ready (the right arm) or aimed
-// where the camera looks (the arms, the chest and the head); and the kick of a shot. Written in C++, with no animation blueprint.
+// body points the way the move says): a punch, a kick or the knife with the whole body; a reload, a throw or a draw with the upper body; a
+// flinch with the spine and the head; the weapon held low and ready (the arms) or aimed where the camera looks (the arms, the chest and the
+// head), the left hand kept on the gun wherever it goes; and the kick of a shot. Written in C++, with no animation blueprint.
 #pragma once
 
 #include "CoreMinimal.h"
@@ -43,9 +44,9 @@ struct FSunsetBodyProxy : public FAnimInstanceProxy
 	TArray<FTransform> Driven;              // the driver's pose this frame (each bone in the mesh's space)
 	TArray<FTransform> TakeOverPose;        // the pose the character had when this took over, blended away over the first moments
 	float TakeOverAlpha = 0.f;
-	TSharedPtr<const SunsetMoves::FMove> PlayingMove, FadingMove, HoldMove;
+	TSharedPtr<const SunsetMoves::FMove> PlayingMove, FadingMove, HoldMove, OldHold;          // (OldHold: the hold before, blended away)
 	float MoveTime = 0.f, MoveSpeed = 1.f, OldTime = 0.f, OldSpeed = 1.f, OldWeight = 0.f;
-	float HoldAlpha = 0.f, AimAlpha = 0.f, Pitch = 0.f, Yaw = 0.f, Kick = 0.f;
+	float HoldAlpha = 0.f, OldHoldAlpha = 0.f, AimAlpha = 0.f, Pitch = 0.f, Yaw = 0.f, Kick = 0.f;
 };
 
 UCLASS(Transient, NotBlueprintable)
@@ -57,7 +58,7 @@ public:
 	// set by the director, on the game thread
 	TWeakObjectPtr<USkeletalMeshComponent> Driver;        // the hidden mesh City Sample's own animation runs on
 	TSharedPtr<const SunsetMoves::FRig> Rig;
-	TSharedPtr<const SunsetMoves::FMove> HoldPose;        // the gun held (PistolAim): low and ready, or aimed
+	TSharedPtr<const SunsetMoves::FMove> HoldPose;        // the weapon held (Hold_Pistol, ...): low and ready, or aimed
 	bool bHolding = false, bAimed = false;
 	float AimPitch = 0.f, AimYaw = 0.f;                   // (radians: up, and to the right of the way the body faces)
 
