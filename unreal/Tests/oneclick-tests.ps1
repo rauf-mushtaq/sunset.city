@@ -60,6 +60,39 @@ try {
     Remove-Item -LiteralPath $cs2 -Recurse -Force
     Check 'the editor target is CitySampleEditor (not CitySampleCookedEditor)' ((Get-EditorTarget $cs) -eq 'CitySampleEditor') (Get-EditorTarget $cs)
 
+    Write-Host 'finding Unreal Engine'
+    $epic = Join-Path $tmp 'Epic Games'
+    function New-FakeEngine([string]$Name, [string]$Version, [string]$Tool) {
+        $r = Join-Path $epic $Name
+        New-Item -ItemType Directory -Force -Path (Join-Path $r 'Engine\Binaries\Win64'), (Join-Path $r 'Engine\Build\BatchFiles') | Out-Null
+        Set-Content -LiteralPath (Join-Path $r 'Engine\Binaries\Win64\UnrealEditor.exe') -Value 'x'
+        if ($Version) { $p = $Version.Split('.'); Set-Content -LiteralPath (Join-Path $r 'Engine\Build\Build.version') -Value ('{ "MajorVersion": ' + $p[0] + ', "MinorVersion": ' + $p[1] + ', "PatchVersion": ' + $p[2] + ' }') }
+        if ($Tool) { Set-Content -LiteralPath (Join-Path $r ('Engine\Build\BatchFiles\' + $Tool)) -Value '@echo off' }
+        return $r
+    }
+    $e56 = New-FakeEngine 'UE_5.6' '5.6.1' 'Build.bat'
+    $e59 = New-FakeEngine 'UE_5.9' '5.9.0' 'Build.bat'
+    $e58 = New-FakeEngine 'UE_5.8' '' 'RunUBT.bat'          # (no Build.version, and only RunUBT.bat)
+    $half = New-FakeEngine 'UE_5.7' '5.7.0' ''          # (half installed: nothing to build with)
+    $all = @(Find-Engines @($e56))
+    $names = @($all | ForEach-Object { Split-Path -Leaf $_.Root })
+    Check 'an engine next to one that is known of is found too (one the launcher''s list does not have)' ($names -contains 'UE_5.9') ($names -join ', ')
+    Check 'the newest first; one without Build.version goes by its folder''s name; one with nothing to build with is left out' (($names -join ',') -eq 'UE_5.9,UE_5.8,UE_5.6') ($names -join ', ')
+    Check 'its version is read' ([string]$all[0].Version -eq '5.9.0' -and [string]$all[1].Version -eq '5.8.0') (($all | ForEach-Object { [string]$_.Version }) -join ', ')
+    Check 'the build goes through Build.bat, else RunUBT.bat' ((Get-EngineBuildTool $e59) -like '*Build.bat' -and (Get-EngineBuildTool $e58) -like '*RunUBT.bat' -and -not (Get-EngineBuildTool $half))
+    $realFind = ${function:Find-Engines}
+    $script:AllEngines = $all
+    ${function:Find-Engines} = { param([string[]]$Extra) return @($script:AllEngines) }          # (only the made-up ones: not any on this machine)
+    Check 'the one City Sample was made for is used (5.9)' ((Get-Engine $tmp '5.9').Root -eq $e59) ((Get-Engine $tmp '5.9').Root)
+    Check 'the one City Sample was made for is used, even when it is not the newest (5.6)' ((Get-Engine $tmp '5.6').Root -eq $e56) ((Get-Engine $tmp '5.6').Root)
+    Check 'one the player chose is used whatever City Sample was made for' ((Get-Engine $tmp '5.9' ($e56 + '\')).Root -eq $e56) ((Get-Engine $tmp '5.9' $e56).Root)
+    Check 'one chosen that is not there any more: back to the one City Sample was made for' ((Get-Engine $tmp '5.9' (Join-Path $epic 'UE_5.4')).Root -eq $e59)
+    Check 'a version not on the PC: the newest' ((Get-Engine $tmp '5.10').Root -eq $e59)
+    ${function:Find-Engines} = $realFind
+    Check 'an engine is known from its folder, its Engine folder, or its UnrealEditor.exe' ((Resolve-EngineRoot $e59) -eq $e59 -and (Resolve-EngineRoot (Join-Path $e59 'Engine')) -eq $e59 -and (Resolve-EngineRoot (Join-Path $e59 'Engine\Binaries\Win64\UnrealEditor.exe')) -eq $e59) (Resolve-EngineRoot (Join-Path $e59 'Engine\Binaries\Win64\UnrealEditor.exe'))
+    Check 'City Sample''s folder or its .uproject is not an engine' (-not (Resolve-EngineRoot $cs) -and -not (Resolve-EngineRoot $up) -and -not (Resolve-EngineRoot ''))
+    Remove-Item -LiteralPath $epic -Recurse -Force
+
     Write-Host 'the project''s settings'
     $c1 = @(Set-ProjectRendering $cs)
     $text = [IO.File]::ReadAllLines($ini)

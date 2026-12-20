@@ -332,36 +332,103 @@ function Get-EngineVersion([string]$Root) {
     try {
         $v = Get-Content -Raw -LiteralPath (Join-Path $Root 'Engine\Build\Build.version') -ErrorAction Stop | ConvertFrom-Json
         return [version]('{0}.{1}.{2}' -f $v.MajorVersion, $v.MinorVersion, $v.PatchVersion)
-    } catch { return $null }
+    } catch { }
+    # (no Build.version that can be read: the folder's name, as the launcher names it, like UE_5.9)
+    if ((Split-Path -Leaf $Root) -match '^UE_(\d+)\.(\d+)(?:\.(\d+))?$') {
+        $patch = 0
+        if ($Matches[3]) { $patch = [int]$Matches[3] }
+        return [version]('{0}.{1}.{2}' -f $Matches[1], $Matches[2], $patch)
+    }
+    return $null
 }
 
-function Find-Engines {
-    # every finished Unreal Engine 5.5 or later on this PC, the newest first
+function Get-EngineBuildTool([string]$Root) {
+    # What builds with an engine: Build.bat (in every Unreal 5 so far), else what Build.bat hands on to (RunUBT.bat), else UnrealBuildTool
+    # itself; they all take the same words. '' if there is none.
+    foreach ($rel in @('Engine\Build\BatchFiles\Build.bat', 'Engine\Build\BatchFiles\RunUBT.bat', 'Engine\Binaries\DotNET\UnrealBuildTool\UnrealBuildTool.exe')) {
+        $p = Join-Path $Root $rel
+        if (Test-Path -LiteralPath $p -PathType Leaf) { return $p }
+    }
+    return ''
+}
+
+function Resolve-EngineRoot([string]$Path) {
+    # An engine's own folder (like C:\Program Files\Epic Games\UE_5.9) from a path that is that folder, the Engine folder in it, or its
+    # UnrealEditor.exe; '' if the path is none of them.
+    if (-not $Path -or -not (Test-Path -LiteralPath $Path)) { return '' }
+    $p = $Path.TrimEnd('\', '/')
+    if (Test-Path -LiteralPath $p -PathType Leaf) {
+        if ((Split-Path -Leaf $p) -notmatch '^UnrealEditor(-Cmd)?\.exe$') { return '' }
+        for ($i = 0; $i -lt 4 -and $p; $i++) { $p = Split-Path -Parent $p }          # (Win64, Binaries, Engine, the engine's folder)
+    }
+    foreach ($c in @($p, (Split-Path -Parent $p))) {
+        if ($c -and (Test-Path -LiteralPath (Join-Path $c 'Engine\Binaries\Win64\UnrealEditor.exe'))) { return $c.TrimEnd('\', '/') }
+    }
+    return ''
+}
+
+function Get-EngineFolders([string[]]$Near) {
+    # The UE_* folders where engines are put: the Epic Games folder in Program Files (on every drive), an Epic Games folder at the top of a
+    # drive, the top of a drive itself, and next to the engines already known of ($Near). So an engine the launcher's own list does not have
+    # (or the registry) is found all the same.
+    $places = New-Object Collections.Generic.List[string]
+    foreach ($pf in @($env:ProgramFiles, $env:ProgramW6432, ${env:ProgramFiles(x86)})) { if ($pf) { $places.Add((Join-Path $pf 'Epic Games')) } }
+    foreach ($drv in @(Get-PSDrive -PSProvider FileSystem -ErrorAction SilentlyContinue)) {
+        if (-not $drv.Root -or -not (Test-Path -LiteralPath $drv.Root)) { continue }
+        $places.Add($drv.Root)
+        foreach ($rel in @('Program Files\Epic Games', 'Epic Games', 'EpicGames', 'Unreal Engine')) { $places.Add((Join-Path $drv.Root $rel)) }
+    }
+    foreach ($n in @($Near)) {
+        if (-not $n) { continue }
+        $up = Split-Path -Parent ([string]$n).TrimEnd('\', '/')
+        if ($up) { $places.Add($up) }
+    }
+    $seen = New-Object 'Collections.Generic.HashSet[string]' ([StringComparer]::OrdinalIgnoreCase)
+    $out = New-Object Collections.Generic.List[string]
+    foreach ($pl in $places) {
+        if (-not $seen.Add($pl.TrimEnd('\', '/')) -or -not (Test-Path -LiteralPath $pl -PathType Container)) { continue }
+        foreach ($d in @(Get-ChildItem -LiteralPath $pl -Directory -Filter 'UE_*' -ErrorAction SilentlyContinue)) { $out.Add($d.FullName) }
+    }
+    return $out.ToArray()
+}
+
+function Find-Engines([string[]]$Extra) {
+    # Every finished Unreal Engine 5.5 or later on this PC, the newest first: the ones named ($Extra: one chosen by dragging it onto Sunset
+    # City), UE_ROOT, the Epic Games Launcher's list, the registry, and the UE_* folders where engines are put (Get-EngineFolders).
     $roots = New-Object Collections.Generic.List[string]
+    foreach ($x in @($Extra)) { if ($x) { $roots.Add([string]$x) } }
     if ($env:UE_ROOT) { $roots.Add($env:UE_ROOT) }
-    $dat = Join-Path $env:ProgramData 'Epic\UnrealEngineLauncher\LauncherInstalled.dat'
-    if (Test-Path -LiteralPath $dat) {
+    $dat = ''
+    if ($env:ProgramData) { $dat = Join-Path $env:ProgramData 'Epic\UnrealEngineLauncher\LauncherInstalled.dat' }
+    if ($dat -and (Test-Path -LiteralPath $dat)) {
         try {
+            # (every app the launcher has put somewhere: the ones that are not an engine are left out below, whatever the launcher calls them)
             foreach ($i in @((Get-Content -Raw -LiteralPath $dat -ErrorAction Stop | ConvertFrom-Json).InstallationList)) {
-                if ($i.AppName -like 'UE_*' -and $i.InstallLocation) { $roots.Add([string]$i.InstallLocation) }
+                if ($i.InstallLocation) { $roots.Add([string]$i.InstallLocation) }
             }
         } catch { }
     }
-    $key = 'HKLM:\SOFTWARE\EpicGames\Unreal Engine'
-    if (Test-Path $key) {
+    foreach ($key in @('HKLM:\SOFTWARE\EpicGames\Unreal Engine', 'HKLM:\SOFTWARE\WOW6432Node\EpicGames\Unreal Engine')) {
+        if (-not (Test-Path $key -ErrorAction SilentlyContinue)) { continue }
         foreach ($k in @(Get-ChildItem $key -ErrorAction SilentlyContinue)) {
             $d = (Get-ItemProperty -LiteralPath $k.PSPath -ErrorAction SilentlyContinue).InstalledDirectory
             if ($d) { $roots.Add([string]$d) }
         }
     }
+    $builds = 'HKCU:\SOFTWARE\Epic Games\Unreal Engine\Builds'
+    if (Test-Path $builds -ErrorAction SilentlyContinue) {
+        $b = Get-ItemProperty -LiteralPath $builds -ErrorAction SilentlyContinue
+        if ($b) { foreach ($prop in $b.PSObject.Properties) { if ($prop.Name -notlike 'PS*' -and $prop.Value -is [string]) { $roots.Add([string]$prop.Value) } } }
+    }
+    foreach ($f in @(Get-EngineFolders $roots.ToArray())) { $roots.Add($f) }
     $found = @()
     $seen = @{}
     foreach ($r in $roots) {
         $r = $r.TrimEnd('\', '/')
-        if ($seen.ContainsKey($r.ToLowerInvariant())) { continue }
+        if (-not $r -or $seen.ContainsKey($r.ToLowerInvariant())) { continue }
         $seen[$r.ToLowerInvariant()] = $true
         if (-not (Test-Path -LiteralPath (Join-Path $r 'Engine\Binaries\Win64\UnrealEditor.exe'))) { continue }
-        if (-not (Test-Path -LiteralPath (Join-Path $r 'Engine\Build\BatchFiles\Build.bat'))) { continue }
+        if (-not (Get-EngineBuildTool $r)) { continue }
         $v = Get-EngineVersion $r
         if (-not $v -or $v.Major -ne 5 -or $v.Minor -lt $MinMinor) { continue }
         $found += [pscustomobject]@{ Root = $r; Version = $v }
@@ -400,9 +467,15 @@ function Open-EpicLauncher([string]$ScHome) {
     Start-Process -FilePath $launcher
 }
 
-function Get-Engine([string]$ScHome, [string]$Want) {
-    # The engine City Sample was made for ($Want, like '5.6', from its .uproject), else the newest; if there is none, waits for one.
-    $e = @(Find-Engines)
+function Get-Engine([string]$ScHome, [string]$Want, [string]$Chosen = '') {
+    # The engine the player chose ($Chosen: its folder, dragged onto Sunset City), else the one City Sample was made for ($Want, like '5.9',
+    # from its .uproject), else the newest; if there is none, waits for one. Every engine found is kept in $script:EnginesFound.
+    $e = @(Find-Engines @($Chosen))
+    $script:EnginesFound = $e
+    if ($Chosen) {
+        $m = @($e | Where-Object { $_.Root -eq $Chosen.TrimEnd('\', '/') })
+        if ($m.Count -gt 0) { return $m[0] }
+    }
     if ($Want) {
         $m = @($e | Where-Object { ('{0}.{1}' -f $_.Version.Major, $_.Version.Minor) -eq $Want })
         if ($m.Count -gt 0) { return $m[0] }
@@ -1084,7 +1157,8 @@ sunset_interiors.run_in_unreal(r"__CACHE__", r"__JSON__", r"__REPORT__")
 
 function Invoke-Build([string]$Engine, [string]$Target, [string]$UProject, [string]$Log) {
     # Builds City Sample's editor with the plugin; shows the newest line while it runs. Returns the exit code.
-    $bat = Join-Path $Engine 'Engine\Build\BatchFiles\Build.bat'
+    $bat = Get-EngineBuildTool $Engine
+    if (-not $bat) { throw ('There is nothing to build with in ' + $Engine + ' (no Engine\Build\BatchFiles\Build.bat): is that engine fully installed? The launcher''s "Verify" on it puts back what is missing.') }
     if (Test-Path -LiteralPath $Log) { Remove-Item -LiteralPath $Log -Force }
     $line = '/d /s /c ""' + $bat + '" ' + $Target + ' Win64 Development -Project="' + $UProject + '" -WaitMutex -NoHotReloadFromIDE > "' + $Log + '" 2>&1"'
     # (started by .NET itself rather than Start-Process: when a build ends within a moment, Start-Process can hand back a process with no exit
@@ -1338,6 +1412,9 @@ function Invoke-Main {
         $info['Visual Studio'] = $vs
 
         $step = 'City Sample'
+        # (an engine's folder, or its UnrealEditor.exe, dragged onto Sunset City: that engine is used from then on)
+        $er = Resolve-EngineRoot $Project
+        if ($er) { $State['Engine'] = $er; Save-State $ScHome $State; Say ('Unreal Engine chosen: ' + $er) Green; $Project = '' }
         # (Lyra's .uproject dragged onto Sunset City: that is where Lyra is, not City Sample)
         if ($Project -and (Test-Path -LiteralPath $Project -PathType Leaf) -and (Test-Lyra $Project)) { $script:LyraHint = $Project; Say ('Lyra Starter Game: ' + $Project) Green; $Project = '' }
         # (one the player names, by dragging its .uproject onto Sunset City, is used from then on; otherwise the newest City Sample on the PC)
@@ -1362,12 +1439,23 @@ function Invoke-Main {
         $step = 'Unreal Engine'
         $want = ''
         try { $want = [string](Get-Content -Raw -LiteralPath $up | ConvertFrom-Json).EngineAssociation } catch { }
-        $eng = Get-Engine $ScHome $want
+        $chosenEngine = ''
+        if ($State.ContainsKey('Engine')) { $chosenEngine = [string]$State['Engine'] }
+        $eng = Get-Engine $ScHome $want $chosenEngine
         $info['Engine'] = $eng.Root + ' (' + $eng.Version + ')'
         $info['City Sample made for'] = $want
-        Say ('Unreal Engine ' + $eng.Version + ': ' + $eng.Root) Green
+        $info['Engines found'] = (@($script:EnginesFound | ForEach-Object { [string]$_.Version + ' in ' + $_.Root }) -join '; ')
+        $isChosen = $chosenEngine -and $eng.Root -eq $chosenEngine.TrimEnd('\', '/')
+        if ($isChosen) { Say ('Unreal Engine ' + $eng.Version + ': ' + $eng.Root + ' (the one you chose)') Green }
+        else { Say ('Unreal Engine ' + $eng.Version + ': ' + $eng.Root) Green }
+        $others = @($script:EnginesFound | Where-Object { $_.Root -ne $eng.Root } | ForEach-Object { [string]$_.Version + ' in ' + $_.Root })
+        if ($others.Count -gt 0) { Say ('(Also on this PC, not used: Unreal ' + ($others -join '; ') + '.)') }
         if ($want -and $want -match '^\d+\.\d+$' -and ('{0}.{1}' -f $eng.Version.Major, $eng.Version.Minor) -ne $want) {
-            Say ('(City Sample was made for Unreal ' + $want + ', which is not installed: using ' + $eng.Version + '. If building fails, install ' + $want + ' in the launcher.)') Yellow
+            if ($isChosen) {
+                Say ('(City Sample was made for Unreal ' + $want + '. To go back to that, drag its folder, like C:\Program Files\Epic Games\UE_' + $want + ', onto Sunset City.)') Yellow
+            } else {
+                Say ('(City Sample was made for Unreal ' + $want + ', which was not found: using ' + $eng.Version + '. If ' + $want + ' is installed somewhere else, drag its folder (the one called UE_' + $want + ') onto Sunset City (SunsetCity.bat) and it is used from then on; if it is not installed, install ' + $want + ' in the launcher.)') Yellow
+            }
         }
 
         $step = 'the plugin'
