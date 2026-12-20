@@ -46,6 +46,18 @@ try {
     Check 'another project is not' (-not (Test-CitySample (Join-Path $other 'SomethingElse.uproject')))
     Check 'found from its folder' ((Find-CitySample @('', $cs)) -eq $up) (Find-CitySample @('', $cs))
     Check 'found from its .uproject' ((Find-CitySample @($up)) -eq $up)
+    $cs2 = Join-Path $tmp 'Unreal Projects\CitySampleNew'
+    New-Item -ItemType Directory -Force -Path (Join-Path $cs2 'Content\Map') | Out-Null
+    Set-Content -LiteralPath (Join-Path $cs2 'Content\Map\Small_City_LVL.umap') -Value 'x'
+    $up2 = Join-Path $cs2 'CitySample.uproject'
+    Set-Content -LiteralPath $up2 -Value '{ "FileVersion": 3, "EngineAssociation": "5.9" }'
+    $order = @(Sort-CitySamples @($up, $up2))
+    Check 'of two City Samples, the one for the newer Unreal comes first' ($order.Count -eq 2 -and $order[0] -eq $up2) ($order -join ' | ')
+    $order = @(Sort-CitySamples @($up2, $up))
+    Check 'whichever order they are found in' ($order.Count -eq 2 -and $order[0] -eq $up2) ($order -join ' | ')
+    Check 'one the player named is used, even with a newer one there' ((Find-CitySample @($up) $up2) -eq $up) (Find-CitySample @($up) $up2)
+    Check 'the one used last time is still found when it is in no usual place' ((Find-CitySample @('') $up2) -eq $up2) (Find-CitySample @('') $up2)
+    Remove-Item -LiteralPath $cs2 -Recurse -Force
     Check 'the editor target is CitySampleEditor (not CitySampleCookedEditor)' ((Get-EditorTarget $cs) -eq 'CitySampleEditor') (Get-EditorTarget $cs)
 
     Write-Host 'the project''s settings'
@@ -241,7 +253,7 @@ try {
         $built = @(Get-Content -LiteralPath $marker -ErrorAction SilentlyContinue)
         Check 'it sets everything up and builds once' ($rc -eq 0 -and $built.Count -eq 1 -and $built[0] -match 'CitySampleEditor Win64 Development' -and $built[0] -match 'CitySample\.uproject') ('rc ' + $rc + ', builds: ' + ($built -join ' | '))
         $st = Get-Content -Raw -LiteralPath (Join-Path $env:SC_HOME 'state.json') | ConvertFrom-Json
-        Check 'it remembers where City Sample is and what it built' ($st.Project -eq $up -and $st.Built)
+        Check 'it remembers where City Sample is, that it was the one named, and what it built' ($st.Project -eq $up -and $st.Chosen -eq $up -and $st.Built)
         Check 'it writes the version it built, for the game to show' ((Test-Path -LiteralPath (Join-Path $cs 'Saved\SunsetCityVersion.txt')) -and $st.BuiltVersion -and ((Get-Content -Raw -LiteralPath (Join-Path $cs 'Saved\SunsetCityVersion.txt')).Trim() -eq $st.BuiltVersion)) ([string]$st.BuiltVersion)
         Check 'it sets up the interiors' ($script:InteriorsRuns -eq 1) ([string]$script:InteriorsRuns)
         $ck = Join-Path $env:SC_HOME 'checkup.txt'

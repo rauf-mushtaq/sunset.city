@@ -446,14 +446,35 @@ function Test-CitySample([string]$UProject) {
     return [bool]((Find-CityMap $dir 'Small_City_LVL') -or (Find-CityMap $dir 'Big_City_LVL'))
 }
 
-function Find-CitySample([string[]]$Extra) {
-    # A City Sample project: a .uproject with City Sample's city map in its Content (Find-CityMap), in the usual places (Documents\Unreal Projects, the
-    # top two folder levels of each drive) or one named by -Project, SC_PROJECT or last time.
+# A .uproject from a path that is the file itself or the folder it is in ('' if there is none).
+function Resolve-UProject([string]$Path) {
+    if (-not $Path) { return '' }
+    if (Test-Path -LiteralPath $Path -PathType Container) { return [string](@(Get-ChildItem -LiteralPath $Path -Filter '*.uproject' -File -ErrorAction SilentlyContinue | Select-Object -First 1 -ExpandProperty FullName) | Select-Object -First 1) }
+    return $Path
+}
+
+# City Sample projects, the newest first: made for the newest Unreal (a project that names no version counts as the oldest), then the .uproject
+# changed last. So a new City Sample is used rather than an older one that is still on the PC.
+function Sort-CitySamples([string[]]$List) {
+    $byVersion = { $v = Get-ProjectEngine $_; if ($v) { [version]$v } else { [version]'0.0' } }
+    $byTime = { (Get-Item -LiteralPath $_).LastWriteTimeUtc }
+    return @(@($List | Where-Object { $_ }) | Sort-Object -Property @{ Expression = $byVersion; Descending = $true }, @{ Expression = $byTime; Descending = $true })
+}
+
+function Find-CitySample([string[]]$Extra, [string]$Remembered = '') {
+    # A City Sample project: a .uproject with City Sample's city map in its Content (Find-CityMap). One the player named (-Project, SC_PROJECT, or
+    # named before: $Extra) is used as it is. Otherwise every one in the usual places (Documents\Unreal Projects, the top two folder levels of each
+    # drive) and the one used last time ($Remembered) are compared, and the newest is used (Sort-CitySamples); the others are kept in
+    # $script:OtherCitySamples, for the window to say they are there.
+    $script:OtherCitySamples = @()
     foreach ($p in @($Extra)) {
-        if (-not $p) { continue }
-        if (Test-Path -LiteralPath $p -PathType Container) { $p = @(Get-ChildItem -LiteralPath $p -Filter '*.uproject' -File -ErrorAction SilentlyContinue | Select-Object -First 1 -ExpandProperty FullName) }
-        if (Test-CitySample $p) { return $p }
+        $u = Resolve-UProject $p
+        if ($u -and (Test-CitySample $u)) { return $u }
     }
+    $seen = New-Object 'Collections.Generic.HashSet[string]' ([StringComparer]::OrdinalIgnoreCase)
+    $found = New-Object Collections.Generic.List[string]
+    $r = Resolve-UProject $Remembered
+    if ($r -and (Test-CitySample $r) -and $seen.Add($r)) { $found.Add($r) }
     $dirs = New-Object Collections.Generic.List[string]
     foreach ($d in (Get-DocumentFolders)) {
         if ($d) { $dirs.Add((Join-Path $d 'Unreal Projects')) }
@@ -469,15 +490,18 @@ function Find-CitySample([string[]]$Extra) {
         if (-not (Test-Path -LiteralPath $d)) { continue }
         foreach ($sub in @(@(Get-Item -LiteralPath $d) + @(Get-ChildItem -LiteralPath $d -Directory -ErrorAction SilentlyContinue))) {
             foreach ($u in @(Get-ChildItem -LiteralPath $sub.FullName -Filter '*.uproject' -File -ErrorAction SilentlyContinue)) {
-                if (Test-CitySample $u.FullName) { return $u.FullName }
+                if (-not $seen.Contains($u.FullName) -and (Test-CitySample $u.FullName) -and $seen.Add($u.FullName)) { $found.Add($u.FullName) }
             }
         }
     }
-    return $null
+    if ($found.Count -eq 0) { return $null }
+    $all = @(Sort-CitySamples $found.ToArray())
+    $script:OtherCitySamples = @($all | Select-Object -Skip 1)
+    return $all[0]
 }
 
-function Get-CitySample([string]$ScHome, [string[]]$Extra) {
-    $p = Find-CitySample $Extra
+function Get-CitySample([string]$ScHome, [string[]]$Extra, [string]$Remembered = '') {
+    $p = Find-CitySample $Extra $Remembered
     if ($p) { return $p }
     Title 'City Sample is needed (Epic''s free city: about 100 GB)'
     if ($Unattended) { throw 'City Sample was not found (and this run is not allowed to wait for it).' }
@@ -494,7 +518,7 @@ function Get-CitySample([string]$ScHome, [string[]]$Extra) {
     $t0 = Get-Date
     while ($true) {
         Start-Sleep -Seconds 30
-        $p = Find-CitySample $Extra
+        $p = Find-CitySample $Extra $Remembered
         if ($p) {
             # (the launcher writes the .uproject before the last of the files: wait until the folder stops growing)
             End-Status
@@ -1316,14 +1340,24 @@ function Invoke-Main {
         $step = 'City Sample'
         # (Lyra's .uproject dragged onto Sunset City: that is where Lyra is, not City Sample)
         if ($Project -and (Test-Path -LiteralPath $Project -PathType Leaf) -and (Test-Lyra $Project)) { $script:LyraHint = $Project; Say ('Lyra Starter Game: ' + $Project) Green; $Project = '' }
-        $extra = @($Project, $env:SC_PROJECT)
-        if ($State.ContainsKey('Project')) { $extra += [string]$State['Project'] }
-        $up = Get-CitySample $ScHome $extra
+        # (one the player names, by dragging its .uproject onto Sunset City, is used from then on; otherwise the newest City Sample on the PC)
+        $named = ''
+        foreach ($n in @($Project, $env:SC_PROJECT)) { $u = Resolve-UProject $n; if (-not $named -and $u -and (Test-CitySample $u)) { $named = $u } }
+        if ($named) { $State['Chosen'] = $named }
+        $extra = @($named)
+        if (-not $named -and $State.ContainsKey('Chosen')) { $extra = @([string]$State['Chosen']) }
+        $up = Get-CitySample $ScHome $extra ([string]$State['Project'])
         $dir = Split-Path -Parent $up
         $info['City Sample'] = $up
         $State['Project'] = $up
         Save-State $ScHome $State
         Say ('City Sample: ' + $dir) Green
+        foreach ($o in @($script:OtherCitySamples)) {
+            $ov = Get-ProjectEngine $o
+            if (-not $ov) { $ov = '?' }
+            $info['Another City Sample (not used)'] = $o + ' (Unreal ' + $ov + ')'
+            Say ('(There is another City Sample, for Unreal ' + $ov + ', in ' + (Split-Path -Parent $o) + ': not used, this one is newer. To use that one instead, drag its .uproject file onto Sunset City.)')
+        }
 
         $step = 'Unreal Engine'
         $want = ''
@@ -1413,8 +1447,9 @@ function Invoke-Main {
         # The first few starts the engine prepares City Sample's shaders (it can be an hour) and a full-screen game window stays black all that
         # time, which looks like a crash: so until the city has been seen, it opens in a window with the engine's log beside it, showing progress.
         $mode = ' -fullscreen'
-        if (Test-Path -LiteralPath (Join-Path (Split-Path -Parent $up) 'Saved\SunsetCitySeen.txt')) { $State['Seen'] = '1'; Save-State $ScHome $State }          # (the game writes it once the city has been seen)
-        if ($State['Seen'] -ne '1') {
+        # (the game writes SunsetCitySeen.txt once the city has been seen; Seen is the project it was seen in, so a new City Sample starts in a window too)
+        if (Test-Path -LiteralPath (Join-Path (Split-Path -Parent $up) 'Saved\SunsetCitySeen.txt')) { $State['Seen'] = $up; Save-State $ScHome $State }
+        if ($State['Seen'] -ne $up) {
             $mode = ' -windowed -ResX=1600 -ResY=900 -log'
             Say 'This time it opens in a window, with the engine''s log next to it: the log shows the shaders being prepared ("Compiling shaders", a count going down).' Yellow
             Say 'The window can stay black or grey for a long time while that happens. That is normal: leave it until the city appears.' Yellow
