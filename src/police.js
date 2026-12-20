@@ -15,7 +15,7 @@ import { carShadowTex } from './textures.js';
 import { carMaterials } from './cardetail.js';
 import { applyImpulse, carCircles } from './collide.js';
 import { Particles } from './particles.js';
-import { NET, laneSpot, roadSdf } from './roadnet.js';
+import { NET, laneSpot, roadSdf, nearestRoad } from './roadnet.js';
 import { netSolid, netPushOut, netRaycast, netIsland, netNavTarget, netSpawnSpot, netRoadblock, navTick, netRoadLine } from './netnav.js';
 import { clamp, wrapAngle } from './util.js';
 
@@ -354,9 +354,22 @@ export class PoliceChase {
     if (!c.direct && NET.on && c.navCap < speedT) speedT = c.navCap;                                    // (the new city: slow for the corner ahead)
     // Whiskers: look ahead for buildings and steer into the gap.
     const look = 10 + c.speed * 0.55, fx = Math.sin(c.h), fz = Math.cos(c.h);
-    const dC = raycastStatic(c.x, c.z, fx, fz, look), dL = raycastStatic(c.x, c.z, Math.sin(c.h - 0.5), Math.cos(c.h - 0.5), look * 0.8), dR = raycastStatic(c.x, c.z, Math.sin(c.h + 0.5), Math.cos(c.h + 0.5), look * 0.8);
-    if (dC < look) { const side = dR > dL ? 1 : -1; desired = c.h + side * (0.5 + 0.9 * (1 - dC / look)); speedT = Math.min(speedT, 6 + dC * 1.6); }
-    else if (dL < look * 0.5) desired = c.h + 0.35; else if (dR < look * 0.5) desired = c.h - 0.35;
+    const dC = raycastStatic(c.x, c.z, fx, fz, look);
+    if (NET.on) {
+      // (the new city: its plots come right up to the pavements, so there is nearly always a building in one whisker or another. A building only turns a
+      // cruiser if the way it wants to go runs into it, and then to whichever side of that way is clearer. Steering away from the nearest wall whatever the
+      // way, as on the grid, sent cruisers off the road onto the lawns, and on along the gaps between the buildings, the road left behind them.)
+      const reach = Math.min(look, Math.hypot(tgt[0] - c.x, tgt[1] - c.z) + 2), dW = raycastStatic(c.x, c.z, Math.sin(desired), Math.cos(desired), reach);
+      if (dW < reach) {
+        const dl = raycastStatic(c.x, c.z, Math.sin(desired - 0.6), Math.cos(desired - 0.6), reach), dr = raycastStatic(c.x, c.z, Math.sin(desired + 0.6), Math.cos(desired + 0.6), reach);
+        desired += (Math.abs(dr - dl) > 1 ? (dr > dl ? 1 : -1) : (wrapAngle(desired - c.h) > 0 ? -1 : 1)) * (0.4 + 0.6 * (1 - dW / reach));
+      }
+      if (dC < look) speedT = Math.min(speedT, 6 + dC * 1.6);
+    } else {
+      const dL = raycastStatic(c.x, c.z, Math.sin(c.h - 0.5), Math.cos(c.h - 0.5), look * 0.8), dR = raycastStatic(c.x, c.z, Math.sin(c.h + 0.5), Math.cos(c.h + 0.5), look * 0.8);
+      if (dC < look) { const side = dR > dL ? 1 : -1; desired = c.h + side * (0.5 + 0.9 * (1 - dC / look)); speedT = Math.min(speedT, 6 + dC * 1.6); }
+      else if (dL < look * 0.5) desired = c.h + 0.35; else if (dR < look * 0.5) desired = c.h - 0.35;
+    }
     // Traffic and other cops: slow for what is directly ahead, and ease away from it.
     for (const t of traffic.cars) {
       if (!t.active || !t.pts) continue; const ox = t.x - c.x, oz = t.z - c.z; if (ox * ox + oz * oz > 900) continue;
@@ -375,7 +388,22 @@ export class PoliceChase {
       const dl = ox * fz - oz * fx, df = ox * fx + oz * fz; if (df > -3 && Math.abs(dl) < 3.2) desired += (dl >= 0 ? -1 : 1) * 0.25;
     }
     let err = wrapAngle(desired - c.h); speedT *= clamp(1.15 - Math.abs(err) / 1.5, 0.3, 1);
-    if (NET.on && (!c.direct || dist > 25) && Math.abs(err) > 1.2) speedT = Math.min(speedT, 7);                         // (the new city's streets are narrower than the grid's: turning round, slow right down)
+    if (NET.on) {
+      // (the new city's streets are narrower than the grid's, and curve.) Turning right round: towards the middle of the road, so the turning circle is on
+      // the road (the other way it went over the kerb onto the lawn), and slowly.
+      if (Math.abs(err) > 2.2) {
+        const R = nearestRoad(c.x, c.z);
+        if (R && R.d < R.e.hw + 6) { const e = R.e, i = R.i, lat = (e.x[i] + (e.x[i + 1] - e.x[i]) * R.t - c.x) * fz - (e.z[i] + (e.z[i + 1] - e.z[i]) * R.t - c.z) * fx; if (Math.abs(lat) > 0.5 && lat * err < 0) err += err > 0 ? -Math.PI * 2 : Math.PI * 2; }
+      }
+      if ((!c.direct || dist > 25) && Math.abs(err) > 1.2) speedT = Math.min(speedT, Math.abs(err) > 2.2 ? 5 : 7);
+      // No faster than it can turn onto the point it is steering for (at speed it ran wide of a bend, off the road). At speed v it turns on a circle of
+      // radius v (1 + v / 16) / 2.3 (maxYaw, below); the circle that reaches a point L ahead, err off its heading, has radius L / (2 sin err).
+      const L = Math.max(4, Math.hypot(tgt[0] - c.x, tgt[1] - c.z)), sn = Math.sin(Math.min(Math.abs(err), Math.PI / 2));
+      if (sn > 0.02) speedT = Math.min(speedT, Math.max(5, 8 * (Math.sqrt(1 + 2.3 * L / (2 * sn) / 4) - 1)));
+      // Coming up on you (or on where you were seen): braking in good time, to stop beside you rather than charging past at full speed. (A cruiser that
+      // missed a car standing still went on across the lawns, far too fast to turn.) A car getting away is still chased and rammed (below).
+      if (chase && !p.onFoot) { const pv = p.worldVel ? p.worldVel() : [Math.sin(p.h || 0) * (p.speed || 0), Math.cos(p.h || 0) * (p.speed || 0)], away = Math.max(0, (pv[0] * dx + pv[1] * dz) / (dist || 1)); speedT = Math.min(speedT, away + Math.sqrt(2 * 12 * Math.max(0, dist - 6))); }
+    }
     if (chase && dist < 30 && p.speed > 3 && !p.onFoot) speedT = Math.max(speedT, p.speed * 1.08);   // close in on the player and ram
     if (c.follow) {                                                                                     // a patrol car pulling someone over: up behind them, matching their speed, stopping where it is told (stop.js)
       const G = this.stopGoal, v = G ? G.v || 0 : 0; speedT = Math.min(speedT, dist < 2.5 ? 0 : v + (dist - 2.5) * (G && G.park ? 0.7 : 1.1));
