@@ -1013,7 +1013,7 @@ with open(OUT, "w") as o:
 # ------------------------------------------------------------------ the interiors (Poly Haven's free models and textures)
 
 # The rooms you can walk into (corner shops, apartments, boxing gyms, garages) are made of Poly Haven's models and textures, which are free
-# for anything (CC0: no account, nothing to accept). The plugin's Interiors\downloads.txt lists the files (about 280 MB); they are kept in
+# for anything (CC0: no account, nothing to accept). The plugin's Interiors\downloads.txt lists the files (about 350 MB); they are kept in
 # <Sunset City's folder>\Interiors\cache, each checked against its size and checksum. The editor then turns them into City Sample assets
 # without opening a window (Interiors\sunset_interiors.py) and lists them in Saved\SunsetCityInteriors.txt, which the game reads. Only when
 # the list, the rooms or the script change.

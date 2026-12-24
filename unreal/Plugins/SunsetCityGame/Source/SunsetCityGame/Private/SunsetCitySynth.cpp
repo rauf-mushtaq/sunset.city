@@ -36,6 +36,8 @@ int32 USunsetCitySynth::OnGenerateAudio(float* OutAudio, int32 NumSamples)
 	if (const int32 Which = PendingDoor.exchange(0)) { DoorKind = Which; DoorT = 0.f; DoorPhaseA = 0.f; DoorLp = 0.f; }
 	if (PendingSmash.exchange(false)) GlassT = 0.f;
 	const float Want = (bSiren && SirenOn.load()) ? 1.f : 0.f;
+	const int32 Air = AirKind.load();
+	const float AirWant = Air != 0 ? AirLoud.load() : 0.f;
 	const float Dt = 1.f / Rate;
 	for (int32 i = 0; i < NumSamples; ++i)
 	{
@@ -114,6 +116,31 @@ int32 USunsetCitySynth::OnGenerateAudio(float* OutAudio, int32 NumSamples)
 			S += G + 0.1f * FMath::Exp(-GlassT * 7.f) * N;
 			GlassT += Dt;
 			if (GlassT > 1.2f) GlassT = -1.f;
+		}
+		if (AirWant > 1e-4f || AirNow > 1e-4f)
+		{
+			AirNow += (AirWant - AirNow) * 0.00004f;
+			Seed ^= Seed << 13; Seed ^= Seed >> 17; Seed ^= Seed << 5;
+			const float N = float(Seed & 0xFFFF) / 32767.5f - 1.f;
+			AirA += Dt / (Air == 1 ? 7.7f : 9.3f);
+			AirB += Dt / (Air == 1 ? 12.1f : 5.9f);
+			if (AirA > 1.f) AirA -= 1.f;
+			if (AirB > 1.f) AirB -= 1.f;
+			const float U = 0.5f + 0.5f * FMath::Sin(2.f * PI * AirA), V = 0.5f + 0.5f * FMath::Sin(2.f * PI * AirB);
+			if (Air == 1)
+			{
+				// a wave gathering, breaking (louder and brighter) and running back; two sets of them, never quite together
+				const float Swell = 0.7f * U * U * U + 0.3f * V * V;
+				AirHiss += (N - AirHiss) * (0.03f + 0.22f * Swell);
+				AirRumble += (N - AirRumble) * 0.01f;
+				S += AirNow * (AirHiss * (0.16f + 0.55f * Swell) + 1.1f * AirRumble * (0.4f + 0.6f * Swell));
+			}
+			else
+			{
+				const float Gust = 0.35f + 0.65f * U * V;
+				AirHiss += (N - AirHiss) * (0.008f + 0.014f * Gust);
+				S += AirNow * 2.2f * AirHiss * Gust;
+			}
 		}
 		OutAudio[i] = FMath::Clamp(S, -1.f, 1.f);
 	}

@@ -281,6 +281,7 @@ void ASunsetCityDirector::LoadInteriors()
 		bHaveHome = true;
 	}
 	LoadDoors();
+	LoadAreas();
 	if (bInteriors) WarmInteriors();
 }
 
@@ -629,6 +630,7 @@ bool ASunsetCityDirector::InteriorKey(APlayerController* PC)
 	{
 		// the door in front of you; at a wall with none, one is put there (with your fists out: with a gun it is a hold-up from the street, as before)
 		int32 Door = DoorNear(300.f);
+		if (Door < 0 && InArea >= 0) { Note(TEXT("Every building here has a door: go up to one.")); return true; }
 		if (Door < 0)
 		{
 			if (Weapon != 0 || !DoorAhead(H)) return false;
@@ -863,7 +865,7 @@ FString ASunsetCityDirector::LookAtDoor()
 		// (far from the one built last: its room is not needed any more)
 		if (BuiltFor >= 0 && (!Doors.IsValidIndex(BuiltFor) || FVector::Dist2D(Doors[BuiltFor].At, PlayerLoc) > 3000.0)) ClearRoom();
 		FHitResult H;
-		if (bLooking && PlayerVel.Size2D() < 200.f && Weapon == 0 && Wanted == 0 && DoorAhead(H)) return Controls.Label(ESunsetAct::HoldUp) + TEXT("   go in");
+		if (bLooking && InArea < 0 && PlayerVel.Size2D() < 200.f && Weapon == 0 && Wanted == 0 && DoorAhead(H)) return Controls.Label(ESunsetAct::HoldUp) + TEXT("   go in");
 		return FString();
 	}
 	const FSunsetFront& D = Doors[Door];

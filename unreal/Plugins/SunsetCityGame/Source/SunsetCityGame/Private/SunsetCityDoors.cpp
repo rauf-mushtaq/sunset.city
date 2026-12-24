@@ -146,6 +146,7 @@ void ASunsetCityDirector::LoadDoors()
 
 void ASunsetCityDirector::SaveDoors() const
 {
+	if (InArea >= 0) return;          // (a town's doors are its own, always there: SunsetCityAreas.cpp)
 	const FString Here = GetWorld() ? GetWorld()->GetMapName() : FString();
 	TArray<FString> Old, New;
 	FFileHelper::LoadFileToStringArray(Old, *SunsetDoors::BookFile());
@@ -329,7 +330,7 @@ void ASunsetCityDirector::UpdateDoors(float Real)
 	UWorld* W = GetWorld();
 	const int32 Most = FMath::Clamp(CVarScFronts.GetValueOnGameThread(), 0, 80);
 
-	if (Most > 0 && PlayerVel.Size2D() < 1800.0 && Doors.Num() < 4000)
+	if (Most > 0 && InArea < 0 && PlayerVel.Size2D() < 1800.0 && Doors.Num() < 4000)
 	{
 		FCollisionQueryParams Q(SCENE_QUERY_STAT(SunsetFindDoor), false, this);
 		Q.AddIgnoredActor(PlayerPawn.Get());

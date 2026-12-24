@@ -173,6 +173,7 @@ void ASunsetCityDirector::BeginPlay()
 void ASunsetCityDirector::EndPlay(const EEndPlayReason::Type Reason)
 {
 	EndInteriorNow();
+	LeaveArea();
 	if (bFronts && bDoorsChanged) SaveDoors();
 	for (int32 i = 0; i < Doors.Num(); ++i) TakeDownFront(i);
 	if (IsValid(DoorCam)) DoorCam->Destroy();
@@ -228,7 +229,7 @@ void ASunsetCityDirector::Tick(float Dt)
 	}
 	const AWorldSettings* WS = W->GetWorldSettings();
 	const float Real = Dt / FMath::Max(0.01f, WS ? WS->GetEffectiveTimeDilation() : 1.f);
-	if (Reapplied < 0.f && DoorPhase == 0 && CustodyKind == 0) FSunsetCityGraphics::Hold(Real);          // (the PS5 graphics: 30 a second or more)
+	if (Reapplied < 0.f && DoorPhase == 0 && CustodyKind == 0 && TravelPhase == 0) FSunsetCityGraphics::Hold(Real);          // (the PS5 graphics: 30 a second or more)
 	if (StartNoteIn > 0.f)
 	{
 		StartNoteIn -= Real;
@@ -243,6 +244,12 @@ void ASunsetCityDirector::Tick(float Dt)
 	}
 
 	ReadPlayer(PC);
+	if (!bHaveCity && bOnFoot && PlayerPawn && InArea < 0)
+	{
+		bHaveCity = true;
+		CityLoc = PlayerLoc;
+		CityRot = FRotator(0.f, PlayerPawn->GetActorRotation().Yaw, 0.f);
+	}
 	if (!bHaveHome && bOnFoot && PlayerPawn)
 	{
 		// where the game began on foot: after the cells or the hospital, you are let out here
@@ -251,9 +258,12 @@ void ASunsetCityDirector::Tick(float Dt)
 		HomeRot = FRotator(0.f, PlayerPawn->GetActorRotation().Yaw, 0.f);
 	}
 	if (CustodyKind != 0 && CustodyTime >= 0.f) { UpdateCustody(PC, Real); UpdatePadLook(false); return; }          // (the custody or hospital screen: nothing else runs)
+	if (TravelPhase != 0 && TravelPhase < 4) { UpdateTravel(PC, Real); UpdatePadLook(false); return; }          // (in a taxi, behind the dark screen: SunsetCityAreas.cpp)
 	ProgressTimer += Real;
 	if (ProgressTimer > 5.f) { ProgressTimer = 0.f; SaveProgress(); }
 	UpdateInterior(PC, Real);          // (doors, the rooms, what you do inside: SunsetCityInteriors.cpp)
+	UpdateArea(PC, Dt, Real);          // (a town outside the city: what turns and floats, who walks about)
+	if (TravelPhase != 0) UpdateTravel(PC, Real);          // (the screen coming back up)
 	const bool bInside = InRoom >= 0;          // (in a room, under the street: the police and the people outside wait)
 	if (!bInside) UpdateTrail();
 	HandleKeys(PC, Real);
@@ -698,13 +708,20 @@ void ASunsetCityDirector::UpdateCustody(APlayerController* PC, float Real)
 	{
 		bCustodyMoved = true;
 		EndInteriorNow();          // (busted or wasted in a room: out of it, behind the dark screen)
+		bCustodyFar = InArea >= 0;
+		CustodyWait = 0.f;
+		LeaveArea();          // (in a town: you are let out in the city)
 		for (int32 i = Cops.Num() - 1; i >= 0; --i) RemoveCop(i);
 		for (int32 i = Officers.Num() - 1; i >= 0; --i) RemoveOfficer(i);
 		ACharacter* Ch = Cast<ACharacter>(PlayerPawn.Get());
 		if (Ch && bHaveHome)
 		{
-			Ch->TeleportTo(HomeLoc, HomeRot);
-			PC->SetControlRotation(HomeRot);
+			// (a home in a town is too far: then where the game began)
+			const bool bCity = bHaveCity && AreaAt(HomeLoc) >= 0;
+			const FRotator OutRot = bCity ? CityRot : HomeRot;
+			CustodyTo = bCity ? CityLoc : HomeLoc;
+			Ch->TeleportTo(CustodyTo, OutRot);
+			PC->SetControlRotation(OutRot);
 			if (UCharacterMovementComponent* CM = Ch->GetCharacterMovement()) { CM->StopMovementImmediately(); CM->DisableMovement(); }
 		}
 	}
@@ -713,6 +730,14 @@ void ASunsetCityDirector::UpdateCustody(APlayerController* PC, float Real)
 		|| PC->WasInputKeyJustPressed(EKeys::LeftMouseButton) || PC->WasInputKeyJustPressed(EKeys::Gamepad_FaceButton_Bottom);
 	const float SkipAfter = 3.5f;
 	if (bSkip && CustodyTime > SkipAfter) CustodyTime = FMath::Max(CustodyTime, CustodyLength - Fade);
+
+	if (bCustodyFar && bCustodyMoved && CustodyTime > CustodyLength - Fade)
+	{
+		// (back from a town: not before there is a street to stand on)
+		CustodyWait += Real;
+		if (CustodyWait > 40.f || GroundThere(CustodyTo)) bCustodyFar = false;
+		else CustodyTime = CustodyLength - Fade;
+	}
 
 	Hud.Custody = FMath::Clamp(CustodyTime / FMath::Max(0.1f, CustodyLength), 0.f, 1.f);
 	Hud.CustodyAlpha = FMath::Clamp(CustodyTime / Fade, 0.f, 1.f) * FMath::Clamp((CustodyLength - CustodyTime) / Fade, 0.f, 1.f);
@@ -947,7 +972,7 @@ bool ASunsetCityDirector::GroundAt(const FVector& Near, FVector& Out) const
 	FCollisionQueryParams Q(SCENE_QUERY_STAT(SunsetCopGround), false, PlayerPawn.Get());
 	Q.AddIgnoredActor(this);
 	if (!GetWorld()->LineTraceSingleByChannel(H, Near + FVector(0, 0, 300), Near - FVector(0, 0, 800), ECC_Visibility, Q)) return false;
-	if (H.ImpactNormal.Z < 0.85f || Cast<APawn>(H.GetActor())) return false;
+	if (H.ImpactNormal.Z < 0.85f || Cast<APawn>(H.GetActor()) || UnderSea(H.ImpactPoint)) return false;
 	Out = H.ImpactPoint;
 	return true;
 }

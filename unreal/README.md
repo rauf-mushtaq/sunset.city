@@ -51,6 +51,7 @@ City Sample supplies the graphics: about 4 km² of Nanite buildings down to the 
 - **Settings** (M): the graphics, and controls you can change.
 - **A PS5 or PS4 controller** works on its own, by USB or Bluetooth, with vibration, the light bar and (PS5) the adaptive triggers: nothing else to install (see below).
 - **Doors that open, on every building:** the city's buildings get real fronts as you go about (a shop's window and awning, a bank's columns, a diner, a jeweller's, an office, a house's porch), and behind each front is the place it looks like: ten kinds of room, made from Poly Haven's free models and textures. You put a hand on the door, it swings open, and you walk through: no fade and no teleport (see *Inside* below).
+- **Two towns outside the city,** a taxi ride away (J): **Palmera Key**, an island with a beach, pastel hotels, a promenade and a pier with a big wheel, and **Coyote Wells**, a desert town on a highway. Every building in them can be gone into (see *Out of the city*).
 - **More places to rob:** besides the shops and the banks, a liquor store, a diner, a jeweller's cases, an office's desks and safe, and someone's house.
 - **Kept between games:** money, the gun in hand, ammunition, grenades and body armour, the radio station, and how many times you have been arrested or taken to hospital.
 
@@ -58,6 +59,7 @@ City Sample supplies the graphics: about 4 km² of Nanite buildings down to the 
 
 - **Much of the web game is not here yet:** story missions and gangs, races, clothes, helicopters, boats and motorbikes, the big map (there is a radar and a waypoint), weather and time of day, and the police-chase gadgets. Helicopters, boats and motorbikes need models City Sample does not have.
 - **Ten rooms, not a city of them:** every bank has the same bank inside, every diner the same diner, and a room is not the shape of the building it is in. The rooms are built out of sight under the city; you see into one through its door as it opens, but not through the shop window in the street.
+- **The two towns are small,** a few streets each, and reached by taxi, not by driving there. They are made up for this game: no map or place of GTA's is copied. No traffic drives in them (the parked cars are City Sample's), and swimming is being put back on the sand.
 - **The crowd:** City Sample's far-away people are Mass crowd agents, not actors, so only the ones near the camera can be hurt, and their reactions are simple.
 - **Animation is not GTA-quality:** on you, City Sample's own walking and running with Sunset City's moves over them (made from key poses and from videos: about fifty, see *Moves*), not motion capture of a whole body moving through them. The fingers do not close round a grip, and there is no death animation yet.
 - **The police cars look like ordinary cars with a light bar.** City Sample's cars have no police livery. They may drive on pavements, since they follow your trail.
@@ -93,7 +95,7 @@ Then:
 
      With more than one Unreal on the PC, it uses the one City Sample was made for (its `.uproject` names it, like 5.9), else the newest. It looks in the launcher's list, the registry, and the `UE_*` folders in `Program Files\Epic Games` (on every drive), in an `Epic Games` folder at the top of a drive, and next to any engine it knows of. If it still picks the wrong one, **drag the engine's folder** (like `C:\Program Files\Epic Games\UE_5.9`) **onto Sunset City**: that one is used from then on. The window and the report list every engine it found.
    - **The plugin**: it copies `SunsetCityGame` into City Sample's `Plugins` folder and switches it on in the `.uproject` (keeping a copy of the original as `.uproject.before-sunset-city`). It also switches ray tracing on in `Config/DefaultEngine.ini`; it says which settings changed.
-   - **The interiors**: about 280 MB of models and textures from **Poly Haven** (all CC0: free for anything, nothing to sign or accept), each checked against its size and checksum. Then the editor imports them into City Sample once, without opening a window: **10 to 30 minutes** the first time, nothing after that unless the rooms change. It writes what it made to `Saved\SunsetCityInteriors.txt` in the project. If this step fails, the game still starts, without the rooms.
+   - **The interiors**: about 350 MB of models and textures from **Poly Haven** (all CC0: free for anything, nothing to sign or accept), each checked against its size and checksum. Then the editor imports them into City Sample once, without opening a window: **10 to 30 minutes** the first time, nothing after that unless the rooms change. It writes what it made to `Saved\SunsetCityInteriors.txt` in the project. If this step fails, the game still starts, without the rooms.
    - **The build** (`CitySampleEditor` with the plugin): 10 to 40 minutes the first time. After that it only rebuilds when the plugin changes. If Windows runs out of memory for the compiler (error C3859, "the paging file is too small"), which can happen with many files compiling at once, it builds the rest again two at a time, by putting a `BuildConfiguration.xml` in City Sample's `Saved\UnrealBuildTool` folder (City Sample's builds only; delete it to go back to the usual). If even that runs out, it says how to let Windows make the paging file bigger.
    - **Gun models and animations**, copied from Epic's free **Lyra Starter Game** if it is on the PC (see *Gun models and animations* below: without it the game builds its own gun models).
    - **A checkup**: what the game has (Lyra's models and animations, the rooms) and what your last game said about them (City Sample's `Saved\Logs`). It is kept in `C:\SunsetCity\checkup.txt`; **if anything is missing, the window says what in yellow and puts the details in `Sunset City - send this to Claude.txt` on the desktop** (and on the clipboard) to paste into the chat. The game says the same on screen a few seconds after it starts.
@@ -177,7 +179,7 @@ To film more: the whole body in the picture all the time, side-on or at an angle
 | Weapons | **1**-**5**, **0**; mouse wheel (d-pad left / right) |
 | Duck, hostage | **Left Ctrl**, **T** (R3, d-pad down) |
 | At a building: go in (fists) or hold it up (a gun out); inside: use what you are standing at | **E** facing its door (d-pad up) |
-| Jobs, waypoint, radio, PEOPLE | **J**, **B**, **N**, **P** (no controller buttons to start with: give them some in SETTINGS) |
+| Jobs and the taxi, waypoint, radio, PEOPLE | **J**, **B**, **N**, **P** (no controller buttons to start with: give them some in SETTINGS) |
 | Graphics preset | **F10** or **9** (or in SETTINGS) |
 | The keys | **F1** or **H** |
 | **SETTINGS** (the graphics, and changing any key) | **M** (or F2), or hold **Create** on the controller for a second; **M** again closes it |
@@ -189,6 +191,19 @@ City Sample's people in the street are each built of parts: a body, and on it cl
 - **PEOPLE** (**P**): *Become the person you are looking at* copies whoever is in the middle of the screen (up to 40 m away) and puts their look on you; or pick anyone already seen. Your own parts are hidden and theirs follow your body, so you walk, run, fight and hold guns as before. *Back to how you were* takes it off. The look you wear is written to `Saved\SunsetCityLook.txt` in the City Sample folder and put on again when the next game starts (an asset that is gone by then is left off).
 - **The police on foot, the shop clerks and the bank's teller** each wear one of those looks at random, so no two are alike: the officers' clothes navy, a clerk's red, the teller's a dark suit (where a material has a colour to set). They move by Sunset City's own moves (`Idle_Stand`, `Walk_Street`, `Run_Jog`, `Hold_Pistol`, `Idle_Counter`, `HandsUp_Scared`, the `Hit_` flinches), so they need nothing of Lyra's. Their pistol is the game's own model, and their shots come out of its muzzle.
 - Someone whose body the moves do not fit (the log says so) can still be worn by you, but is not used for the police or the clerks. Until someone who fits has been seen, there are no officers on foot (only the cars) and no one behind the counter (it works the same). Walk down a busy street first.
+
+### Out of the city
+
+**J**, then a taxi. On foot, outside, with no police after you and no job under way: the screen goes dark while the town is loaded and built (the first time, Unreal also gets its materials ready, which can take a minute or two), and you get out there. The way back, from the same menu, is free and puts you where you got in.
+
+| Town | What is there |
+|---|---|
+| **Palmera Key** ($40) | An island: hotels and shops in pastel colours along a sea road, a promenade with palms, a wide beach (parasols, sunbeds, towels, volleyball, lifeguards' huts), and a wooden pier with stalls, a hall with a diner and a shop, and a big wheel turning at its end. Behind them a back street and houses with gardens. You can wade in up to your chest; out of your depth, or off the pier, you swim back. The surf is heard. |
+| **Coyote Wells** ($60) | A desert town on a highway: a gas station, a diner, a motel with a pool, a wooden main street, a water tower, a wind pump, cactus and red rock all round. The wind is heard. |
+
+Every building there has a door, with the place that belongs behind it: every kind of room in the table below is in both towns, so there is as much to rob or to buy. People walk about with the looks of those you have seen in the city's streets (so walk down a city street first), and the police come if you give them cause. Busted or wasted out there, you are let out in the city.
+
+They are designed in `tools/interiors/areas.mjs` and only in the world while you are in one. `sc.TownPeople` sets how many people walk about.
 
 ### Inside
 
@@ -234,6 +249,7 @@ Console commands (open the console with `` ` ``):
 | `sc.MaxCops 6` | The most police cars at once. |
 | `sc.MaxOfficers 8` | The most police officers on foot at once (0: none). |
 | `sc.Looks 0` | No more looks copied from the street (the ones already copied stay). |
+| `sc.TownPeople 16` | How many people walk about in the towns outside the city (10 unless you say; 0 to 24). |
 | `sc.Rumble 0` | No controller vibration. |
 | `sc.GunSkins 0` | Lyra's gun models as Lyra made them, not in Sunset City's skins (from the next change of weapon). |
 | `sc.GunModel 0` | No weapon shown in your hand. |
@@ -273,8 +289,9 @@ For the ray-traced presets, check that **Project Settings > Rendering** has **Su
 | `SunsetCityInteriors`, `SunsetCityRooms.h` | The rooms: what a building is (`SunsetCityPlaces.h`, from its parts' names, or what you said), building a room from `SunsetCityInteriorData.h`, the clerk and the teller, buying, sleeping, training, the kept car. |
 | `SunsetCityDoors`, `SunsetCityDoorPath.h` | The fronts on the city's buildings, and walking through a door: finding a wall for one, the leaf, the view through it, your walk and the camera's (`SunsetCityDoorPath.h`, plain C++). |
 | `SunsetCityRobbery` | The jeweller's cases, the desks and safes, and what goes from a house. |
+| `SunsetCityAreas`, `SunsetCityAreaData.h` | The two towns outside the city: the taxi, building a town from the data, the people walking about in it, the sea. |
 | `Plugins/SunsetCityGame/Interiors` | `downloads.txt` (the Poly Haven files, with sizes and checksums), `interiors.json` (each room's walls and floors and the models in it) and `sunset_interiors.py`, the editor import the script runs. |
-| `tools/interiors` | Where the rooms are designed: `rooms.mjs` and `rooms2.mjs` (every room and front, light and thing in them; `rooms.mjs` writes `interiors.json` and `SunsetCityInteriorData.h`), `catalog.mjs` (finds the files on Poly Haven) and `preview.mjs` (draws the rooms in a browser, to look at them without Unreal). |
+| `tools/interiors` | Where the rooms are designed: `rooms.mjs` and `rooms2.mjs` (every room and front, light and thing in them; `rooms.mjs` writes `interiors.json`, `SunsetCityInteriorData.h` and `SunsetCityAreaData.h`), `areas.mjs` and `areakit.mjs` (the two towns), `catalog.mjs` (finds the files on Poly Haven) and `preview.mjs` (draws the rooms in a browser, to look at them without Unreal). |
 | `SunsetCityStreet` | The shop menu, jobs, the radar and waypoint, controller vibration. |
 | `SunsetCityRadio` | The car radio's music, made by code. |
 | `SunsetCityGraphics` | The presets and the look. |
@@ -304,6 +321,8 @@ Without Unreal, `node tests/unrealcode.mjs` (part of `npm test`) checks the plug
 - The moves' arithmetic (`SunsetCityMoves.h`) is compiled with warnings as errors and poses a made-up skeleton, its bones' own axes turned at random: each part points where the move says (arms, legs, hands, the chest half-turned when aiming), a foot stays on the floor, the left hand reaches its spot on the gun, and every move in the `Moves` folder is read and posed without a joint lost or a bone stretched. Every weapon has its hold, draw and reload, the game asks for each move by a name that is there, and the made moves are what `make_moves.py` makes now.
 
 `node tests/interiors.mjs` checks the interiors: the import's geometry (its own self-test, in plain Python), that `interiors.json` and `SunsetCityInteriorData.h` are what `rooms.mjs` makes, that every model and texture is in `downloads.txt` and nothing else is, that each room has a floor, a way out, lights, and somewhere to stand that is not inside the furniture, that the game handles every spot in the rooms, that everything that can be robbed is there to be seen and goes when it is taken, that each front has a door of its own with nothing else across the doorway, and that the generated header compiles.
+
+`node tests/towns.mjs` checks the two towns: a walker goes out from where the taxi stops, over the ground, the slopes and the steps, and must get to every door and never out of the town; the rounds people walk go through nothing; the parked cars have room; every kind of room is in each town; every model is one that is made or downloaded.
 
 The rest of the C++ is only compiled on your PC.
 

@@ -10,6 +10,7 @@
 //   Get out of their sight long enough and they lose you. A car that stops near you lets out officers on foot (SunsetCityOfficers.cpp).
 //   Busted or wasted: the custody desk (the charges, the fine) or the hospital, then out where the game began.
 //   With your fists, E at a shop front is the shop; J the jobs; B a waypoint on the radar; N the car radio (SunsetCityStreet.cpp, SunsetCityRadio.cpp).
+//   Two towns outside the city, a beach and a desert one, a taxi ride away: J (SunsetCityAreas.cpp).
 //   With the interiors installed, the city's buildings have doors (SunsetCityDoors.cpp): E opens one and you walk in. Shops, a liquor store, a
 //   diner, a jeweller's, a bank, an office, someone's house, apartments and garages to buy, boxing gyms (SunsetCityInteriors.cpp), and what can
 //   be taken in them (SunsetCityRobbery.cpp).
@@ -182,6 +183,27 @@ struct FSunsetTake
 	int32 Number = 0;
 	bool bGlass = false;
 	UPROPERTY() TObjectPtr<UStaticMeshComponent> Part = nullptr;
+};
+
+// Someone walking about in a town outside the city, something there that turns (the big wheel and what hangs from it, the wind pump), and
+// something that floats (SunsetCityAreas.cpp).
+struct FSunsetTowner
+{
+	TWeakObjectPtr<ACharacter> Body;
+	int32 Round = 0, Corner = 0, Way = 1;          // (the walk they are on, the corner they are going to, and which way round)
+	float Speed = 140.f, Pause = 0.f, Stuck = 0.f, Aside = 0.f, AsideWay = 1.f, Feel = 0.f, Turn = 0.f;
+};
+struct FSunsetTurning
+{
+	TArray<TWeakObjectPtr<UStaticMeshComponent>> Parts, Hung;
+	FVector At = FVector::ZeroVector;
+	float Speed = 0.f, Radius = 0.f, Angle = 0.f;
+};
+struct FSunsetFloating
+{
+	TWeakObjectPtr<UStaticMeshComponent> Part;
+	FVector At = FVector::ZeroVector;
+	float Yaw = 0.f;
 };
 
 // What the HUD shows (filled in every frame).
@@ -464,6 +486,27 @@ private:
 	void StartRobbing(APlayerController* PC, int32 Spot);
 	void UpdateRobbing(APlayerController* PC, float Real);
 
+	// the towns outside the city, and the taxi there (SunsetCityAreas.cpp)
+	void LoadAreas();
+	FVector AreaCentre(int32 Area) const;
+	int32 AreaAt(const FVector& Where) const;
+	bool UnderSea(const FVector& Where) const;
+	TArray<int32> TaxiStops() const;
+	void BuildTaxiMenu();
+	void TaxiMenuChoose(int32 Which);
+	void WarmArea(int32 Area);
+	bool GroundThere(const FVector& Where) const;
+	void HoldPlayer(bool bHold);
+	void UpdateTravel(APlayerController* PC, float Real);
+	bool BuildArea(int32 Area);
+	void LeaveArea();
+	void EnsureSun();
+	void HideCityThere();
+	void PutOutTown();
+	bool AddTowner(bool bUnseen);
+	void UpdateTowners(float Dt);
+	void UpdateArea(APlayerController* PC, float Dt, float Real);
+
 	// effects
 	void Tracer(const FVector& From, const FVector& To, bool bPlayer);
 	void UpdateEffects(float Dt);
@@ -674,4 +717,33 @@ private:
 	float RobTime = 0.f, RobNeed = 1.f;
 	FVector RobAt = FVector::ZeroVector;
 	bool bRobbedHere = false;                    // (the clerk keeps their hands up)
+	// SunsetCityAreas.cpp
+	TArray<bool> AreaReady;                      // (which towns came in)
+	int32 InArea = -1;                           // the town you are in (-1: the city)
+	FVector AreaOrigin = FVector::ZeroVector;    // (the middle of it)
+	int32 TravelPhase = 0, TravelTo = -1;        // a taxi ride under way (0: none), and where to (-1: the city)
+	float TravelTime = 0.f;
+	int32 AreaAsk = 0, AreaAsked = 0, AreaGot = 0;          // (a town's models loading: which time, how many, how many are here)
+	bool bHaveCity = false;                      // where the game began in the city, and where the taxi picked you up
+	FVector CityLoc = FVector::ZeroVector, BackLoc = FVector::ZeroVector;
+	FRotator CityRot = FRotator::ZeroRotator;
+	float BackYaw = 0.f;
+	FVector SunKept = FVector::ZeroVector;       // (the city's sun: how bright, its pitch and yaw)
+	FLinearColor SunColour = FLinearColor::White;
+	UPROPERTY() TObjectPtr<AActor> AreaActor = nullptr;                    // the town: everything in it that stands still
+	UPROPERTY() TObjectPtr<USunsetCitySynth> TownAir = nullptr;            // (the surf, the wind)
+	UPROPERTY() TArray<FSunsetFront> CityDoors;                            // the city's doors, while Doors is the town's
+	UPROPERTY() TMap<int32, FSunsetFront> TownDoors;                       // (what was taken behind a town's doors: 1000 for each town and the door's number)
+	TArray<FSunsetTowner> Towners;
+	TArray<FSunsetTurning> Turning;
+	TArray<FSunsetFloating> Floating;
+	TArray<TWeakObjectPtr<USceneComponent>> TownLamps, TownHid;          // (its lamps; what of the city's reached into it, hidden meanwhile)
+	TArray<TWeakObjectPtr<AActor>> TownThings;   // (the people and the parked cars, to be gone with the town)
+	float TownIn = 0.f, TownNew = 0.f;
+	float WashTime = -1.f, DryFor = 0.f, DryYaw = 0.f;          // swimming back from too deep, and where you last stood dry
+	bool bWashed = false;
+	FVector DryNow = FVector::ZeroVector, DryBefore = FVector::ZeroVector;
+	bool bCustodyFar = false;                    // (let out in the city after a town: it has to load first)
+	float CustodyWait = 0.f;
+	FVector CustodyTo = FVector::ZeroVector;
 };

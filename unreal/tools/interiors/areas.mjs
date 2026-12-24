@@ -1,6 +1,6 @@
 // The towns outside the city, both made up for this game: PALMERA KEY, an island with a beach (pastel hotels along a sea road, a promenade with
 // palms, a pier with a big wheel, boats), and COYOTE WELLS, a town on a desert road (a motel, a gas station, a diner, red rock all round).
-// Taxis go there from JOBS AND TRAVEL (SunsetCityAreas.cpp builds them out beyond the city). Their buildings have the city's own fronts and rooms
+// Taxis go there from JOBS AND TAXI (SunsetCityAreas.cpp builds them out beyond the city). Their buildings have the city's own fronts and rooms
 // (rooms.mjs, rooms2.mjs), so every one of them can be walked into.
 //
 // rooms.mjs writes them: interiors.json (what the editor builds) and SunsetCityAreaData.h (where the game puts everything).
@@ -243,8 +243,8 @@ export function beach() {
   // where people walk, where cars stand, where the taxi puts you down; what keeps you out of deep water
   const Z = K + 2;
   R.walks.push({ loop: true, at: [[330, -11500, Z], [360, -4000, Z], [340, 3300, Z], [560, 3300, Z], [600, -4000, Z], [580, -11500, Z]] }, { loop: true, at: [[560, 11500, Z], [600, 5200, Z], [380, 5200, Z], [350, 11500, Z]] },
-    { loop: true, at: [[-2280, -11300, Z], [-2250, -900, Z], [-2140, -900, Z], [-2140, -11300, Z]] }, { loop: true, at: [[-2250, 1000, Z], [-2280, 11300, Z], [-2140, 11300, Z], [-2140, 1000, Z]] },
-    { loop: true, at: [[600, 3750, Z], [x1, 3800, top + 2], [x2 + 400, 3800, top + 2], [x2 + 400, 4150, top + 2], [x1, 4150, top + 2], [600, 4200, Z]] },
+    { loop: true, at: [[-2280, -11300, Z], [-2250, -900, Z], [-2195, -900, Z], [-2195, -11300, Z]] }, { loop: true, at: [[-2250, 1000, Z], [-2280, 11300, Z], [-2195, 11300, Z], [-2195, 1000, Z]] },
+    { loop: true, at: [[600, 3750, Z], [x1, 3940, top + 2], [x2 + 400, 3940, top + 2], [x2 + 400, 4060, top + 2], [x1, 4060, top + 2], [600, 4200, Z]] },
     { loop: true, at: [[4300, -9000, G.at(4300, -9000) + 4], [4350, -2000, G.at(4350, -2000) + 4], [4300, 2600, G.at(4300, 2600) + 4], [4000, 2600, G.at(4000, 2600) + 4], [4050, -2000, G.at(4050, -2000) + 4], [4000, -9000, G.at(4000, -9000) + 4]] });
   for (const [x, y, yaw] of [[-1860, -9300, 90], [-1860, -3600, 90], [-1860, 3200, 90], [-1860, 9000, 90], [-7240, -6400, -90], [-7240, 6000, -90]]) R.cars.push({ at: [x, y, 0], yaw });
   R.spawn = { at: [-740, -900, K], yaw: 0 };
@@ -341,7 +341,7 @@ export function desert() {
   for (const [k, x, y, s, yaw] of [['mesa_a', -95000, 60000, 1, 20], ['mesa_b', -60000, 105000, 1, 0], ['mesa_b', 78000, 90000, 1.15, 70], ['mesa_a', 130000, 10000, 1.2, 100], ['mesa_c', 90000, -95000, 1, 40], ['mesa_c', -150000, -50000, 1.3, 160], ['mesa_a', -70000, -120000, 0.9, 60], ['mesa_b', 20000, 170000, 1.3, 30], ['mesa_c', 210000, 120000, 1.6, 0], ['mesa_a', -210000, 130000, 1.7, 130]]) R.part(k, x, y, -200, yaw, { scale: s });
 
   // people, cars, where the taxi stops
-  R.walks.push({ loop: true, at: [[-1760, -2500, 26], [-1760, 3300, 26], [-1860, 3300, 26], [-1860, -2500, 26]] }, { loop: true, at: [[1780, -3800, 14], [1780, -1400, 14], [1880, -1400, 14], [1880, -3800, 14]] }, { loop: true, at: [[-2560, -8500, 5], [-2560, -4700, 5], [-1200, -4700, 5], [-1200, -8500, 5]] }, { loop: true, at: [[1100, -8600, 5], [1100, -5600, 5], [2380, -5600, 5], [2380, -8600, 5]] });
+  R.walks.push({ loop: true, at: [[-1760, -2500, 26], [-1760, 3300, 26], [-1860, 3300, 26], [-1860, -2500, 26]] }, { loop: true, at: [[1780, -3800, 14], [1780, -1400, 14], [1880, -1400, 14], [1880, -3800, 14]] }, { loop: true, at: [[-2560, -8500, 5], [-2560, -4700, 5], [-1250, -4700, 5], [-1250, -8500, 5]] }, { loop: true, at: [[1100, -8600, 5], [1100, -5600, 5], [2380, -5600, 5], [2380, -8600, 5]] });
   for (const [x, y, yaw] of [[1330, -7100, 90], [1250, -2200, 0], [-1450, -7600, 180], [1150, 6200, 90], [-1350, 800, 90]]) R.cars.push({ at: [x, y, 4], yaw });
   R.spawn = { at: [-1150, -600, -2], yaw: 180 };
   for (const e of [-1, 1]) { R.block([-30000, e > 0 ? 58900 : -59000, -400], [30000, e > 0 ? 59000 : -58900, 3000], 2); R.block([e > 0 ? 28900 : -29000, -60000, -400], [e > 0 ? 29000 : -28900, 60000, 3000], 2); }

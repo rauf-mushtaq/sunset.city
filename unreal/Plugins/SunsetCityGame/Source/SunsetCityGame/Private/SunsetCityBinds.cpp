@@ -34,7 +34,7 @@ namespace SunsetControls
 			{ TEXT("Help"), TEXT("Show the keys"), EKeys::F1, EKeys::H, FKey() },
 			{ TEXT("Graphics"), TEXT("Change the graphics"), EKeys::F10, EKeys::Nine, FKey() },
 			{ TEXT("Mark"), TEXT("Mark the spot you look at on the radar"), EKeys::B, FKey(), FKey() },          // (M was this, until M opened SETTINGS)
-			{ TEXT("Jobs"), TEXT("Jobs (the phone)"), EKeys::J, FKey(), FKey() },
+			{ TEXT("Jobs"), TEXT("Jobs and taxi (the phone)"), EKeys::J, FKey(), FKey() },
 			{ TEXT("Radio"), TEXT("Next radio station"), EKeys::N, FKey(), FKey() },
 			{ TEXT("People"), TEXT("PEOPLE: be anyone you have seen"), EKeys::P, FKey(), FKey() },
 		};

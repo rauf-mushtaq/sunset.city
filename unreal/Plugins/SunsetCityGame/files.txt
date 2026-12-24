@@ -62,6 +62,8 @@ Moves/Throw_Lob.txt
 Moves/Throw_Overhand.txt
 Moves/Throw_Under.txt
 Moves/Walk_Street.txt
+Source/SunsetCityGame/Private/SunsetCityAreaData.h
+Source/SunsetCityGame/Private/SunsetCityAreas.cpp
 Source/SunsetCityGame/Private/SunsetCityArmedAnim.cpp
 Source/SunsetCityGame/Private/SunsetCityArmedAnim.h
 Source/SunsetCityGame/Private/SunsetCityBinds.cpp

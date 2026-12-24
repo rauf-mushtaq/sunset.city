@@ -30,12 +30,12 @@ if (has('python3')) {
 } else console.log('  skip  no python3 here');
 
 console.log('the design');
-const { design, fronts: designFronts, interiorsJson, dataHeader } = await import(path.join(ROOT, 'unreal/tools/interiors/rooms.mjs'));
-const rooms = design(), fronts = designFronts();
-const json = JSON.parse(fs.readFileSync(path.join(PLUGIN, 'Interiors/interiors.json'), 'utf8'));
+const { everything, interiorsText } = await import(path.join(ROOT, 'unreal/tools/interiors/rooms.mjs'));
+const { rooms, street: fronts, json: made, header: madeHeader } = await everything();          // (and the towns, which tests/towns.mjs checks)
+const text = fs.readFileSync(path.join(PLUGIN, 'Interiors/interiors.json'), 'utf8'), json = JSON.parse(text);
 const header = fs.readFileSync(DATA_H, 'utf8');
-check('interiors.json is what rooms.mjs makes', JSON.stringify(json) === JSON.stringify(interiorsJson([...rooms, ...fronts])), 'run: node unreal/tools/interiors/rooms.mjs');
-check('SunsetCityInteriorData.h is what rooms.mjs makes', header === dataHeader(rooms, fronts), 'run: node unreal/tools/interiors/rooms.mjs');
+check('interiors.json is what rooms.mjs makes', text === interiorsText(made), 'run: node unreal/tools/interiors/rooms.mjs');
+check('SunsetCityInteriorData.h is what rooms.mjs makes', header === madeHeader, 'run: node unreal/tools/interiors/rooms.mjs');
 check('ten rooms', rooms.map(R => R.kind).join() === 'shop,home,gym,garage,bank,liquor,diner,jeweller,office,house', rooms.map(R => R.kind).join());
 check('a front for every one of them, and a plain door for a narrow wall', [...rooms.map(R => R.kind), 'narrow'].every(k => fronts.some(F => F.kind === k)) && fronts.length === rooms.length + 1, fronts.map(F => F.kind).join());
 const kindsCpp = fs.readFileSync(CPP, 'utf8').match(/PlaceKinds\[NumPlaces\] = \{([^}]*)\}/);

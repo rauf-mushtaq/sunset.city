@@ -9,7 +9,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
-const FILES = ['walls', 'hostage', 'search', 'steps', 'doors', 'robbery', 'shops', 'perf', 'map', 'sites', 'bigmap', 'bench', 'audio', 'smoke', 'cars', 'graphics', 'water', 'rooms', 'melee', 'moves', 'gym', 'buildings', 'dealer', 'stop', 'police', 'rides', 'roofs', 'anycar', 'brawl', 'heist', 'story', 'wrecks', 'newcity', 'weather', 'patrols', 'life', 'gunshop', 'street', 'input', 'launcher', 'unrealcode', 'interiors'];
+const FILES = ['walls', 'hostage', 'search', 'steps', 'doors', 'robbery', 'shops', 'perf', 'map', 'sites', 'bigmap', 'bench', 'audio', 'smoke', 'cars', 'graphics', 'water', 'rooms', 'melee', 'moves', 'gym', 'buildings', 'dealer', 'stop', 'police', 'rides', 'roofs', 'anycar', 'brawl', 'heist', 'story', 'wrecks', 'newcity', 'weather', 'patrols', 'life', 'gunshop', 'street', 'input', 'launcher', 'unrealcode', 'interiors', 'towns'];
 // Not run by npm test, only when named (they take a long while):   node tests/run-all.mjs soak
 const ALONE = ['soak'];
 // The build server (.github/workflows/web-tests.yml) runs the files in these groups side by side, one job for each. All of them in one job took longer
@@ -20,7 +20,7 @@ const ALONE = ['soak'];
 const GROUPS = [
   ['robbery'],                                                                       // 674
   ['smoke', 'melee', 'walls', 'stop', 'rides', 'rooms', 'perf'],                     // 348, 44, 41, 35, 33, 29, 0
-  ['input', 'bench', 'heist', 'brawl', 'wrecks', 'interiors'],                       // 408, 62, 56, 38, 36, 1
+  ['input', 'bench', 'heist', 'brawl', 'wrecks', 'interiors', 'towns'],              // 408, 62, 56, 38, 36, 1, 15
   ['bigmap', 'street', 'sites', 'doors', 'search', 'police', 'unrealcode'],          // 264, 122, 112, 65, 42, 38, 2
   ['graphics', 'weather', 'life', 'gunshop', 'anycar', 'cars'],                      // 241, 174, 79, 68, 47, 39
   ['steps', 'dealer', 'newcity', 'patrols', 'map', 'buildings', 'moves', 'water'],   // 178, 94, 81, 64, 59, 39, 36, 32

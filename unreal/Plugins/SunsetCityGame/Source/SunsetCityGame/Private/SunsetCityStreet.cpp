@@ -2,7 +2,7 @@
 //
 //   The shop: walk up to a shop front with your fists (no gun out) and press E (the hold-up key): rounds, grenades, body armour and a first
 //     aid kit, over the paused game. With a gun out, the same key holds the place up instead.
-//   Jobs (J, the phone): one at a time, for money. Two hold-ups in five minutes; get three stars and lose them; take down a marked, armed
+//   Jobs and the taxi (J, the phone). A taxi takes you to the towns outside the city and back (SunsetCityAreas.cpp). Jobs: one at a time, for money. Two hold-ups in five minutes; get three stars and lose them; take down a marked, armed
 //     person nearby; get a car to a marked spot in three minutes. Busted or wasted, and the job is off.
 //   The radar (bottom left): the police cars (flashing), officers on foot, armed people fighting you, the job's mark, the waypoint and where the
 //     game began, with the way you came; up is where the camera looks. M marks the spot you look at as the waypoint (M again clears it).
@@ -136,9 +136,10 @@ void ASunsetCityDirector::BuildMenu()
 	else if (MenuKind >= 3) BuildInteriorMenu();          // (a door: an apartment or a garage for sale, a gym's membership)
 	else if (MenuKind == 2)
 	{
-		Hud.MenuTitle = TEXT("JOBS");
+		Hud.MenuTitle = TEXT("JOBS AND TAXI");
 		if (Job >= 0) Add(FString::Printf(TEXT("Give up: %s"), Jobs[Job].Name), FString(), false);
 		for (const FJobDef& J : Jobs) Add(FString(J.Name) + TEXT(": ") + J.Brief, Cash(J.Pay), Job >= 0);
+		BuildTaxiMenu();          // (to the towns outside the city, and back: SunsetCityAreas.cpp)
 		Add(TEXT("Close"), FString(), false);
 		Hud.MenuFoot = Job >= 0 ? FString(TEXT("One job at a time.")) : FString(TEXT("One job at a time. Busted or wasted, and it is off."));
 	}
@@ -193,6 +194,8 @@ void ASunsetCityDirector::MenuChoose(int32 Index)
 	}
 	if (MenuKind == 2)
 	{
+		const int32 Taxi = NumJobs + (Job >= 0 ? 1 : 0);
+		if (Index >= Taxi) { TaxiMenuChoose(Index - Taxi); return; }
 		if (Job >= 0)
 		{
 			if (Index == 0) { EndJob(false, TEXT("You gave up the job.")); MenuMessage = TEXT("Job given up."); }
@@ -388,8 +391,8 @@ void ASunsetCityDirector::FillRadar()
 	Hud.RadarHeading = PlayerPawn ? float(PlayerPawn->GetActorRotation().Yaw - CamRot.Yaw) : 0.f;
 	for (int32 i = FMath::Max(0, Trail.Num() - 40); i < Trail.Num(); ++i) Hud.RadarTrail.Add(Rel(Trail[i]));
 	const bool bRed = FMath::Frac(GetWorld()->GetRealTimeSeconds() * 2.0) < 0.5;
-	if (bHaveHome) Blip(HomeLoc, ESunsetBlip::Home);
-	if (bOwnGarage) Blip(GarageDoor, ESunsetBlip::Garage);
+	if (bHaveHome && AreaAt(HomeLoc) == InArea) Blip(HomeLoc, ESunsetBlip::Home);          // (not one a taxi ride away)
+	if (bOwnGarage && AreaAt(GarageDoor) == InArea) Blip(GarageDoor, ESunsetBlip::Garage);
 	for (const FSunsetCop& C : Cops) if (IsValid(C.Car)) Blip(C.Car->GetActorLocation(), C.bWrecked || Wanted == 0 ? ESunsetBlip::CopOff : bRed ? ESunsetBlip::CopRed : ESunsetBlip::CopBlue);
 	for (const FSunsetOfficer& Off : Officers) if (IsValid(Off.Body) && !Off.bDown) Blip(Off.Body->GetActorLocation(), ESunsetBlip::Officer);
 	for (const FSunsetPerson& P : People) if (P.bFighting && !P.bDown && P.Actor.IsValid()) Blip(P.Actor->GetActorLocation(), ESunsetBlip::Armed);

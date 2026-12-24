@@ -1126,9 +1126,9 @@ namespace SunsetAreaData
 	};
 	static const float AreaBeachWalk0[] = { 330.0f, -11500.0f, 16.0f, 360.0f, -4000.0f, 16.0f, 340.0f, 3300.0f, 16.0f, 560.0f, 3300.0f, 16.0f, 600.0f, -4000.0f, 16.0f, 580.0f, -11500.0f, 16.0f };
 	static const float AreaBeachWalk1[] = { 560.0f, 11500.0f, 16.0f, 600.0f, 5200.0f, 16.0f, 380.0f, 5200.0f, 16.0f, 350.0f, 11500.0f, 16.0f };
-	static const float AreaBeachWalk2[] = { -2280.0f, -11300.0f, 16.0f, -2250.0f, -900.0f, 16.0f, -2140.0f, -900.0f, 16.0f, -2140.0f, -11300.0f, 16.0f };
-	static const float AreaBeachWalk3[] = { -2250.0f, 1000.0f, 16.0f, -2280.0f, 11300.0f, 16.0f, -2140.0f, 11300.0f, 16.0f, -2140.0f, 1000.0f, 16.0f };
-	static const float AreaBeachWalk4[] = { 600.0f, 3750.0f, 16.0f, 3300.0f, 3800.0f, 272.0f, 13600.0f, 3800.0f, 272.0f, 13600.0f, 4150.0f, 272.0f, 3300.0f, 4150.0f, 272.0f, 600.0f, 4200.0f, 16.0f };
+	static const float AreaBeachWalk2[] = { -2280.0f, -11300.0f, 16.0f, -2250.0f, -900.0f, 16.0f, -2195.0f, -900.0f, 16.0f, -2195.0f, -11300.0f, 16.0f };
+	static const float AreaBeachWalk3[] = { -2250.0f, 1000.0f, 16.0f, -2280.0f, 11300.0f, 16.0f, -2195.0f, 11300.0f, 16.0f, -2195.0f, 1000.0f, 16.0f };
+	static const float AreaBeachWalk4[] = { 600.0f, 3750.0f, 16.0f, 3300.0f, 3940.0f, 272.0f, 13600.0f, 3940.0f, 272.0f, 13600.0f, 4060.0f, 272.0f, 3300.0f, 4060.0f, 272.0f, 600.0f, 4200.0f, 16.0f };
 	static const float AreaBeachWalk5[] = { 4300.0f, -9000.0f, -54.7f, 4350.0f, -2000.0f, -42.3f, 4300.0f, 2600.0f, -54.0f, 4000.0f, 2600.0f, -48.3f, 4050.0f, -2000.0f, -37.2f, 4000.0f, -9000.0f, -47.0f };
 	static const FWalk AreaBeachWalks[] = { { AreaBeachWalk0, 6 }, { AreaBeachWalk1, 4 }, { AreaBeachWalk2, 4 }, { AreaBeachWalk3, 4 }, { AreaBeachWalk4, 6 }, { AreaBeachWalk5, 6 } };
 	static const FCarSpot AreaBeachCars[] = {
@@ -2829,7 +2829,7 @@ namespace SunsetAreaData
 	};
 	static const float AreaDesertWalk0[] = { -1760.0f, -2500.0f, 26.0f, -1760.0f, 3300.0f, 26.0f, -1860.0f, 3300.0f, 26.0f, -1860.0f, -2500.0f, 26.0f };
 	static const float AreaDesertWalk1[] = { 1780.0f, -3800.0f, 14.0f, 1780.0f, -1400.0f, 14.0f, 1880.0f, -1400.0f, 14.0f, 1880.0f, -3800.0f, 14.0f };
-	static const float AreaDesertWalk2[] = { -2560.0f, -8500.0f, 5.0f, -2560.0f, -4700.0f, 5.0f, -1200.0f, -4700.0f, 5.0f, -1200.0f, -8500.0f, 5.0f };
+	static const float AreaDesertWalk2[] = { -2560.0f, -8500.0f, 5.0f, -2560.0f, -4700.0f, 5.0f, -1250.0f, -4700.0f, 5.0f, -1250.0f, -8500.0f, 5.0f };
 	static const float AreaDesertWalk3[] = { 1100.0f, -8600.0f, 5.0f, 1100.0f, -5600.0f, 5.0f, 2380.0f, -5600.0f, 5.0f, 2380.0f, -8600.0f, 5.0f };
 	static const FWalk AreaDesertWalks[] = { { AreaDesertWalk0, 4 }, { AreaDesertWalk1, 4 }, { AreaDesertWalk2, 4 }, { AreaDesertWalk3, 4 } };
 	static const FCarSpot AreaDesertCars[] = {
