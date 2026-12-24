@@ -1,6 +1,6 @@
 // What a building is, from what the city's parts round its door are called: "SM_BankFacade_02" says a bank, "GarageDoor_RollUp" a garage.
 // The words of each name are scored (a bank's own word counts for more than one of a shop's many), and the kind said most wins, if it was
-// said clearly: otherwise nothing, and the game asks the player (WHAT IS THIS PLACE?).
+// said clearly: otherwise nothing, and the game picks one that makes sense for the street (SunsetCityDoorPath.h).
 //
 // Plain C++ (no Unreal), so that unreal/Tests/cpp/places_test.cpp can check it without Unreal. SunsetCityInteriors.cpp gathers the names.
 #pragma once
@@ -10,7 +10,7 @@
 
 namespace SunsetPlaces
 {
-	enum EPlace : int { Shop = 0, Home = 1, Gym = 2, Garage = 3, Bank = 4, NumPlaces = 5 };
+	enum EPlace : int { Shop = 0, Home = 1, Gym = 2, Garage = 3, Bank = 4, Liquor = 5, Diner = 6, Jeweller = 7, Office = 8, House = 9, NumPlaces = 10 };
 
 	inline bool IsLetter(char C) { return (C >= 'a' && C <= 'z') || (C >= 'A' && C <= 'Z'); }
 	inline bool IsDigit(char C) { return C >= '0' && C <= '9'; }
@@ -56,9 +56,14 @@ namespace SunsetPlaces
 			{ "resi", Home, 2 }, { "condo", Home, 3 }, { "condos", Home, 3 }, { "flats", Home, 2 }, { "brownstone", Home, 2 }, { "stoop", Home, 2 },
 			{ "intercom", Home, 1 }, { "mailbox", Home, 1 },
 			{ "shop", Shop, 1 }, { "store", Shop, 1 }, { "storefront", Shop, 1 }, { "retail", Shop, 1 }, { "market", Shop, 2 }, { "deli", Shop, 2 },
-			{ "grocery", Shop, 2 }, { "bodega", Shop, 2 }, { "cafe", Shop, 2 }, { "coffee", Shop, 2 }, { "diner", Shop, 2 }, { "restaurant", Shop, 2 },
-			{ "pharmacy", Shop, 2 }, { "liquor", Shop, 2 }, { "bakery", Shop, 2 }, { "pizza", Shop, 2 }, { "boutique", Shop, 2 },
+			{ "grocery", Shop, 2 }, { "bodega", Shop, 2 }, { "pharmacy", Shop, 2 }, { "bakery", Shop, 2 }, { "boutique", Shop, 2 },
 			{ "laundromat", Shop, 2 }, { "salon", Shop, 2 }, { "barber", Shop, 2 },
+			{ "liquor", Liquor, 3 }, { "liquors", Liquor, 3 }, { "wine", Liquor, 2 }, { "wines", Liquor, 2 }, { "spirits", Liquor, 2 },
+			{ "diner", Diner, 3 }, { "restaurant", Diner, 3 }, { "cafe", Diner, 2 }, { "coffee", Diner, 2 }, { "pizza", Diner, 2 }, { "burger", Diner, 2 },
+			{ "jeweller", Jeweller, 3 }, { "jewellers", Jeweller, 3 }, { "jeweler", Jeweller, 3 }, { "jewelers", Jeweller, 3 }, { "jewelry", Jeweller, 3 },
+			{ "jewellery", Jeweller, 3 },
+			{ "office", Office, 3 }, { "offices", Office, 3 }, { "corporate", Office, 2 },
+			{ "townhouse", House, 3 }, { "townhouses", House, 3 }, { "rowhouse", House, 3 }, { "bungalow", House, 3 }, { "house", House, 2 }, { "porch", House, 2 },
 		};
 		return List;
 	}
@@ -118,7 +123,7 @@ namespace SunsetPlaces
 	// The places on the WHAT IS THIS PLACE? menu, in order: the guess first, then the others (-1: past the end).
 	inline int ChoiceAt(int Guess, int Index)
 	{
-		static const int Order[NumPlaces] = { Shop, Bank, Home, Garage, Gym };
+		static const int Order[NumPlaces] = { Shop, Liquor, Diner, Jeweller, Bank, Office, House, Home, Garage, Gym };
 		if (Index == 0) return Guess;
 		int n = 0;
 		for (const int P : Order)

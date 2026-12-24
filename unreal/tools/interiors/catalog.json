@@ -499,6 +499,126 @@
    "drop": [
     "glass"
    ]
+  },
+  "bust": {
+   "id": "marble_bust_01",
+   "drop": [
+    "glass"
+   ]
+  },
+  "chandelier": {
+   "id": "Chandelier_03",
+   "drop": [
+    "glass"
+   ]
+  },
+  "chandelier_small": {
+   "id": "Chandelier_02",
+   "drop": [
+    "glass"
+   ]
+  },
+  "gold_vase": {
+   "id": "brass_vase_03",
+   "drop": [
+    "glass"
+   ]
+  },
+  "gold_vase_tall": {
+   "id": "brass_vase_01",
+   "drop": [
+    "glass"
+   ]
+  },
+  "green_chair": {
+   "id": "GreenChair_01",
+   "drop": [
+    "glass"
+   ]
+  },
+  "bar_stool": {
+   "id": "bar_chair_round_01",
+   "drop": [
+    "glass"
+   ]
+  },
+  "chalkboard": {
+   "id": "standing_chalkboard_01",
+   "drop": [
+    "glass"
+   ]
+  },
+  "laptop": {
+   "id": "classic_laptop",
+   "drop": [
+    "glass"
+   ]
+  },
+  "bookcase": {
+   "id": "wooden_bookshelf_worn",
+   "drop": [
+    "glass"
+   ]
+  },
+  "notebook": {
+   "id": "binder_notebook",
+   "drop": [
+    "glass"
+   ]
+  },
+  "stationery": {
+   "id": "stationery_supplies",
+   "drop": [
+    "glass"
+   ]
+  },
+  "sofa_big": {
+   "id": "sofa_03",
+   "drop": [
+    "glass"
+   ]
+  },
+  "grandfather_clock": {
+   "id": "vintage_grandfather_clock_01",
+   "drop": [
+    "glass"
+   ]
+  },
+  "table_long": {
+   "id": "dining_table",
+   "drop": [
+    "glass"
+   ]
+  },
+  "tv_old": {
+   "id": "Television_01",
+   "drop": [
+    "glass"
+   ]
+  },
+  "fan": {
+   "id": "ceiling_fan",
+   "drop": [
+    "glass"
+   ]
+  },
+  "tea_set": {
+   "id": "tea_set_01",
+   "drop": [
+    "glass"
+   ]
+  },
+  "ottoman": {
+   "id": "Ottoman_01",
+   "drop": [
+    "glass"
+   ]
+  },
+  "round_table": {
+   "id": "coffee_table_round_01",
+   "drop": [
+    "glass"
+   ]
   }
  }
 }

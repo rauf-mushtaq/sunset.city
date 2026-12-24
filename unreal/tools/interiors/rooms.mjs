@@ -1,4 +1,5 @@
-// Sunset City's interiors, designed here: a corner shop, an apartment, a boxing gym, a garage and a bank.
+// Sunset City's interiors, designed here: a corner shop, an apartment, a boxing gym, a garage and a bank; a liquor store, a diner, a jeweller's,
+// an office and someone's house; and the front each of them has in the street (its shop front, its sign's place and the door that opens).
 //
 //   node unreal/tools/interiors/rooms.mjs          writes Interiors/interiors.json (what the editor builds: sunset_interiors.py) and
 //                                                   Source/.../Private/SunsetCityInteriorData.h (where the game puts everything: SunsetCityInteriors.cpp)
@@ -13,6 +14,7 @@ import path from 'path';
 import { fileURLToPath } from 'url';
 import { MODELS, SURFACES, surfaceMaps, surfaceTone, PLUGIN, catalogJson } from './catalog.mjs';
 import { commonRoot, fileUrl } from './preview.mjs';
+import { designMore, designFronts } from './rooms2.mjs';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const SIZES = JSON.parse(fs.readFileSync(path.join(here, 'models.json'), 'utf8'));
@@ -25,9 +27,9 @@ function rng(seed) {
 }
 const hash = s => [...s].reduce((h, c) => (Math.imul(h, 31) + c.charCodeAt(0)) | 0, 7);
 const r1 = v => Math.round(v * 10) / 10;
-const rad = d => d * Math.PI / 180;
+export const rad = d => d * Math.PI / 180;
 const WINDOW_DAY = [0.78, 0.86, 1.0];          // overcast sky, through glass
-const lux = (lm, w, h) => lm / (Math.PI * Math.max(0.01, w * h / 10000));          // how bright a panel giving lm lumens looks (nits)
+export const lux = (lm, w, h) => lm / (Math.PI * Math.max(0.01, w * h / 10000));          // how bright a panel giving lm lumens looks (nits)
 
 export function sizeOf(key, scale = 1) {
   const s = SIZES[key] && SIZES[key].size;
@@ -37,15 +39,15 @@ export function sizeOf(key, scale = 1) {
 }
 const levelsOf = key => (SIZES[key].levels || []).filter(l => l[1] >= 0.5);
 // Where a lamp model's bulb is, in the room, put at x, y, z and turned by yaw.
-function glowAt(key, x, y, z, yaw) {
+export function glowAt(key, x, y, z, yaw) {
   const g = SIZES[key].glow_at || [0, 0, sizeOf(key)[2] * 0.8];
   const c = Math.cos(rad(yaw)), s = Math.sin(rad(yaw));
   return [r1(x + g[0] * c - g[1] * s), r1(y + g[0] * s + g[1] * c), r1(z + g[2])];
 }
 
 // A frame: a place and a turn (a multiple of 90 degrees), so furniture made of boxes can be drawn facing +x and put anywhere.
-function F(x, y, yaw = 0, z = 0) { return { x, y, z, yaw }; }
-function fpt(f, lx, ly, lz = 0) {
+export function F(x, y, yaw = 0, z = 0) { return { x, y, z, yaw }; }
+export function fpt(f, lx, ly, lz = 0) {
   const c = Math.round(Math.cos(rad(f.yaw)) * 1e6) / 1e6, s = Math.round(Math.sin(rad(f.yaw)) * 1e6) / 1e6;
   return [f.x + lx * c - ly * s, f.y + lx * s + ly * c, f.z + lz];
 }
@@ -59,11 +61,12 @@ function faxis(f, axis) {
   return (axis === 'x') !== turned ? 'x' : 'y';
 }
 
-class Room {
+export class Room {
   constructor(name, title, o) {
     Object.assign(this, { name, title, pieces: {}, props: [], blocks: [], lamps: [], glows: [], spots: [], shots: [] }, o);
     this.rand = rng(hash(name));
   }
+  sizeOf(key) { return sizeOf(key); }
   box(piece, min, max, s, o = {}) {
     if (!SURFACES[s]) throw new Error('no surface ' + s);
     if (max.some((v, i) => v - min[i] < 0.05)) return;
@@ -83,7 +86,7 @@ class Room {
     const scale = o.scale ?? 1;
     const sc = Array.isArray(scale) ? scale : [scale, scale, scale];
     const sz = sizeOf(key, sc);
-    this.props.push({ key, at: [r1(x), r1(y), r1(z)], yaw: r1(yaw), scale: sc });
+    this.props.push({ key, at: [r1(x), r1(y), r1(z)], yaw: r1(yaw), scale: sc, take: o.take ?? -1 });          // (take: goes when that spot is robbed)
     if (o.solid ?? (z < 5 && sz[2] >= 35)) {
       const c = Math.cos(rad(yaw)), s = Math.sin(rad(yaw)), hx = sz[0] / 2, hy = sz[1] / 2;
       const ex = Math.abs(hx * c) + Math.abs(hy * s), ey = Math.abs(hx * s) + Math.abs(hy * c);
@@ -112,7 +115,7 @@ class Room {
 const T = 20;          // the walls' thickness
 
 // The floor, the ceiling and four walls (holes: {front: [{a0, a1, z0, z1, block}], ...}: a0..a1 along the wall).
-function shell(R, o) {
+export function shell(R, o) {
   const { w, d, h } = R, W = w / 2;
   R.box('floor', [-T, -W - T, -T], [d + T, W + T, 0], o.floor);
   R.block([-T - 30, -W - T - 30, -T - 40], [d + T + 30, W + T + 30, 0], 0);
@@ -170,44 +173,24 @@ const wallFrame = (R, wallName) => {
 const alongToLocal = (wallName, a) => (wallName === 'back' || wallName === 'left' ? -a : a);
 const holeLocal = (wallName, a0, a1) => { const p = alongToLocal(wallName, a0), q = alongToLocal(wallName, a1); return [Math.min(p, q), Math.max(p, q)]; };
 
-// The way in: a door shut behind you (wood, or glass with the street's light through it), its frame, architrave and handle.
-function entryDoor(R, wallName, a, o = {}) {
+// The way in: the doorway, its frame and architrave. The door itself is the front's (front, below): one leaf that swings open, seen from both
+// sides. The way out is right by it; you come in a couple of steps further, clear of the door's swing.
+export function entryDoor(R, wallName, a, o = {}) {
   const f = wallFrame(R, wallName);
   const [y0, y1] = holeLocal(wallName, a - 48, a + 48), H = 212;
   const P = 'door', fr = o.frame || 'paint_white';
   // lining the opening, and the architrave on the room's side
   R.fb(P, f, [-T, y0, 0], [0, y0 + 2, H], fr); R.fb(P, f, [-T, y1 - 2, 0], [0, y1, H], fr); R.fb(P, f, [-T, y0, H - 2], [0, y1, H], fr);
   R.fb(P, f, [0, y0 - 7, 0], [1.8, y0 + 1, H + 7], fr); R.fb(P, f, [0, y1 - 1, 0], [1.8, y1 + 7, H + 7], fr); R.fb(P, f, [0, y0 - 7, H - 1], [1.8, y1 + 7, H + 7], fr);
-  const l0 = y0 + 2.4, l1 = y1 - 2.4;
-  if (o.glass) {
-    // an aluminium shop door: a frame round a pane, a push bar
-    const al = 'steel';
-    R.fb(P, f, [-8, l0, 0.5], [-4, l0 + 9, H - 2.5], al); R.fb(P, f, [-8, l1 - 9, 0.5], [-4, l1, H - 2.5], al);
-    R.fb(P, f, [-8, l0, 0.5], [-4, l1, 22], al); R.fb(P, f, [-8, l0, H - 12], [-4, l1, H - 2.5], al);
-    R.fglow(f, [-7, l0 + 9, 22], [-6, l1 - 9, H - 12], WINDOW_DAY, 2200, { window: true });
-    R.fc(P, f, [-1.2, (l0 + l1) / 2, 105], l1 - l0 - 24, 1.6, 'chrome', { axis: 'y' });
-    R.fc(P, f, [-2.8, l0 + 14, 105], 3.5, 1.0, 'chrome', { axis: 'x' }); R.fc(P, f, [-2.8, l1 - 14, 105], 3.5, 1.0, 'chrome', { axis: 'x' });
-  } else {
-    // a panelled door, shaker style
-    const lw = o.leaf || 'door_wood';
-    R.fb(P, f, [-7, l0, 0.8], [-3, l1, H - 2.4], lw);
-    const st = 11;
-    R.fb(P, f, [-3, l0, 0.8], [-2, l0 + st, H - 2.4], lw); R.fb(P, f, [-3, l1 - st, 0.8], [-2, l1, H - 2.4], lw);
-    R.fb(P, f, [-3, l0 + st, 0.8], [-2, l1 - st, 22], lw); R.fb(P, f, [-3, l0 + st, 96], [-2, l1 - st, 110], lw);
-    R.fb(P, f, [-3, l0 + st, H - 16], [-2, l1 - st, H - 2.4], lw);
-    const hy = l1 - 9;
-    R.fc(P, f, [-1.6, hy, 102], 1.4, 2.8, 'chrome', { axis: 'x' }); R.fc(P, f, [0.4, hy, 102], 3, 0.9, 'chrome', { axis: 'x' });
-    R.fc(P, f, [1.6, hy - 6, 102], 13, 0.95, 'chrome', { axis: 'y' });
-    R.fc(P, f, [-1.6, hy, 88], 1.4, 1.8, 'chrome', { axis: 'x' });          // (the keyhole's plate)
-  }
-  const p = fpt(f, 70, (y0 + y1) / 2);
+  const p = fpt(f, 80, (y0 + y1) / 2), q = fpt(f, o.spawn ?? 125, (y0 + y1) / 2);
   R.spot('exit', p[0], p[1], { yaw: f.yaw + 180, r: 85 });
-  R.spawn = { at: [r1(p[0]), r1(p[1]), 0], yaw: f.yaw };
+  R.spawn = { at: [r1(q[0]), r1(q[1]), 0], yaw: f.yaw };
+  R.doorY = r1((y0 + y1) / 2);
   return { a0: a - 50, a1: a + 50, z0: 0, z1: H + 2, block: true };
 }
 
 // A doorway between two rooms, its door standing open against the wall.
-function doorway(R, piece, f, y0, y1, o = {}) {
+export function doorway(R, piece, f, y0, y1, o = {}) {
   const H = 210, fr = o.frame || 'paint_white', th = o.t || 12;
   R.fb(piece, f, [-th, y0, 0], [0, y0 + 2, H], fr); R.fb(piece, f, [-th, y1 - 2, 0], [0, y1, H], fr); R.fb(piece, f, [-th, y0, H - 2], [0, y1, H], fr);
   for (const side of [0, -th]) {
@@ -225,7 +208,7 @@ function doorway(R, piece, f, y0, y1, o = {}) {
 }
 
 // A window: the hole in the wall, its frame, the sill, a blind (0 up .. 1 right down), and the daylight it lets in.
-function windowIn(R, wallName, a0, a1, z0, z1, o = {}) {
+export function windowIn(R, wallName, a0, a1, z0, z1, o = {}) {
   const f = wallFrame(R, wallName), P = o.piece || 'windows';
   const [y0, y1] = holeLocal(wallName, a0, a1);
   const fr = o.frame || 'paint_white', fw = 5;
@@ -253,14 +236,14 @@ function windowIn(R, wallName, a0, a1, z0, z1, o = {}) {
 }
 
 // Ceiling lights
-function panelLight(R, x, y, o = {}) {
+export function panelLight(R, x, y, o = {}) {
   const { h } = R, L = o.len || 120, Wd = o.wid || 20, lm = o.lm || 4500, alongY = !!o.alongY;
   const hx = alongY ? Wd / 2 : L / 2, hy = alongY ? L / 2 : Wd / 2;
   R.box('lights', [x - hx - 2, y - hy - 2, h - 7], [x + hx + 2, y + hy + 2, h], o.housing || 'tbar');
   R.glow([x - hx, y - hy, h - 7.3], [x + hx, y + hy, h - 7], [1, 1, 1], lux(lm, L, Wd) * 0.8);
   R.lamp({ type: 'rect', at: [x, y, h - 8], look: [x, y, 0], lm, k: o.k || 4000, reach: o.reach || 1200, w: alongY ? L : Wd, h: alongY ? Wd : L, shadow: !!o.shadow });
 }
-function downlight(R, x, y, o = {}) {
+export function downlight(R, x, y, o = {}) {
   const { h } = R;
   R.cyl('lights', [x, y, h - 0.6], 1.2, 6.5, 'paint_white', { n: 16 });
   R.glow([x - 3.4, y - 3.4, h - 1.5], [x + 3.4, y + 3.4, h - 1.2], [1, 0.92, 0.8], lux(o.lm || 550, 7, 7) * 0.5);
@@ -275,7 +258,7 @@ function batten(R, x, y, o = {}) {
 }
 
 // Hanging lamps (models) with their light where the model glows.
-function hangLamp(R, key, x, y, o = {}) {
+export function hangLamp(R, key, x, y, o = {}) {
   const sz = sizeOf(key, o.scale ?? 1), z = R.h - sz[2] + (o.drop ? -o.drop : 0);
   R.prop(key, x, y, z, o.yaw || 0, { scale: o.scale ?? 1, solid: false });
   const lz = z + (key === 'lamp_hanging' ? 14 : 5);
@@ -283,7 +266,7 @@ function hangLamp(R, key, x, y, o = {}) {
 }
 
 // A fire extinguisher on its bracket (on a wall facing the frame's +x).
-function extinguisher(R, f, ly) {
+export function extinguisher(R, f, ly) {
   const P = 'safety';
   R.fb(P, f, [0, ly - 4, 82], [3, ly + 4, 90], 'black_matte');
   R.fc(P, f, [10.5, ly, 62], 46, 7.5, 'paint_red', { n: 18 });
@@ -330,7 +313,7 @@ function fillShelf(R, f, box, z, clear, palette, o = {}) {
 }
 
 // A shelf unit (a model) and what is on it: plan[i] is the palette for its i-th shelf (from the bottom), or null for none.
-function stockedShelf(R, key, x, y, yaw, plan, o = {}) {
+export function stockedShelf(R, key, x, y, yaw, plan, o = {}) {
   R.prop(key, x, y, 0, yaw, { scale: o.scale ?? 1 });
   const lv = levelsOf(key), f = F(x, y, yaw);
   lv.forEach((l, i) => {
@@ -344,14 +327,14 @@ function stockedShelf(R, key, x, y, yaw, plan, o = {}) {
 
 // ------------------------------------------------------------------------------------------------------------------ the corner shop
 
-const FOOD = ['can_beans', 'can_tomatoes', 'can_beans', 'tin_sardines', 'tin_fish', 'can_milk', 'box_salt', 'can_tomatoes'];
+export const FOOD = ['can_beans', 'can_tomatoes', 'can_beans', 'tin_sardines', 'tin_fish', 'can_milk', 'box_salt', 'can_tomatoes'];
 const HOUSE = ['cleaner', 'cleaner_pink', 'bleach', 'cleaner_5l', 'jug', 'cleaner', 'bleach'];
-const DRINK = ['wine_red', 'wine_white', 'wine_rose', 'fizz', 'wine_red', 'wine_white'];
+export const DRINK = ['wine_red', 'wine_white', 'wine_rose', 'fizz', 'wine_red', 'wine_white'];
 const COLD = ['milk', 'milk', 'jug', 'cheese', 'milk'];
 const SWEET = ['cake_berry', 'cake_carrot', 'cheese', 'buns'];
 
 // An open chiller (a multideck): a run of units along the wall, lit inside, its shelves full.
-function chillerRun(R, f, y0, y1, palettes) {
+export function chillerRun(R, f, y0, y1, palettes) {
   const P = 'chillers', D = 72, H = 205;
   R.fb(P, f, [0, y0, 0], [D - 4, y1, 8], 'black_matte');                                 // the plinth
   R.fb(P, f, [D - 8, y0, 8], [D, y1, 34], 'fridge_white');                               // the front below the well
@@ -920,7 +903,8 @@ function bank() {
 
 // ------------------------------------------------------------------------------------------------------------------ out
 
-export function design() { return [shop(), apartment(), gym(), garage(), bank()]; }
+export function design() { return [shop(), apartment(), gym(), garage(), bank(), ...designMore()]; }
+export const fronts = () => designFronts();
 
 export function interiorsJson(rooms) {
   const used = new Set();
@@ -934,7 +918,7 @@ export function interiorsJson(rooms) {
   for (const k of [...usedS].sort()) {
     const sf = SURFACES[k];
     const o = { maps: surfaceMaps(sf), size: sf.size ?? 2 };
-    for (const f of ['color', 'rough', 'metal', 'bump', 'double']) if (sf[f] !== undefined) o[f] = sf[f];
+    for (const f of ['color', 'rough', 'metal', 'bump', 'double', 'alpha']) if (sf[f] !== undefined) o[f] = sf[f];
     surfaces[k] = o;
   }
   const out = { models, surfaces, rooms: {} };
@@ -943,10 +927,12 @@ export function interiorsJson(rooms) {
 }
 
 const c = s => JSON.stringify(s);
+const camel = n => n.split('_').map(w => w.charAt(0).toUpperCase() + w.slice(1)).join('');
 const f1 = v => { const r = r1(v); return (Number.isInteger(r) ? r.toFixed(1) : String(r)) + 'f'; };
 const f3 = v => { const r = Math.round(v * 1000) / 1000; return (Number.isInteger(r) ? r.toFixed(1) : String(r)) + 'f'; };
 
-export function dataHeader(rooms) {
+export function dataHeader(rooms, fronts) {
+  const all = [...rooms, ...fronts];
   const L = [];
   L.push('// Sunset City\'s interiors: where everything goes. Made by unreal/tools/interiors/rooms.mjs (do not change it here: change that and run it).');
   L.push('// Unreal\'s numbers: cm, from the room\'s door (x into the room, y across, z up). SunsetCityInteriors.cpp builds the rooms from it.');
@@ -954,7 +940,7 @@ export function dataHeader(rooms) {
   L.push('');
   L.push('namespace SunsetInteriorData');
   L.push('{');
-  L.push('\tstruct FProp { const char* Model; float X, Y, Z, Yaw, SX, SY, SZ; };');
+  L.push('\tstruct FProp { const char* Model; float X, Y, Z, Yaw, SX, SY, SZ; int Take; };          // Take: goes when that thing (case, loot or safe) is taken, or -1');
   L.push('\tstruct FBlock { float X0, Y0, Z0, X1, Y1, Z1; int Kind; };          // Kind 0: a wall (stops the camera too), 1: furniture');
   L.push('\tstruct FLamp { int Type; float X, Y, Z, Pitch, Yaw, Lumens, Kelvin, Reach, Cone, W, H; bool bShadow, bWindow; };          // Type 0 point, 1 spot, 2 panel');
   L.push('\tstruct FGlow { float X0, Y0, Z0, X1, Y1, Z1, R, G, B, Nits; bool bWindow; };');
@@ -962,77 +948,94 @@ export function dataHeader(rooms) {
   L.push('\tstruct FSurface { const char* Name; float R, G, B, Rough, Metal; };          // a wall\'s or floor\'s colour on its own (linear), if its material is missing');
   L.push('\tstruct FRoom');
   L.push('\t{');
-  L.push('\t\tconst char* Name; const char* Title; const char* Kind; float SizeX, SizeY, SizeZ, EV, SpawnX, SpawnY, SpawnYaw;');
+  L.push('\t\tconst char* Name; const char* Title; const char* Kind; float SizeX, SizeY, SizeZ, EV, SpawnX, SpawnY, SpawnYaw, DoorY;');
   L.push('\t\tconst char* const* Pieces; int NumPieces; const FProp* Props; int NumProps; const FBlock* Blocks; int NumBlocks;');
   L.push('\t\tconst FLamp* Lamps; int NumLamps; const FGlow* Glows; int NumGlows; const FSpot* Spots; int NumSpots;');
   L.push('\t};');
   L.push('');
   const T = { point: 0, spot: 1, rect: 2 };
-  for (const R of rooms) {
-    const n = R.name.charAt(0).toUpperCase() + R.name.slice(1);
+  for (const R of all) {
+    const n = camel(R.name);
     const pieces = Object.keys(R.pieces).filter(k => R.pieces[k].length).sort();
     L.push(`\tstatic const char* const ${n}Pieces[] = { ${pieces.map(p => c(`SCR_${R.name}_${p}_X`)).join(', ')} };`);
-    L.push(`\tstatic const FProp ${n}Props[] = {`);
-    for (const p of R.props) L.push(`\t\t{ ${c(`SCM_${p.key}_X`)}, ${[...p.at, p.yaw, ...p.scale].map(f1).join(', ')} },`);
-    L.push('\t};');
-    L.push(`\tstatic const FBlock ${n}Blocks[] = {`);
-    for (const b of R.blocks) L.push(`\t\t{ ${[...b.min, ...b.max].map(f1).join(', ')}, ${b.kind} },`);
-    L.push('\t};');
-    L.push(`\tstatic const FLamp ${n}Lamps[] = {`);
-    for (const l of R.lamps) L.push(`\t\t{ ${T[l.type]}, ${[...l.at, l.pitch, l.yaw, l.lm, l.k, l.reach, l.cone, l.w, l.h].map(f1).join(', ')}, ${l.shadow}, ${l.window} },`);
-    L.push('\t};');
-    L.push(`\tstatic const FGlow ${n}Glows[] = {`);
-    for (const g of R.glows) L.push(`\t\t{ ${[...g.min, ...g.max, ...g.color, g.nits].map(f1).join(', ')}, ${g.window} },`);
-    L.push('\t};');
-    L.push(`\tstatic const FSpot ${n}Spots[] = {`);
-    for (const s of R.spots) L.push(`\t\t{ ${c(s.kind)}, ${[...s.at, s.yaw, s.r].map(f1).join(', ')} },`);
-    L.push('\t};');
+    if (R.props.length) {
+      L.push(`\tstatic const FProp ${n}Props[] = {`);
+      for (const p of R.props) L.push(`\t\t{ ${c(`SCM_${p.key}_X`)}, ${[...p.at, p.yaw, ...p.scale].map(f1).join(', ')}, ${p.take} },`);
+      L.push('\t};');
+    }
+    if (R.blocks.length) {
+      L.push(`\tstatic const FBlock ${n}Blocks[] = {`);
+      for (const b of R.blocks) L.push(`\t\t{ ${[...b.min, ...b.max].map(f1).join(', ')}, ${b.kind} },`);
+      L.push('\t};');
+    }
+    if (R.lamps.length) {
+      L.push(`\tstatic const FLamp ${n}Lamps[] = {`);
+      for (const l of R.lamps) L.push(`\t\t{ ${T[l.type]}, ${[...l.at, l.pitch, l.yaw, l.lm, l.k, l.reach, l.cone, l.w, l.h].map(f1).join(', ')}, ${l.shadow}, ${l.window} },`);
+      L.push('\t};');
+    }
+    if (R.glows.length) {
+      L.push(`\tstatic const FGlow ${n}Glows[] = {`);
+      for (const g of R.glows) L.push(`\t\t{ ${[...g.min, ...g.max, ...g.color, g.nits].map(f1).join(', ')}, ${g.window} },`);
+      L.push('\t};');
+    }
+    if (R.spots.length) {
+      L.push(`\tstatic const FSpot ${n}Spots[] = {`);
+      for (const s of R.spots) L.push(`\t\t{ ${c(s.kind)}, ${[...s.at, s.yaw, s.r].map(f1).join(', ')} },`);
+      L.push('\t};');
+    }
     L.push('');
   }
-  const usedS = [...new Set(rooms.flatMap(R => Object.values(R.pieces).flatMap(shapes => shapes.map(s => s.s))))].sort();
+  const usedS = [...new Set(all.flatMap(R => Object.values(R.pieces).flatMap(shapes => shapes.map(s => s.s))))].sort();
   L.push('\tstatic const FSurface Surfaces[] = {');
   for (const k of usedS) { const t = surfaceTone(SURFACES[k]); L.push(`\t\t{ ${c('SCS_' + k + '_X')}, ${[...t.color, t.rough, t.metal].map(f3).join(', ')} },`); }
   L.push('\t};');
   L.push('');
-  L.push('\tstatic const FRoom Rooms[] = {');
-  for (const R of rooms) {
-    const n = R.name.charAt(0).toUpperCase() + R.name.slice(1);
-    const cnt = a => `${n}${a}, UE_ARRAY_COUNT(${n}${a})`;
-    L.push(`\t\t{ ${c(R.name)}, ${c(R.title)}, ${c(R.kind)}, ${[R.d, R.w, R.h, R.ev, R.spawn.at[0], R.spawn.at[1], R.spawn.yaw].map(f1).join(', ')},`);
-    L.push(`\t\t  ${cnt('Pieces')}, ${cnt('Props')}, ${cnt('Blocks')}, ${cnt('Lamps')}, ${cnt('Glows')}, ${cnt('Spots')} },`);
+  for (const [name, list] of [['Rooms', rooms], ['Fronts', fronts]]) {
+    L.push(name === 'Rooms' ? '' : '\t// what each kind of place looks like from the street (x 0: the building\'s wall; y 0: the middle of the doorway): SunsetCityDoors.cpp');
+    L.push(`\tstatic const FRoom ${name}[] = {`);
+    for (const R of list) {
+      const n = camel(R.name), sp = R.spawn || { at: [0, 0], yaw: 0 };
+      const cnt = (a, len) => (len ? `${n}${a}, UE_ARRAY_COUNT(${n}${a})` : 'nullptr, 0');
+      L.push(`\t\t{ ${c(R.name)}, ${c(R.title)}, ${c(R.kind)}, ${[R.d, R.w, R.h, R.ev, sp.at[0], sp.at[1], sp.yaw, R.doorY || 0].map(f1).join(', ')},`);
+      L.push(`\t\t  ${cnt('Pieces', 1)}, ${cnt('Props', R.props.length)}, ${cnt('Blocks', R.blocks.length)}, ${cnt('Lamps', R.lamps.length)}, ${cnt('Glows', R.glows.length)}, ${cnt('Spots', R.spots.length)} },`);
+    }
+    L.push('\t};');
   }
-  L.push('\t};');
   L.push('}');
   return L.join('\n') + '\n';
 }
 
 // What the browser preview draws: each room from its shots.
-export function previewViews(rooms, made, builtDir, srcDir, w = 960, h = 600) {
+export function previewViews(rooms, fronts, made, builtDir, srcDir, w = 960, h = 600) {
   const root = commonRoot(builtDir, srcDir), url = p => fileUrl(root, path.resolve(builtDir, p));
   const byToken = Object.fromEntries(made.map(m => [m.token, url(m.path)]));
   const views = [];
-  for (const R of rooms) {
+  for (const R of [...rooms, ...fronts]) {
     const items = [];
     for (const p of Object.keys(R.pieces)) { const t = `SCR_${R.name}_${p}_X`; if (byToken[t]) items.push({ gltf: byToken[t], at: [0, 0, 0] }); }
     for (const p of R.props) { const t = `SCM_${p.key}_X`; if (byToken[t]) items.push({ gltf: byToken[t], at: p.at, yaw: p.yaw, scale: p.scale }); }
     const lights = R.lamps.map(l => ({ type: l.type, at: l.at, look: l.look, lm: l.lm, k: l.k, r: l.reach, cone: l.cone, shadow: l.shadow }));
+    // (a front: by an afternoon sun)
+    if (R.front) lights.push({ type: 'spot', at: [-900, -700, 1100], look: [0, 0, 120], lm: 2.2e6, k: 5600, r: 4000, cone: 30, shadow: true });
+    // (a room: with its front's door in the doorway)
+    if (!R.front && byToken[`SCR_front_${R.kind}_leaf_X`]) items.push({ gltf: byToken[`SCR_front_${R.kind}_leaf_X`], at: [0, R.doorY, 0] });
     const glows = R.glows.map(g => ({ min: g.min, max: g.max, color: g.color, nits: g.nits }));
-    for (const s of R.shots) views.push({ name: `${R.name}-${s.name}`, w, h, ev: R.ev, fill: 0.35, camera: { at: s.at, look: s.look, fov: s.fov }, items, lights, glows });
+    for (const s of R.shots) views.push({ name: `${R.name}-${s.name}`, w, h, ev: R.front ? 9.6 : R.ev, fill: R.front ? 1.6 : 0.35, camera: { at: s.at, look: s.look, fov: s.fov }, items, lights, glows });
   }
   return views;
 }
 
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
-  const rooms = design();
-  const j = interiorsJson(rooms);
+  const rooms = design(), street = fronts();
+  const j = interiorsJson([...rooms, ...street]);
   fs.writeFileSync(path.join(PLUGIN, 'Interiors', 'interiors.json'), JSON.stringify(j, null, 1) + '\n');
-  fs.writeFileSync(path.join(PLUGIN, 'Source', 'SunsetCityGame', 'Private', 'SunsetCityInteriorData.h'), dataHeader(rooms));
+  fs.writeFileSync(path.join(PLUGIN, 'Source', 'SunsetCityGame', 'Private', 'SunsetCityInteriorData.h'), dataHeader(rooms, street));
   const unused = Object.keys(MODELS).filter(k => !j.models[k]);
-  for (const R of rooms) console.log(`${R.name.padEnd(10)} ${Object.keys(R.pieces).length} pieces, ${R.props.length} things, ${R.lamps.length} lights, ${R.glows.length} glows, ${R.blocks.length} blocks`);
+  for (const R of [...rooms, ...street]) console.log(`${R.name.padEnd(15)} ${Object.keys(R.pieces).length} pieces, ${R.props.length} things, ${R.lamps.length} lights, ${R.glows.length} glows, ${R.blocks.length} blocks`);
   if (unused.length) console.log('not used: ' + unused.join(' '));
   if (process.argv[2] === '--views') {
     // --views <built folder> <downloads folder> <out.json>
     const made = JSON.parse(fs.readFileSync(path.join(process.argv[3], 'made.json'), 'utf8'));
-    fs.writeFileSync(process.argv[5], JSON.stringify(previewViews(rooms, made, path.resolve(process.argv[3]), path.resolve(process.argv[4]))));
+    fs.writeFileSync(process.argv[5], JSON.stringify(previewViews(rooms, street, made, path.resolve(process.argv[3]), path.resolve(process.argv[4]))));
   }
 }

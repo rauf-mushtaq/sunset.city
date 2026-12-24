@@ -2,6 +2,8 @@
 Interiors/downloads.txt
 Interiors/interiors.json
 Interiors/sunset_interiors.py
+Moves/DoorPull_Handle.txt
+Moves/Door_Push.txt
 Moves/EquipKnife_Draw.txt
 Moves/EquipPistol_Draw.txt
 Moves/EquipRifle_Sling.txt
@@ -54,6 +56,7 @@ Moves/Stab_Lunge.txt
 Moves/Stab_Overhead.txt
 Moves/Stab_Slash.txt
 Moves/Stab_Thrust.txt
+Moves/Take_Grab.txt
 Moves/Throw_Lob.txt
 Moves/Throw_Overhand.txt
 Moves/Throw_Under.txt
@@ -66,6 +69,8 @@ Source/SunsetCityGame/Private/SunsetCityBodyAnim.cpp
 Source/SunsetCityGame/Private/SunsetCityBodyAnim.h
 Source/SunsetCityGame/Private/SunsetCityCombat.cpp
 Source/SunsetCityGame/Private/SunsetCityDirector.cpp
+Source/SunsetCityGame/Private/SunsetCityDoorPath.h
+Source/SunsetCityGame/Private/SunsetCityDoors.cpp
 Source/SunsetCityGame/Private/SunsetCityGameModule.cpp
 Source/SunsetCityGame/Private/SunsetCityGraphics.cpp
 Source/SunsetCityGame/Private/SunsetCityGunMesh.h
@@ -86,6 +91,8 @@ Source/SunsetCityGame/Private/SunsetCityPeople.cpp
 Source/SunsetCityGame/Private/SunsetCityPeople.h
 Source/SunsetCityGame/Private/SunsetCityPlaces.h
 Source/SunsetCityGame/Private/SunsetCityRadio.cpp
+Source/SunsetCityGame/Private/SunsetCityRobbery.cpp
+Source/SunsetCityGame/Private/SunsetCityRooms.h
 Source/SunsetCityGame/Private/SunsetCityStreet.cpp
 Source/SunsetCityGame/Private/SunsetCitySubsystem.cpp
 Source/SunsetCityGame/Private/SunsetCitySynth.cpp

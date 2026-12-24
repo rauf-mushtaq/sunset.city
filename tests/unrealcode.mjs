@@ -17,6 +17,7 @@
 //   6. The weapons' models and skins (SunsetCityGunMesh.h) compiled and checked (unreal/Tests/cpp/guns_test.cpp).
 //   7. What a building is from its parts' names (SunsetCityPlaces.h) compiled and checked (unreal/Tests/cpp/places_test.cpp).
 //   8. A person's look kept as text, and a few words for it (SunsetCityLookText.h) compiled and checked (unreal/Tests/cpp/look_test.cpp).
+//   9. Walking through a door with no teleport and no fade (SunsetCityDoorPath.h) compiled and checked (unreal/Tests/cpp/doors_test.cpp).
 import fs from 'node:fs';
 import path from 'node:path';
 import os from 'node:os';
@@ -267,6 +268,21 @@ else {
   if (cc.status === 0) {
     const run = spawnSync(exe, [], { encoding: 'utf8', timeout: 60000 });
     check('a bank\'s parts make a bank and a garage\'s a garage, names that say nothing ask the player, and the menu has every kind once', run.status === 0, (run.stdout || '').split('\n').filter(l => l.includes('FAIL')).join('\n') + (run.stderr || ''));
+  }
+  fs.rmSync(dir, { recursive: true, force: true });
+}
+
+console.log('walking through a door');
+if (!cxx) console.log('  (skipped: no C++ compiler here)');
+else {
+  // SunsetCityDoorPath.h is plain C++: up to the door, the leaf out of the way before anyone is in its path, through, and the camera after them
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'sc-doors-'));
+  const exe = path.join(dir, 'doors_test');
+  const cc = spawnSync(cxx, ['-std=c++17', '-O1', '-Wall', '-Wextra', '-Wshadow', '-Wconversion', '-Werror', '-o', exe, path.join(ROOT, 'unreal/Tests/cpp/doors_test.cpp')], { encoding: 'utf8' });
+  check('it compiles with warnings as errors (' + cxx + ')', cc.status === 0, (cc.stderr || '').split('\n').slice(0, 12).join('\n'));
+  if (cc.status === 0) {
+    const run = spawnSync(exe, [], { encoding: 'utf8', timeout: 60000 });
+    check('you walk up, open it and walk through, in and out, never through the leaf or the frame, and the camera follows through the doorway', run.status === 0, (run.stdout || '').split('\n').filter(l => l.includes('FAIL')).join('\n') + (run.stderr || ''));
   }
   fs.rmSync(dir, { recursive: true, force: true });
 }

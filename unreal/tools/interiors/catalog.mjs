@@ -106,6 +106,27 @@ export const MODELS = {
   drill: m('Drill_01'),
   oil_tin: m('oil_tin'),
   spray_cans: m('spray_paint_bottles'),
+  // the jeweller's, the diner, the office, someone's house
+  bust: m('marble_bust_01'),
+  chandelier: m('Chandelier_03'),
+  chandelier_small: m('Chandelier_02'),
+  gold_vase: m('brass_vase_03'),
+  gold_vase_tall: m('brass_vase_01'),
+  green_chair: m('GreenChair_01'),
+  bar_stool: m('bar_chair_round_01'),
+  chalkboard: m('standing_chalkboard_01'),
+  laptop: m('classic_laptop'),
+  bookcase: m('wooden_bookshelf_worn'),
+  notebook: m('binder_notebook'),
+  stationery: m('stationery_supplies'),
+  sofa_big: m('sofa_03'),
+  grandfather_clock: m('vintage_grandfather_clock_01'),
+  table_long: m('dining_table'),
+  tv_old: m('Television_01'),
+  fan: m('ceiling_fan'),
+  tea_set: m('tea_set_01'),
+  ottoman: m('Ottoman_01'),
+  round_table: m('coffee_table_round_01'),
 };
 
 const s = (tex, res, size, extra = {}) => ({ tex, res, size, ...extra });
@@ -153,6 +174,21 @@ export const SURFACES = {
   rubber_black: { color: [0.02, 0.02, 0.02], metal: 0.0, rough: 0.85 },
   fridge_white: { color: [0.8, 0.8, 0.78], metal: 0.0, rough: 0.3 },
   door_wood: s('dark_paneled_wood', '1k', 1.4),
+  glass: { color: [0.75, 0.85, 0.84], metal: 0.0, rough: 0.03, alpha: 0.16 },          // (see-through: a jeweller's cases)
+  glass_dark: { color: [0.02, 0.025, 0.03], metal: 0.0, rough: 0.05 },          // (a shop window by day: dark, and it mirrors the street)
+  gold: { color: [0.95, 0.68, 0.26], metal: 1.0, rough: 0.18 },
+  silver: { color: [0.93, 0.93, 0.95], metal: 1.0, rough: 0.14 },
+  gem_red: { color: [0.5, 0.01, 0.04], metal: 0.0, rough: 0.05 },
+  gem_green: { color: [0.01, 0.35, 0.12], metal: 0.0, rough: 0.05 },
+  gem_blue: { color: [0.02, 0.07, 0.5], metal: 0.0, rough: 0.05 },
+  velvet: { color: [0.02, 0.012, 0.03], metal: 0.0, rough: 0.95 },
+  paint_green: { color: [0.02, 0.13, 0.06], metal: 0.0, rough: 0.5 },
+  paint_navy: { color: [0.015, 0.03, 0.09], metal: 0.0, rough: 0.45 },
+  paint_teal: { color: [0.02, 0.27, 0.28], metal: 0.0, rough: 0.45 },
+  paint_pink: { color: [0.75, 0.25, 0.32], metal: 0.0, rough: 0.5 },
+  paint_cream: { color: [0.8, 0.7, 0.52], metal: 0.0, rough: 0.55 },
+  paint_orange: { color: [0.7, 0.2, 0.03], metal: 0.0, rough: 0.5 },
+  cash: { color: [0.22, 0.36, 0.2], metal: 0.0, rough: 0.8 },
 };
 
 // Each texture's colour on average (its 1k colour map's pixels averaged, as linear RGB): what the game paints a wall or floor with if its own

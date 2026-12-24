@@ -643,7 +643,9 @@ def surface_material(name, surf, image_index):
     m = {"name": "SCS_" + name + "_X", "pbrMetallicRoughness": {}}
     pbr = m["pbrMetallicRoughness"]
     col = surf.get("color", [1.0, 1.0, 1.0])
-    pbr["baseColorFactor"] = [col[0], col[1], col[2], 1.0]
+    pbr["baseColorFactor"] = [col[0], col[1], col[2], surf.get("alpha", 1.0)]
+    if surf.get("alpha", 1.0) < 1.0:
+        m["alphaMode"] = "BLEND"
     maps = surf.get("maps", {})
     if "diff" in maps:
         pbr["baseColorTexture"] = {"index": image_index(maps["diff"])}
@@ -761,6 +763,46 @@ def build_all(spec, src_root, out_root, axes, log=print, only=None):
 
 # ---------------------------------------------------------------------------------------------------------------------------- in the editor
 
+def make_portal(unreal, base):
+    """The paint of the pane in an open doorway (SunsetCityDoors.cpp): the picture a camera on the other side draws ("Tex"), laid over the screen
+    where the pane is. The picture is already as bright as the eye would see it, so the exposure the game puts on it afterwards is divided out."""
+    eal = unreal.EditorAssetLibrary
+    mel = unreal.MaterialEditingLibrary
+    tools = unreal.AssetToolsHelpers.get_asset_tools()
+    folder = base + "/Doors"
+    picture = tools.create_asset("SC_DoorPicture", folder, unreal.TextureRenderTarget2D, unreal.TextureRenderTargetFactoryNew())
+    picture.set_editor_property("render_target_format", unreal.TextureRenderTargetFormat.RTF_RGBA16F)
+    picture.set_editor_property("size_x", 64)
+    picture.set_editor_property("size_y", 64)
+    m = tools.create_asset("M_SC_DoorView", folder, unreal.Material, unreal.MaterialFactoryNew())
+    m.set_editor_property("shading_model", unreal.MaterialShadingModel.MSM_UNLIT)
+    m.set_editor_property("two_sided", True)
+    try:
+        m.set_editor_property("has_pixel_animation", True)          # (its picture moves on its own: less ghosting, in the versions that know it)
+    except Exception:
+        pass
+    where = mel.create_material_expression(m, unreal.MaterialExpressionScreenPosition, -900, 0)
+    tex = mel.create_material_expression(m, unreal.MaterialExpressionTextureSampleParameter2D, -650, 0)
+    tex.set_editor_property("parameter_name", "Tex")
+    tex.set_editor_property("texture", picture)
+    tex.set_editor_property("sampler_type", unreal.MaterialSamplerType.SAMPLERTYPE_LINEAR_COLOR)
+    eye = mel.create_material_expression(m, unreal.MaterialExpressionEyeAdaptation, -650, 300)
+    least = mel.create_material_expression(m, unreal.MaterialExpressionMax, -450, 300)
+    least.set_editor_property("const_b", 0.0001)
+    out = mel.create_material_expression(m, unreal.MaterialExpressionDivide, -250, 0)
+    ok = mel.connect_material_expressions(where, "", tex, "")
+    ok = mel.connect_material_expressions(eye, "", least, "A") and ok
+    ok = mel.connect_material_expressions(tex, "", out, "A") and ok
+    ok = mel.connect_material_expressions(least, "", out, "B") and ok
+    ok = mel.connect_material_property(out, "", unreal.MaterialProperty.MP_EMISSIVE_COLOR) and ok
+    if not ok:
+        raise RuntimeError("its parts did not join up")
+    mel.recompile_material(m)
+    eal.save_loaded_asset(picture)
+    eal.save_loaded_asset(m)
+    return m.get_path_name()
+
+
 def run_in_unreal(src_root, json_path, report_path):
     import unreal
 
@@ -845,6 +887,12 @@ def run_in_unreal(src_root, json_path, report_path):
             import_gltf(path, base + ("/Models" if kind == "model" else "/Rooms"))
         except Exception as e:
             warnings.append("%s: %s" % (tok, e))
+    try:
+        portal = make_portal(unreal, base)
+        if portal:
+            lines.append("SCX_portal_X=" + portal)
+    except Exception as e:
+        warnings.append("the view through an open door: %s (a plain glow stands in for it)" % e)
     eal.save_directory(base, only_if_is_dirty=True, recursive=True)
 
     # 4. what is there now

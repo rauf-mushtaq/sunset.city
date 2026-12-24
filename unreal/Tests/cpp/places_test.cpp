@@ -19,7 +19,7 @@ static void Check(bool bOk, const std::string& What)
 
 static const char* KindName(int K)
 {
-	static const char* const Names[NumPlaces] = { "shop", "home", "gym", "garage", "bank" };
+	static const char* const Names[NumPlaces] = { "shop", "home", "gym", "garage", "bank", "liquor store", "diner", "jeweller", "office", "house" };
 	return K >= 0 && K < NumPlaces ? Names[K] : "nothing";
 }
 
@@ -60,13 +60,19 @@ int main()
 	Expect({ "SM_Apartment_Entrance", "SM_Mailbox" }, Home, "an apartment block's door");
 	Expect({ "SM_Gymnasium_Sign" }, Gym, "a gym's sign");
 	Expect({ "SM_Deli_Awning", "SM_Storefront_Glass" }, Shop, "a deli");
-	Expect({ "SM_Bldg_Corner_04", "SM_Window_Frame", "BP_StreetLight" }, -1, "a building's parts with no kind in their names: the player is asked");
-	Expect({ "SM_ParkingMeter", "SM_ATM_Wall" }, -1, "a parking meter and a cash machine on their own: the player is asked");
+	Expect({ "SM_Liquor_Sign", "SM_Storefront_Glass" }, Liquor, "a liquor store");
+	Expect({ "SM_Restaurant_Awning" }, Diner, "a restaurant");
+	Expect({ "SM_JewelryDisplay" }, Jeweller, "a jeweller's window");
+	Expect({ "BP_OfficeLobby_02" }, Office, "an office's lobby");
+	Expect({ "SM_Townhouse_Steps" }, House, "a townhouse's steps");
+	Expect({ "SM_Warehouse_Wall" }, -1, "a warehouse is not a house");
+	Expect({ "SM_Bldg_Corner_04", "SM_Window_Frame", "BP_StreetLight" }, -1, "a building's parts with no kind in their names: nothing to go by");
+	Expect({ "SM_ParkingMeter", "SM_ATM_Wall" }, -1, "a parking meter and a cash machine on their own: nothing to go by");
 	Expect({ "SM_Road_Embankment_02", "FX_Atmosphere_Haze" }, -1, "embankment is not a bank, nor atmosphere a cash machine");
-	Expect({ "SM_Bank_Sign", "SM_Garage_Sign" }, -1, "a bank and a garage said as much: the player is asked");
+	Expect({ "SM_Bank_Sign", "SM_Garage_Sign" }, -1, "a bank and a garage said as much: nothing to go by");
 	Expect({ "SM_Bank_Sign", "SM_Bank_Door", "SM_Garage_Sign" }, Bank, "a bank said more than a garage");
 	Expect({ "SM_Shop_Front", "SM_Store_Sign", "SM_Bank_Sign" }, Bank, "a bank's own word outweighs a shop's two");
-	Expect({}, -1, "no names at all: the player is asked");
+	Expect({}, -1, "no names at all: nothing to go by");
 
 	std::printf("the WHAT IS THIS PLACE? menu\n");
 	for (int Guess = 0; Guess < NumPlaces; ++Guess)

@@ -7,6 +7,7 @@
 #include "SunsetCitySynth.h"
 
 #include "AssetRegistry/AssetRegistryModule.h"
+#include "Camera/CameraActor.h"
 #include "AssetRegistry/IAssetRegistry.h"
 #include "Camera/PlayerCameraManager.h"
 #include "ChaosVehicleMovementComponent.h"
@@ -172,6 +173,10 @@ void ASunsetCityDirector::BeginPlay()
 void ASunsetCityDirector::EndPlay(const EEndPlayReason::Type Reason)
 {
 	EndInteriorNow();
+	if (bFronts && bDoorsChanged) SaveDoors();
+	for (int32 i = 0; i < Doors.Num(); ++i) TakeDownFront(i);
+	if (IsValid(DoorCam)) DoorCam->Destroy();
+	DoorCam = nullptr;
 	if (AActor* Watched = BumpWatched.Get()) Watched->OnActorHit.RemoveDynamic(this, &ASunsetCityDirector::PlayerBumped);
 	Disarm();
 	EndBody();
@@ -321,6 +326,7 @@ void ASunsetCityDirector::Tick(float Dt)
 		Hud.ProgressText = bBankJob ? TEXT("The bank job: keep the gun on the teller") : TEXT("Holding up the place: stay close");
 	}
 	else if (BustTime > 0.05f) { Hud.Progress = BustTime / BustSeconds; Hud.ProgressText = TEXT("Police: \"Get on the ground!\"  Move to get away"); }
+	else if (Robbing >= 0) { Hud.Progress = FMath::Clamp(RobTime / FMath::Max(0.1f, RobNeed), 0.f, 1.f); Hud.ProgressText = RobNeed > 5.f ? TEXT("Cracking the safe: stay at it") : TEXT("Filling the bag"); }
 	else if (Train >= 0.f) { Hud.Progress = TrainProgress(); Hud.ProgressText = TEXT("Training"); }
 	else Hud.Progress = -1.f;
 	Hud.bRadar = !Hud.bHelp;
@@ -459,6 +465,7 @@ void ASunsetCityDirector::HandleKeys(APlayerController* PC, float Real)
 		Note(FString::Printf(TEXT("Graphics: %s"), *Hud.Preset));
 	}
 	if (SlowMo > 0.f) return;
+	if (DoorPhase >= 5) { bAiming = false; return; }          // (walking through a door: SunsetCityDoors.cpp)
 	StreetKeys(PC);
 	if (MenuKind != 0) return;          // (a menu has just opened)
 
@@ -609,6 +616,9 @@ void ASunsetCityDirector::AddCharge(const TCHAR* Why)
 {
 	static const TCHAR* Map[][2] = {
 		{ TEXT("(set from the console)"), nullptr },
+		{ TEXT("jeweller"), TEXT("Robbing a jeweller's") },
+		{ TEXT("silent alarm"), TEXT("Burglary") },
+		{ TEXT("neighbour"), TEXT("Burglary") },
 		{ TEXT("alarm"), TEXT("Armed robbery") },
 		{ TEXT("robbery"), TEXT("Armed robbery") },
 		{ TEXT("called the police"), TEXT("Firing a gun in the street") },

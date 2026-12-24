@@ -468,6 +468,48 @@ def book(m):
         k(0.76, 'smooth', **throw_base),
     ])
 
+    # ================================================================================================================ doors, and taking things
+    # A door pushed open with the left hand (the right one keeps whatever it holds), or pulled open with an empty right one: the handle is
+    # on the left going in and on the right coming out. The hand is on it by 0.25, and lets go as the body goes through.
+    move('Door_Push', 'a door pushed open with the left hand', mode='upper', aim=0.0, keys=[
+        k(0.0, **throw_base),
+        k(0.25, 'smooth', chest=(8.0, -5.0, 0.0), head=(-14.0, -8.0, 0.0),
+          l_hand=(43.0, -25.0, 113.0), l_dir=(0.85, -0.05, 0.45), l_side=(0.1, 1.0, 0.0), l_elbow=(-0.2, -0.7, -1.0)),
+        k(0.40, 'smooth', chest=(9.0, -5.0, 0.0), head=(-12.0, -8.0, 0.0),
+          l_hand=(43.0, -25.0, 109.0), l_dir=(0.9, -0.05, 0.3), l_side=(0.1, 0.8, 0.5), l_elbow=(-0.2, -0.8, -0.8)),
+        k(0.85, 'smooth', chest=(18.0, -8.0, 0.0), head=(-16.0, 2.0, 0.0),
+          l_hand=(51.0, -13.0, 123.0), l_dir=(0.75, 0.15, 0.7), l_side=(0.0, 1.0, 0.0), l_elbow=(-0.2, -0.9, -0.6)),
+        k(1.15, 'linear', chest=(12.0, -6.0, 0.0), head=(-10.0, 1.0, 0.0),
+          l_hand=(44.0, -24.0, 118.0), l_dir=(0.8, 0.0, 0.5), l_side=(0.0, 1.0, 0.0), l_elbow=(-0.3, -1.0, -0.6)),
+        k(1.60, 'smooth', **throw_base),
+    ])
+    move('DoorPull_Handle', 'a door pulled open with the right hand', mode='upper', aim=0.0, keys=[
+        k(0.0, **up),
+        k(0.25, 'smooth', chest=(-8.0, -5.0, 0.0), head=(14.0, -8.0, 0.0),
+          r_hand=(43.0, 25.0, 113.0), r_dir=(0.85, 0.05, 0.45), r_side=(0.1, -1.0, 0.0), r_elbow=(-0.2, 0.7, -1.0)),
+        k(0.40, 'smooth', chest=(-9.0, -5.0, 0.0), head=(12.0, -8.0, 0.0),
+          r_hand=(43.0, 25.0, 109.0), r_dir=(0.9, 0.05, 0.3), r_side=(0.1, -0.8, 0.5), r_elbow=(-0.2, 0.8, -0.8)),
+        k(0.80, 'smooth', chest=(10.0, 0.0, 0.0), head=(-6.0, 0.0, 0.0),
+          r_hand=(24.0, 38.0, 108.0), r_dir=(0.8, 0.3, 0.3), r_side=(0.1, -0.8, 0.5), r_elbow=(-1.0, 0.7, -0.2)),
+        k(1.30, 'smooth', **up),
+    ])
+    move('Take_Grab', 'things picked up with the left hand and dropped into a bag at the side, twice', mode='upper', aim=0.0, keys=[
+        k(0.0, **throw_base),
+        k(0.28, 'smooth', chest=(12.0, -22.0, 0.0), head=(-8.0, -12.0, 0.0),
+          l_hand=(43.0, -11.0, 102.0), l_dir=(0.85, 0.05, -0.5), l_side=(0.0, 1.0, 0.0), l_elbow=(-0.2, -1.0, 0.1)),
+        k(0.38, 'smooth', chest=(12.0, -23.0, 0.0), head=(-8.0, -12.0, 0.0),
+          l_hand=(43.0, -9.0, 99.0), l_dir=(0.7, 0.05, -0.7), l_side=(0.0, 1.0, 0.0), l_elbow=(-0.2, -1.0, 0.1)),
+        k(0.72, 'smooth', chest=(-8.0, -12.0, 0.0), head=(-4.0, -14.0, 0.0),
+          l_hand=(6.0, -27.0, 98.0), l_dir=(0.2, 0.1, -1.0), l_side=(1.0, 0.0, 0.0), l_elbow=(-1.0, -0.6, 0.0)),
+        k(1.05, 'smooth', chest=(16.0, -24.0, 0.0), head=(-6.0, -12.0, 0.0),
+          l_hand=(43.0, 2.0, 102.0), l_dir=(0.85, 0.15, -0.5), l_side=(0.0, 1.0, 0.0), l_elbow=(-0.2, -1.0, 0.1)),
+        k(1.15, 'smooth', chest=(16.0, -25.0, 0.0), head=(-6.0, -12.0, 0.0),
+          l_hand=(43.0, 3.0, 99.0), l_dir=(0.7, 0.15, -0.7), l_side=(0.0, 1.0, 0.0), l_elbow=(-0.2, -1.0, 0.1)),
+        k(1.50, 'smooth', chest=(-8.0, -12.0, 0.0), head=(-4.0, -14.0, 0.0),
+          l_hand=(6.0, -27.0, 98.0), l_dir=(0.2, 0.1, -1.0), l_side=(1.0, 0.0, 0.0), l_elbow=(-1.0, -0.6, 0.0)),
+        k(1.85, 'smooth', **throw_base),
+    ])
+
     # ================================================================================================================ hit
     # Flinches: the spine and the head only, so whatever the arms are doing (a gun aimed) goes with them.
     still = merge(up)

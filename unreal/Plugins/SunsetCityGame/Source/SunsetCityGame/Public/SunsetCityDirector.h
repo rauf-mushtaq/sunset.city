@@ -10,8 +10,9 @@
 //   Get out of their sight long enough and they lose you. A car that stops near you lets out officers on foot (SunsetCityOfficers.cpp).
 //   Busted or wasted: the custody desk (the charges, the fine) or the hospital, then out where the game began.
 //   With your fists, E at a shop front is the shop; J the jobs; B a waypoint on the radar; N the car radio (SunsetCityStreet.cpp, SunsetCityRadio.cpp).
-//   With the interiors installed, E with your fists at a building goes in: corner shops, apartments and garages to buy, boxing gyms to train
-//   in (SunsetCityInteriors.cpp).
+//   With the interiors installed, the city's buildings have doors (SunsetCityDoors.cpp): E opens one and you walk in. Shops, a liquor store, a
+//   diner, a jeweller's, a bank, an office, someone's house, apartments and garages to buy, boxing gyms (SunsetCityInteriors.cpp), and what can
+//   be taken in them (SunsetCityRobbery.cpp).
 //   9 or F10 changes the graphics preset (Fast, Ultra, Cinematic); H or F1 shows the keys; M (or F2, or holding Create on the controller) opens
 //   SETTINGS: the graphics, and every key and button.
 #pragma once
@@ -42,6 +43,12 @@ class USunsetLook;
 class USunsetPersonAnim;
 class USkeletalMesh;
 struct FSunsetMoveBook;
+struct FPostProcessSettings;
+class ACameraActor;
+class UPostProcessComponent;
+class UPrimitiveComponent;
+class USceneCaptureComponent2D;
+class UTextureRenderTarget2D;
 class ACharacter;
 class USunsetCityRadio;
 class UAnimSequenceBase;
@@ -144,6 +151,37 @@ struct FSunsetBlip
 {
 	FVector2D At = FVector2D::ZeroVector;      // (in the camera's frame: x to the right, y down the screen, in cm from the player)
 	ESunsetBlip Kind = ESunsetBlip::Home;
+};
+
+// A shop front or a door on one of the city's buildings (SunsetCityDoors.cpp).
+USTRUCT()
+struct FSunsetFront
+{
+	GENERATED_BODY()
+
+	FVector At = FVector::ZeroVector;            // the middle of the doorway, on the ground, at the wall
+	float Yaw = 0.f;                             // which way is in
+	int32 Front = 0, Place = 0;                  // (SunsetInteriorData::Fronts, SunsetRooms::EPlace)
+	uint32 Seed = 0;
+	uint32 Taken = 0;                            // what has been taken inside, a bit for each thing, and when
+	double RobbedAt = -1.0e6;
+	UPROPERTY() TObjectPtr<AActor> Actor = nullptr;                    // (while it is up: near you)
+	UPROPERTY() TObjectPtr<UStaticMeshComponent> Leaf = nullptr;       // the door itself, which opens
+	UPROPERTY() TObjectPtr<UPrimitiveComponent> Block = nullptr;       // (what stops you walking into it while it is shut)
+
+	FTransform Frame() const { return FTransform(FRotator(0.f, Yaw, 0.f), At); }          // (door space: x into the building, y along the wall)
+	FVector StandAt() const { return At - FRotator(0.f, Yaw, 0.f).Vector() * 150.0 + FVector(0.0, 0.0, 95.0); }
+};
+
+// Part of a room that goes when something in it is taken: the thing itself, or the glass in front of it (SunsetCityRobbery.cpp).
+USTRUCT()
+struct FSunsetTake
+{
+	GENERATED_BODY()
+
+	int32 Number = 0;
+	bool bGlass = false;
+	UPROPERTY() TObjectPtr<UStaticMeshComponent> Part = nullptr;
 };
 
 // What the HUD shows (filled in every frame).
@@ -367,10 +405,16 @@ private:
 	void StartDoor(APlayerController* PC, int32 Room, int32 Phase);
 	bool GoIn(APlayerController* PC, int32 Room);
 	void GoOut(APlayerController* PC);
+	void ArriveIn();
+	void LeaveRoom();
+	FString LookAtDoor();
 	void EndInteriorNow();
 	void MovePlayer(APlayerController* PC, const FVector& Loc, float Yaw);
 	bool FindRoomSpot(int32 Room, FVector& Out) const;
 	void HideOutside(bool bHide);
+	void MeasureDaylight();
+	UStaticMesh* RoomMesh(const char* Token);
+	void PaintPlain(const TArray<UStaticMeshComponent*>& Parts, const char* Whose);
 	void SetStreetSound(float Volume);
 	void BuildRoom(int32 Room);
 	void ClearRoom();
@@ -384,6 +428,41 @@ private:
 	void ParkOutside();
 	void BuildInteriorMenu();
 	void InteriorMenuChoose(int32 Index);
+
+	// the doors on the city's buildings, and walking through them (SunsetCityDoors.cpp)
+	void LoadDoors();
+	void SaveDoors() const;
+	void UpdateDoors(float Real);
+	int32 MakeDoor(const FHitResult& Wall, bool bForce);
+	bool FitDoor(const FVector& Wall, const FVector& Normal, float Width, bool bForce, FVector& OutAt, float& OutYaw) const;
+	void PutUpFront(int32 Door);
+	void TakeDownFront(int32 Door);
+	void ChangeDoor(int32 Door, int32 Place);
+	int32 DoorNear(float Reach) const;
+	bool DoorIsMine(int32 Door) const;
+	bool ReadyRoom(int32 Room, int32 Door);
+	FTransform RoomFrame() const;
+	void SetLeaf(int32 Door, float Open);
+	void UpdateLeaf(float Real);
+	void StartWalk(APlayerController* PC, bool bIn);
+	void UpdateWalk(APlayerController* PC, float Real);
+	void EndWalk(APlayerController* PC, bool bIn, bool bAbort);
+	void BodyOver(APlayerController* PC, bool bIn);
+	void CameraOver(APlayerController* PC, bool bIn);
+	void PassWall(bool bPass);
+	void OpenView(APlayerController* PC, bool bIn);
+	void AimView(APlayerController* PC, const FTransform& Camera, bool bIn);
+	void CloseView();
+	void EaseLight(bool bIn);
+	void StreetExposure(FPostProcessSettings& S, float Speed) const;
+
+	// what can be taken in a room besides the till (SunsetCityRobbery.cpp)
+	int32 TakeOf(int32 Spot) const;
+	bool IsTaken(int32 Take) const;
+	void KeepTake(const FString& Token, UStaticMeshComponent* Part);
+	void ShowTaken();
+	void StartRobbing(APlayerController* PC, int32 Spot);
+	void UpdateRobbing(APlayerController* PC, float Real);
 
 	// effects
 	void Tracer(const FVector& From, const FVector& To, bool bPlayer);
@@ -540,7 +619,7 @@ private:
 	TArray<TWeakObjectPtr<USceneComponent>> HiddenOutside;   // (the sun, the sky and the fog, off while you are in)
 	int32 InRoom = -1;                           // the room you are in (-1: out in the street)
 	FVector RoomOrigin = FVector::ZeroVector;
-	int32 DoorPhase = 0, DoorRoom = -1, DoorSkip = 0;   // a fade under way: 1 going in, 2 going out, 3 sleeping, 4 out with the car
+	int32 DoorPhase = 0, DoorRoom = -1, DoorSkip = 0;   // a door under way (SunsetRooms::EDoorPhase): a fade, or walking through
 	float DoorTime = 0.f, DoorScan = 0.f, Daylight = 1.f;
 	bool bDoorDone = false;
 	FString DoorPrompt;
@@ -561,4 +640,38 @@ private:
 	float Train = -1.f, TrainBeat = 0.f;         // training under way (seconds), or -1
 	int32 TrainSpot = -1;
 	double LastTrained = -1000.0, LastFridge = -1000.0;
+	// SunsetCityDoors.cpp
+	UPROPERTY() TArray<FSunsetFront> Doors;      // the doors found so far (kept in Saved\SunsetCityDoors.txt)
+	TArray<bool> FrontReady, RoomsSeen;          // (which fronts came in; which rooms have been ready once since the start)
+	bool bFronts = false, bDoorsChanged = false;
+	int32 DoorIndex = -1, PendingDoor = -1;      // the door you came in by, and the one whose menu is open
+	int32 BuiltFor = -1, BuiltRoom = -1;         // the room built out of sight: which door's, and which one it is
+	float DoorsIn = 0.f, DoorsAge = 0.f, DoorsSaved = 0.f, NearDoorFor = 0.f;
+	int32 DoorLooks = 0;
+	UPROPERTY() TObjectPtr<UStaticMeshComponent> RoomLeaf = nullptr;       // the room's side of its door
+	UPROPERTY() TObjectPtr<UStaticMeshComponent> RoomSky = nullptr;        // (the daylight behind its glass while it is shut)
+	UPROPERTY() TObjectPtr<UPrimitiveComponent> RoomBlock = nullptr;
+	UPROPERTY() TObjectPtr<UPostProcessComponent> RoomLook = nullptr;      // the exposure in the room, on while the camera is in it
+	UPROPERTY() TObjectPtr<UPostProcessComponent> DoorLight = nullptr;     // (and on the way to it)
+	float DoorLightFor = 0.f;
+	float LeafOpen = 0.f;                        // the door under way: how far open (0 to 1), and whether it is to shut behind you
+	bool bLeafShuts = false;
+	int32 WalkStage = 0;                         // walking through: 0 up to the door, 1 a hand on it, 2 through
+	float WalkTime = 0.f, StageTime = 0.f, StuckFor = 0.f, WalkLastX = 0.f, WalkCamShare = 1.f;
+	bool bBodyOver = false, bCameraOver = false, bDoorCamWorks = true;
+	FTransform WalkCamFrom = FTransform::Identity;          // (the camera as it was when the walk began, in door space)
+	FVector WalkCamLast = FVector::ZeroVector;
+	TArray<TWeakObjectPtr<UPrimitiveComponent>> WallsPassed;
+	UPROPERTY() TObjectPtr<ACameraActor> DoorCam = nullptr;
+	UPROPERTY() TObjectPtr<AActor> ViewActor = nullptr;                    // the pane in the doorway that shows the other side, and the eye there
+	UPROPERTY() TObjectPtr<UStaticMeshComponent> ViewPane = nullptr;
+	UPROPERTY() TObjectPtr<USceneCaptureComponent2D> ViewEye = nullptr;
+	UPROPERTY() TObjectPtr<UTextureRenderTarget2D> ViewPicture = nullptr;
+	UPROPERTY() TObjectPtr<UMaterialInterface> ViewPaint = nullptr;
+	// SunsetCityRobbery.cpp
+	UPROPERTY() TArray<FSunsetTake> Takes;
+	int32 Robbing = -1, RobStage = 0;            // the spot being robbed (-1: none)
+	float RobTime = 0.f, RobNeed = 1.f;
+	FVector RobAt = FVector::ZeroVector;
+	bool bRobbedHere = false;                    // (the clerk keeps their hands up)
 };

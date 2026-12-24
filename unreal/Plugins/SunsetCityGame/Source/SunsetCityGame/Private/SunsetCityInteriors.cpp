@@ -1,20 +1,19 @@
-// Interiors: a corner shop, an apartment, a boxing gym, a garage and a bank to walk into.
+// Interiors: the rooms behind the city's doors. A corner shop, a liquor store, a diner, a jeweller's, a bank, an office, someone's house, an
+// apartment, a boxing gym and a garage.
 //
-//   City Sample's buildings are shells with nothing inside. Walk up to a building with your fists out (facing it, or right beside its wall) and
-//   press E (the shop key):
-//   each 50 m stretch of street is one place, and always the same one. What it is: yours (the home or garage you bought), what you said it is,
-//   or what its parts are called (a bank's sign, a garage's door: City Sample's names for them, when they have any). Else the first E asks
-//   "WHAT IS THIS PLACE?", with a guess on top, and it stays what you pick (kept between games). The bottom of the screen says which, as you
-//   face it. What the city's parts round a door are called goes into Saved\SunsetCityBuildings.txt (for the checkup), to teach it more names.
+//   City Sample's buildings are shells with nothing inside. SunsetCityDoors.cpp puts a front with a door on them that says what each one is, and
+//   walks you through it: this is the room behind it. (What the city's parts round a door are called goes into Saved\SunsetCityBuildings.txt, for
+//   the checkup, to teach it more names.)
 //   The rooms are built from Poly Haven's free (CC0) models and textures. The one-click script downloads them and the editor imports them
 //   (Interiors/sunset_interiors.py), listing them in Saved\SunsetCityInteriors.txt. SunsetCityInteriorData.h says where everything goes; it is
-//   made by unreal/tools/interiors/rooms.mjs. A room is built out of sight, deep under the street where you stand, and the screen fades while
-//   you are taken into it. E by the door inside takes you back out where you were.
+//   made by unreal/tools/interiors/rooms.mjs. A room is built out of sight, deep under the street where you stand, as you come up to its door.
 //   While you are in, the sun, the sky and the fog are switched off, the street's sound is turned down and the police wait outside: stars do
 //   not go down, and no one comes in after you.
 //
 //   Inside, the bottom of the screen says what E does where you stand:
-//     the shop's counter: buy (the shop's menu); with a gun out, hold up the till (the clerk puts their hands up).
+//     the counter of a shop or a liquor store: buy (the shop's menu); with a gun out, hold up the till (the clerk puts their hands up).
+//     a diner's till: a hot meal ($15, +50 health); with a gun out, hold it up.
+//     a jeweller's cases, a safe, and what is worth taking in an office or someone's house: rob them (SunsetCityRobbery.cpp).
 //     an apartment ($25,000, bought at its door): the fridge (+25 health) and the bed (full health, and the game is saved). After the cells
 //       or the hospital you are let out at your door, and H on the radar is your home.
 //     a boxing gym ($1,500 membership, for every gym): the heavy bags, the speed bag and the weights. A few seconds of training makes your
@@ -24,13 +23,13 @@
 //     a bank (walk in, with a gun out too): the teller's window; with a gun out, hold up the bank (longer than a shop, far more money, and
 //       more police).
 //   The first time a room is built Unreal has to get its materials and textures ready for the graphics card, and until then they are drawn as
-//   a grey checkerboard: so the rooms' models start loading as the game starts, and the screen stays dark on the way in (up to half a
-//   minute) until they are ready. A part that came in with no material at all is painted the colour of what it is made of instead.
+//   a grey checkerboard: so the rooms' models start loading as the game starts, and the first time the door stays shut (up to half a minute)
+//   until they are ready. A part that came in with no material at all is painted the colour of what it is made of instead.
 //   Without the interiors (no Saved\SunsetCityInteriors.txt), E at a shop front opens the shop's menu, as before.
 #include "SunsetCityDirector.h"
 #include "SunsetCityBodyAnim.h"
-#include "SunsetCityInteriorData.h"
-#include "SunsetCityPlaces.h"
+#include "SunsetCityDoorPath.h"
+#include "SunsetCityRooms.h"
 #include "SunsetCitySynth.h"
 
 #include "Animation/AnimInstance.h"
@@ -80,16 +79,14 @@
 namespace SunsetRooms
 {
 	const TCHAR* const Section = TEXT("SunsetCity");
-	const float FadeOut = 0.35f, FadeHold = 0.8f, FadeIn = 0.6f, SleepHold = 2.5f;
+	const float DarkIn = 0.35f, DarkHold = 0.8f, DarkOut = 0.6f, SleepHold = 2.5f;
 	const float CellSize = 5000.f;                 // (one place to each 50 m of street)
-	const int64 HomePrice = 25000, GaragePrice = 15000, GymPrice = 1500;
+	const int64 HomePrice = 25000, GaragePrice = 15000, GymPrice = 1500, MealPrice = 15;
 	const float RoomWaitMax = 30.f;                // (the longest the screen stays dark for a room to get ready)
 	const float TrainSeconds = 5.f;
 	const int32 MaxStrength = 10;
 	const int32 NumRooms = UE_ARRAY_COUNT(SunsetInteriorData::Rooms);
-	enum EPlace : int32 { Shop = SunsetPlaces::Shop, Home = SunsetPlaces::Home, Gym = SunsetPlaces::Gym, Garage = SunsetPlaces::Garage, Bank = SunsetPlaces::Bank,
-		NumPlaces = SunsetPlaces::NumPlaces };
-	const char* const PlaceKinds[NumPlaces] = { "shop", "home", "gym", "garage", "bank" };
+	const char* const PlaceKinds[NumPlaces] = { "shop", "home", "gym", "garage", "bank", "liquor", "diner", "jeweller", "office", "house" };
 
 	FString Str(const char* S) { return FString(ANSI_TO_TCHAR(S)); }
 	bool Is(const char* A, const char* B) { return A && B && FCStringAnsi::Strcmp(A, B) == 0; }
@@ -101,6 +98,8 @@ namespace SunsetRooms
 		for (int32 i = 0; i < NumRooms; ++i) if (Is(SunsetInteriorData::Rooms[i].Kind, PlaceKinds[Place])) return i;
 		return -1;
 	}
+
+	const char* KindOf(int32 Place) { return Place >= 0 && Place < NumPlaces ? PlaceKinds[Place] : ""; }
 
 	FIntPoint CellOf(const FVector& P) { return FIntPoint(FMath::FloorToInt(float(P.X) / CellSize), FMath::FloorToInt(float(P.Y) / CellSize)); }
 
@@ -132,6 +131,32 @@ namespace SunsetRooms
 	{
 		for (int32 i = 0; i < R.NumSpots; ++i) if (Is(R.Spots[i].Kind, Kind)) return &R.Spots[i];
 		return nullptr;
+	}
+
+	bool HasClerk(const SunsetInteriorData::FRoom& R) { return FindSpot(R, "clerk") != nullptr; }
+
+	// (the camera's exposure for a room: a lit room is far darker than a sunny street)
+	void RoomExposure(FPostProcessSettings& S, float Ev, float Speed)
+	{
+		const IConsoleVariable* Ext = IConsoleManager::Get().FindConsoleVariable(TEXT("r.DefaultFeature.AutoExposure.ExtendDefaultLuminanceRange"));
+		const bool bEv = !Ext || Ext->GetInt() != 0;          // (the min and max are in EV100; else in luminance)
+		auto Level = [bEv](float E) { return bEv ? E : FMath::Pow(2.f, E - 3.f); };
+		S.bOverride_AutoExposureMethod = true;
+		S.AutoExposureMethod = AEM_Histogram;
+		S.bOverride_AutoExposureMinBrightness = true;
+		S.AutoExposureMinBrightness = Level(Ev - 1.f);
+		S.bOverride_AutoExposureMaxBrightness = true;
+		S.AutoExposureMaxBrightness = Level(Ev + 1.5f);
+		S.bOverride_AutoExposureBias = true;
+		S.AutoExposureBias = 0.f;
+		S.bOverride_AutoExposureApplyPhysicalCameraExposure = true;
+		S.AutoExposureApplyPhysicalCameraExposure = 0;
+		S.bOverride_AutoExposureBiasCurve = true;
+		S.AutoExposureBiasCurve = nullptr;
+		S.bOverride_AutoExposureSpeedUp = true;
+		S.AutoExposureSpeedUp = Speed;
+		S.bOverride_AutoExposureSpeedDown = true;
+		S.AutoExposureSpeedDown = 0.5f * Speed;
 	}
 
 	UMaterialInstanceDynamic* Tint(UMaterialInterface* Base, UObject* Outer, const FLinearColor& Color)
@@ -167,6 +192,11 @@ namespace SunsetRooms
 		case Home: return TEXT("apartment");
 		case Gym: return TEXT("boxing gym");
 		case Bank: return TEXT("bank");
+		case Liquor: return TEXT("liquor store");
+		case Diner: return TEXT("diner");
+		case Jeweller: return TEXT("jeweller's");
+		case Office: return TEXT("office");
+		case House: return TEXT("someone's house");
 		default: return TEXT("garage");
 		}
 	}
@@ -250,6 +280,7 @@ void ASunsetCityDirector::LoadInteriors()
 		HomeRot = FRotator(0.f, HomeDoorYaw, 0.f);
 		bHaveHome = true;
 	}
+	LoadDoors();
 	if (bInteriors) WarmInteriors();
 }
 
@@ -264,6 +295,12 @@ void ASunsetCityDirector::WarmInteriors()
 		const SunsetInteriorData::FRoom& R = SunsetInteriorData::Rooms[i];
 		for (int32 p = 0; p < R.NumPieces; ++p) Want.Add(SunsetRooms::Str(R.Pieces[p]));
 		for (int32 p = 0; p < R.NumProps; ++p) Want.Add(SunsetRooms::Str(R.Props[p].Model));
+	}
+	for (const SunsetInteriorData::FRoom& F : SunsetInteriorData::Fronts)
+	{
+		if (!bFronts) break;
+		for (int32 p = 0; p < F.NumPieces; ++p) Want.Add(SunsetRooms::Str(F.Pieces[p]));
+		for (int32 p = 0; p < F.NumProps; ++p) Want.Add(SunsetRooms::Str(F.Props[p].Model));
 	}
 	int32 Asked = 0;
 	for (const FString& Key : Want)
@@ -331,7 +368,7 @@ namespace SunsetRooms
 	// Something solid with no part or actor behind it is the city's fixed scenery: in Unreal 5.6 City Sample's buildings can come in as bare
 	// collision with no object of their own (so every door was turned down as "not a thing"). Its size cannot be asked, so it counts when it is
 	// head-high (bTall: something was hit at head height that way too), which a bin or a bollard is not.
-	static bool WallLike(const FHitResult& Got, bool bTall, FString& Not)
+	bool WallLike(const FHitResult& Got, bool bTall, FString& Not)
 	{
 		const AActor* Thing = Got.GetActor();
 		const UPrimitiveComponent* Part = Got.GetComponent();
@@ -552,8 +589,10 @@ bool ASunsetCityDirector::GoToPlace(APlayerController* PC, int32 Place)
 		return false;
 	}
 	PendingRoom = Room;
-	const bool bMine = (Place == SunsetRooms::Home && bOwnHome && PendingCell == HomeCell) || (Place == SunsetRooms::Garage && bOwnGarage && PendingCell == GarageCell);
-	if (Place == SunsetRooms::Shop || Place == SunsetRooms::Bank || bMine || (Place == SunsetRooms::Gym && bGym)) StartDoor(PC, Room, 1);
+	const bool bMine = PendingDoor >= 0 ? DoorIsMine(PendingDoor)
+		: (Place == SunsetRooms::Home && bOwnHome && PendingCell == HomeCell) || (Place == SunsetRooms::Garage && bOwnGarage && PendingCell == GarageCell);
+	const bool bToBuy = Place == SunsetRooms::Home || Place == SunsetRooms::Garage;
+	if (bToBuy ? bMine : (Place != SunsetRooms::Gym || bGym)) StartDoor(PC, Room, SunsetRooms::FadeIn);
 	else OpenMenu(PC, Place == SunsetRooms::Home ? 3 : Place == SunsetRooms::Garage ? 4 : 5);
 	return true;
 }
@@ -576,7 +615,7 @@ bool ASunsetCityDirector::InteriorKey(APlayerController* PC)
 	if (DoorPhase != 0) return true;
 	if (InRoom >= 0)
 	{
-		if (Train >= 0.f || HoldUp >= 0.f) return true;
+		if (Train >= 0.f || HoldUp >= 0.f || Robbing >= 0) return true;
 		if (!bOnFoot) { Note(FString::Printf(TEXT("Get out of the car first: %s by its space takes it out to the street."), *Controls.Label(ESunsetAct::HoldUp))); return true; }
 		const int32 Spot = SpotHere();
 		if (Spot >= 0) UseSpot(PC, Spot);
@@ -585,6 +624,28 @@ bool ASunsetCityDirector::InteriorKey(APlayerController* PC)
 	}
 	if (!bOnFoot) return false;
 	FHitResult H;
+	PendingDoor = -1;
+	if (bFronts)
+	{
+		// the door in front of you; at a wall with none, one is put there (with your fists out: with a gun it is a hold-up from the street, as before)
+		int32 Door = DoorNear(300.f);
+		if (Door < 0)
+		{
+			if (Weapon != 0 || !DoorAhead(H)) return false;
+			Door = MakeDoor(H, true);
+			if (Door < 0) { Note(TEXT("There is no room for a door just here: try a little further along the wall.")); return true; }
+			if (!IsValid(Doors[Door].Actor)) PutUpFront(Door);
+		}
+		if (Wanted > 0) { Note(TEXT("Not with the police after you: lose them first.")); return true; }
+		if (Hostage.IsValid()) { Note(TEXT("Let your hostage go first.")); return true; }
+		const FSunsetFront& D = Doors[Door];
+		PendingDoor = Door;
+		PendingCell = SunsetRooms::CellOf(D.At);
+		PendingAt = D.At;
+		PendingOut = D.StandAt();
+		PendingYaw = D.Yaw + 180.f;
+		return GoToPlace(PC, D.Place);
+	}
 	if (!DoorAhead(H)) return false;
 	const FIntPoint Cell = SunsetRooms::CellOf(H.ImpactPoint);
 	bool bKnown = false;
@@ -606,16 +667,29 @@ bool ASunsetCityDirector::InteriorKey(APlayerController* PC)
 	return GoToPlace(PC, Place);
 }
 
-// A fade under way: 1 going in, 2 going out, 3 sleeping, 4 going out with the car.
+// Through a door (SunsetRooms::EDoorPhase). Where the building has a front you walk through it (SunsetCityDoors.cpp); else, and for sleeping and
+// going out with the car, the screen fades.
 void ASunsetCityDirector::StartDoor(APlayerController* PC, int32 Room, int32 Phase)
 {
-	if (Phase == 1)
+	if (Phase == SunsetRooms::FadeIn)
 	{
 		DoorCell = PendingCell;
 		DoorAt = PendingAt;
 		DoorOut = PendingOut;
 		DoorOutYaw = PendingYaw;
+		DoorIndex = PendingDoor;
+		bLeafShuts = false;
+		if (DoorIndex >= 0)
+		{
+			if (!ReadyRoom(Room, DoorIndex)) { Note(TEXT("This door is locked: try another building.")); return; }
+			RoomWait = 0.f;
+			const bool bSeen = RoomsSeen.IsValidIndex(Room) && RoomsSeen[Room];
+			if (bSeen || RoomStillBuilding() == 0) StartWalk(PC, true);
+			else DoorPhase = SunsetRooms::WalkWait;
+			return;
+		}
 	}
+	if (Phase == SunsetRooms::FadeOut && Doors.IsValidIndex(DoorIndex) && IsValid(Doors[DoorIndex].Actor)) { StartWalk(PC, false); return; }
 	DoorPhase = Phase;
 	DoorRoom = Room;
 	DoorTime = 0.f;
@@ -630,14 +704,17 @@ void ASunsetCityDirector::UpdateInterior(APlayerController* PC, float Real)
 {
 	if (bInCar && PlayerPawn.Get()) LastCar = PlayerPawn.Get();          // (for the garage: the car you got out of)
 	if (!bInteriors) { Hud.Prompt.Empty(); Hud.Fade = 0.f; return; }
+	UpdateLeaf(Real);
+	if (DoorPhase >= SunsetRooms::WalkIn) { Hud.Fade = 0.f; UpdateWalk(PC, Real); return; }
+	UpdateDoors(Real);
 
 	// the screen going dark, what happens behind it, and the room (or the street) coming up
 	if (DoorPhase != 0)
 	{
 		if (DoorSkip > 0) --DoorSkip;
 		else DoorTime += Real;
-		const float Hold = DoorPhase == 3 ? SunsetRooms::SleepHold : SunsetRooms::FadeHold;
-		if (!bDoorDone && DoorTime >= SunsetRooms::FadeOut)
+		const float Hold = DoorPhase == 3 ? SunsetRooms::SleepHold : SunsetRooms::DarkHold;
+		if (!bDoorDone && DoorTime >= SunsetRooms::DarkIn)
 		{
 			bDoorDone = true;
 			bool bOk = true;
@@ -656,20 +733,20 @@ void ASunsetCityDirector::UpdateInterior(APlayerController* PC, float Real)
 				break;
 			}
 			// (building a room makes for a long frame: the dark lasts its full time after it, for the lighting and textures to settle)
-			DoorTime = SunsetRooms::FadeOut;
+			DoorTime = SunsetRooms::DarkIn;
 			DoorSkip = 2;
-			if (!bOk) DoorTime = SunsetRooms::FadeOut + Hold;
+			if (!bOk) DoorTime = SunsetRooms::DarkIn + Hold;
 		}
 		// Going in, the first time a room is built: the screen stays dark (up to half a minute) while Unreal gets its materials, textures and
 		// meshes ready for the graphics card, else the room comes up as a grey checkerboard until they are.
-		if (DoorPhase == 1 && bDoorDone && InRoom >= 0 && DoorTime >= SunsetRooms::FadeOut + Hold && RoomWait <= SunsetRooms::RoomWaitMax)
+		if (DoorPhase == 1 && bDoorDone && InRoom >= 0 && DoorTime >= SunsetRooms::DarkIn + Hold && RoomWait <= SunsetRooms::RoomWaitMax)
 		{
 			const int32 Left = RoomStillBuilding();
 			if (Left > 0 && RoomWait < SunsetRooms::RoomWaitMax)
 			{
 				if (RoomWait == 0.f) UE_LOG(LogTemp, Log, TEXT("Sunset City interiors: waiting for %d shaders, textures or meshes to be ready"), Left);
 				RoomWait += Real;
-				DoorTime = SunsetRooms::FadeOut + Hold;
+				DoorTime = SunsetRooms::DarkIn + Hold;
 				Hud.Small = FString::Printf(TEXT("Getting the room ready (only the first time): %d to go"), Left);
 				Hud.SmallTime = 0.5f;
 			}
@@ -681,9 +758,9 @@ void ASunsetCityDirector::UpdateInterior(APlayerController* PC, float Real)
 			}
 		}
 		const float T = DoorTime;
-		Hud.Fade = T < SunsetRooms::FadeOut ? T / SunsetRooms::FadeOut : T < SunsetRooms::FadeOut + Hold ? 1.f
-			: FMath::Clamp(1.f - (T - SunsetRooms::FadeOut - Hold) / SunsetRooms::FadeIn, 0.f, 1.f);
-		if (T >= SunsetRooms::FadeOut + Hold + SunsetRooms::FadeIn)
+		Hud.Fade = T < SunsetRooms::DarkIn ? T / SunsetRooms::DarkIn : T < SunsetRooms::DarkIn + Hold ? 1.f
+			: FMath::Clamp(1.f - (T - SunsetRooms::DarkIn - Hold) / SunsetRooms::DarkOut, 0.f, 1.f);
+		if (T >= SunsetRooms::DarkIn + Hold + SunsetRooms::DarkOut)
 		{
 			DoorPhase = 0;
 			Hud.Fade = 0.f;
@@ -697,9 +774,10 @@ void ASunsetCityDirector::UpdateInterior(APlayerController* PC, float Real)
 	if (InRoom >= 0)
 	{
 		UpdateTraining(PC, Real);
-		// the clerk puts their hands up while the till is emptied
-		if (USunsetPersonAnim* Anim = IsValid(Clerk) ? PersonAnim(Clerk) : nullptr) Anim->bHandsUp = HoldUp >= 0.f;
-		const int32 Spot = (Train < 0.f && HoldUp < 0.f && bOnFoot) ? SpotHere() : -1;
+		UpdateRobbing(PC, Real);
+		// the clerk puts their hands up while the till is emptied, or once the place is being robbed
+		if (USunsetPersonAnim* Anim = IsValid(Clerk) ? PersonAnim(Clerk) : nullptr) Anim->bHandsUp = HoldUp >= 0.f || Robbing >= 0 || bRobbedHere;
+		const int32 Spot = (Train < 0.f && HoldUp < 0.f && Robbing < 0 && bOnFoot) ? SpotHere() : -1;
 		Hud.Prompt = Spot >= 0 ? SpotPrompt(Spot) : FString();
 		return;
 	}
@@ -711,7 +789,8 @@ void ASunsetCityDirector::UpdateInterior(APlayerController* PC, float Real)
 		DoorScan = 0.2f;
 		DoorPrompt.Empty();
 		FHitResult H;
-		if (bOnFoot && MenuKind == 0 && HoldUp < 0.f && CustodyKind == 0 && PlayerVel.Size2D() < 250.f && DoorAhead(H))
+		if (bFronts) DoorPrompt = LookAtDoor();
+		else if (bOnFoot && MenuKind == 0 && HoldUp < 0.f && CustodyKind == 0 && PlayerVel.Size2D() < 250.f && DoorAhead(H))
 		{
 			const FIntPoint Cell = SunsetRooms::CellOf(H.ImpactPoint);
 			bool bKnown = false;
@@ -773,23 +852,72 @@ bool ASunsetCityDirector::FindRoomSpot(int32 Room, FVector& Out) const
 	return false;
 }
 
+// What E does at the door in front of you, for the bottom of the screen; and the room behind it built while you walk up, so that the door opens at once.
+FString ASunsetCityDirector::LookAtDoor()
+{
+	const bool bLooking = bOnFoot && MenuKind == 0 && HoldUp < 0.f && CustodyKind == 0;
+	const int32 Door = bLooking ? DoorNear(420.f) : -1;
+	if (Door < 0)
+	{
+		NearDoorFor = 0.f;
+		// (far from the one built last: its room is not needed any more)
+		if (BuiltFor >= 0 && (!Doors.IsValidIndex(BuiltFor) || FVector::Dist2D(Doors[BuiltFor].At, PlayerLoc) > 3000.0)) ClearRoom();
+		FHitResult H;
+		if (bLooking && PlayerVel.Size2D() < 200.f && Weapon == 0 && Wanted == 0 && DoorAhead(H)) return Controls.Label(ESunsetAct::HoldUp) + TEXT("   go in");
+		return FString();
+	}
+	const FSunsetFront& D = Doors[Door];
+	const int32 Room = SunsetRooms::RoomOf(D.Place);
+	NearDoorFor += 0.2f;
+	if (Wanted == 0 && NearDoorFor > 0.5f && PlayerVel.Size2D() < 450.f && !ReadyRoom(Room, Door)) NearDoorFor = -5.f;          // (not at once again)
+	const FVector P = D.Frame().InverseTransformPosition(PlayerLoc);
+	if (P.X < -300.0) return FString();
+
+	FString Name = SunsetRooms::PlaceName(D.Place);
+	if (Wanted > 0) { Name[0] = FChar::ToUpper(Name[0]); return Name + TEXT(": not while the police are after you"); }
+	const FString Key = Controls.Label(ESunsetAct::HoldUp) + TEXT("   ");
+	switch (D.Place)
+	{
+	case SunsetRooms::Home: return DoorIsMine(Door) ? Key + TEXT("go in: home") : Key + TEXT("apartment for sale, ") + SunsetRooms::Cash(SunsetRooms::HomePrice);
+	case SunsetRooms::Garage: return DoorIsMine(Door) ? Key + TEXT("go in: your garage") : Key + TEXT("garage for sale, ") + SunsetRooms::Cash(SunsetRooms::GaragePrice);
+	case SunsetRooms::Gym: return bGym ? Key + TEXT("go in: boxing gym") : Key + TEXT("boxing gym, membership ") + SunsetRooms::Cash(SunsetRooms::GymPrice);
+	case SunsetRooms::House: return Key + TEXT("break in: someone's house");
+	default: return Key + TEXT("go in: ") + Name + (Weapon != 0 ? TEXT(" (hold it up inside)") : TEXT(""));
+	}
+}
+
+// Behind the dark screen, where the building has no front of its own.
 bool ASunsetCityDirector::GoIn(APlayerController* PC, int32 Room)
 {
-	FVector O;
-	if (!FindRoomSpot(Room, O))
+	if (!ReadyRoom(Room, -1))
 	{
 		Note(TEXT("This door is locked: try another building."));
-		UE_LOG(LogTemp, Warning, TEXT("Sunset City interiors: no room out of sight under or above %s"), *PlayerLoc.ToString());
 		return false;
 	}
+	HideOutside(true);
+	if (IsValid(RoomLook)) RoomLook->bEnabled = true;
+	if (IsValid(RoomSky)) RoomSky->SetVisibility(true);
 	const SunsetInteriorData::FRoom& R = SunsetInteriorData::Rooms[Room];
-	const bool bGarage = SunsetRooms::Is(R.Kind, "garage");
-	RoomOrigin = O;
-	InRoom = Room;
+	float Half = 92.f;
+	if (const ACharacter* Ch = Cast<ACharacter>(PlayerPawn.Get())) if (Ch->GetCapsuleComponent()) Half = Ch->GetCapsuleComponent()->GetScaledCapsuleHalfHeight();
+	MovePlayer(PC, RoomOrigin + FVector(R.SpawnX, R.SpawnY, Half + 3.f), R.SpawnYaw);
+	ArriveIn();
+	return true;
+}
+
+// You are in the room (over its doorstep, or out of the dark): its title, and what there is to do.
+void ASunsetCityDirector::ArriveIn()
+{
+	if (BuiltRoom < 0) return;
+	InRoom = BuiltRoom;
 	Train = -1.f;
+	Robbing = -1;
+	bRobbedHere = false;
+	const SunsetInteriorData::FRoom& R = SunsetInteriorData::Rooms[InRoom];
 
 	// a garage: the car you got out of by its door goes in with you (one car)
 	bool bCarIn = false;
+	const bool bGarage = SunsetRooms::Is(R.Kind, "garage");
 	if (bGarage && StoredCar.IsEmpty())
 	{
 		APawn* Car = LastCar.Get();
@@ -800,45 +928,54 @@ bool ASunsetCityDirector::GoIn(APlayerController* PC, int32 Room)
 			LastCar.Reset();
 			SaveInteriors();
 			bCarIn = true;
+			SpawnKeptCar();
 		}
 	}
-
-	HideOutside(true);
-	BuildRoom(Room);
-	if (SunsetRooms::Is(R.Kind, "shop") || SunsetRooms::Is(R.Kind, "bank")) SpawnClerk();
-	if (bGarage) SpawnKeptCar();
-
-	float Half = 92.f;
-	if (const ACharacter* Ch = Cast<ACharacter>(PlayerPawn.Get())) if (Ch->GetCapsuleComponent()) Half = Ch->GetCapsuleComponent()->GetScaledCapsuleHalfHeight();
-	MovePlayer(PC, O + FVector(R.SpawnX, R.SpawnY, Half + 3.f), R.SpawnYaw);
 	SetStreetSound(0.3f);
 
 	FString Sub;
 	const FString Key = Controls.Label(ESunsetAct::HoldUp);
-	if (SunsetRooms::Is(R.Kind, "shop")) Sub = Key + TEXT(" at the counter: buy, or with a gun out, hold up the till");
+	if (SunsetRooms::Is(R.Kind, "shop") || SunsetRooms::Is(R.Kind, "liquor")) Sub = Key + TEXT(" at the counter: buy, or with a gun out, hold up the till");
+	else if (SunsetRooms::Is(R.Kind, "diner")) Sub = Key + TEXT(" at the till: a hot meal, or with a gun out, hold it up");
+	else if (SunsetRooms::Is(R.Kind, "jeweller")) Sub = Key + TEXT(" at a case: smash it and take what is in it");
+	else if (SunsetRooms::Is(R.Kind, "office")) Sub = Key + TEXT(" at the desks: see what is worth taking. The safe is in the back office");
+	else if (SunsetRooms::Is(R.Kind, "house")) Sub = TEXT("Nobody is in. See what is worth taking, and get out before someone calls it in");
 	else if (SunsetRooms::Is(R.Kind, "bank")) Sub = Key + TEXT(" at the open window: the teller; with a gun out, hold up the bank");
 	else if (SunsetRooms::Is(R.Kind, "home")) Sub = TEXT("Home. ") + Key + TEXT(" at the bed: sleep and save; at the fridge: eat");
 	else if (SunsetRooms::Is(R.Kind, "gym")) Sub = Key + FString::Printf(TEXT(" at a bag or the weights: train (strength %d of %d)"), GymStrength, SunsetRooms::MaxStrength);
 	else if (bCarIn) Sub = TEXT("Your car is kept here");
 	else if (!StoredCar.IsEmpty()) Sub = TEXT("Your car is here. ") + Key + TEXT(" by it: take it out");
 	else Sub = TEXT("Get out of a car by the door outside, then come in: it is kept here");
-	Say(SunsetRooms::Str(R.Title), Sub);
-	return true;
+	const bool bSigned = Doors.IsValidIndex(DoorIndex) && !SunsetRooms::Is(R.Kind, "house") && !SunsetRooms::Is(R.Kind, "home") && !SunsetRooms::Is(R.Kind, "garage");
+	Say(bSigned ? SunsetRooms::Str(SunsetDoorPath::NameOf(Doors[DoorIndex].Place, Doors[DoorIndex].Seed)) : SunsetRooms::Str(R.Title), Sub);
+}
+
+// Out of the room: what was going on in it is over (the room itself stays a while, in case you go back in).
+void ASunsetCityDirector::LeaveRoom()
+{
+	SetStreetSound(1.f);
+	InRoom = -1;
+	Train = -1.f;
+	Robbing = -1;
+	bRobbedHere = false;
 }
 
 void ASunsetCityDirector::GoOut(APlayerController* PC)
 {
 	ClearRoom();
 	HideOutside(false);
-	SetStreetSound(1.f);
-	InRoom = -1;
-	Train = -1.f;
+	LeaveRoom();
 	MovePlayer(PC, DoorOut, DoorOutYaw);
 }
 
 // Out at once, with no fade (busted or wasted inside, or the game ending): everything outside as it was.
 void ASunsetCityDirector::EndInteriorNow()
 {
+	if (DoorPhase >= SunsetRooms::WalkIn) EndWalk(GetWorld() ? GetWorld()->GetFirstPlayerController() : nullptr, false, true);
+	CloseView();
+	if (IsValid(DoorLight)) DoorLight->bEnabled = false;
+	DoorLightFor = 0.f;
+	if (bLeafShuts) { bLeafShuts = false; LeafOpen = 0.f; SetLeaf(DoorIndex, 0.f); }
 	DoorPhase = 0;
 	Hud.Fade = 0.f;
 	Hud.Prompt.Empty();
@@ -846,8 +983,7 @@ void ASunsetCityDirector::EndInteriorNow()
 	if (InRoom < 0 && !RoomActor && HiddenOutside.Num() == 0) return;
 	ClearRoom();
 	HideOutside(false);
-	SetStreetSound(1.f);
-	InRoom = -1;
+	LeaveRoom();
 }
 
 void ASunsetCityDirector::MovePlayer(APlayerController* PC, const FVector& Loc, float Yaw)
@@ -862,8 +998,27 @@ void ASunsetCityDirector::MovePlayer(APlayerController* PC, const FVector& Loc, 
 	PlayerLoc = Loc;
 }
 
+namespace SunsetRooms
+{
+	// A light or a piece of the sky of the world being played (not a class's own or another world's), and on.
+	static bool OnOutside(const USceneComponent* C, const UWorld* W)
+	{
+		return C && !C->HasAnyFlags(RF_ClassDefaultObject | RF_ArchetypeObject) && C->GetWorld() == W && C->IsRegistered() && C->IsVisible();
+	}
+}
+
+// How high the sun is: how bright the daylight in the rooms' windows is. (Read while the sun is on: in the street.)
+void ASunsetCityDirector::MeasureDaylight()
+{
+	if (HiddenOutside.Num() > 0) return;
+	float SunUp = -2.f;
+	for (TObjectIterator<UDirectionalLightComponent> It; It; ++It)
+		if (SunsetRooms::OnOutside(*It, GetWorld())) SunUp = FMath::Max(SunUp, float(-It->GetForwardVector().Z));
+	Daylight = SunUp > -2.f ? FMath::Clamp(SunUp * 4.f, 0.04f, 1.f) : 1.f;
+}
+
 // The sun, the sky, the clouds and the fog are off while you are in a room (deep under the street they would light and fog it), and back on
-// when you come out. How high the sun is, read first, sets how bright the daylight in the windows is.
+// when you come out.
 void ASunsetCityDirector::HideOutside(bool bHide)
 {
 	if (!bHide)
@@ -873,15 +1028,7 @@ void ASunsetCityDirector::HideOutside(bool bHide)
 		return;
 	}
 	UWorld* W = GetWorld();
-	auto Mine = [W](const USceneComponent* C)
-	{
-		return C && !C->HasAnyFlags(RF_ClassDefaultObject | RF_ArchetypeObject) && C->GetWorld() == W && C->IsRegistered() && C->IsVisible();
-	};
-	float SunUp = -2.f;
-	for (TObjectIterator<UDirectionalLightComponent> It; It; ++It)
-		if (Mine(*It)) SunUp = FMath::Max(SunUp, float(-It->GetForwardVector().Z));
-	Daylight = SunUp > -2.f ? FMath::Clamp(SunUp * 4.f, 0.04f, 1.f) : 1.f;
-	auto Hide = [&](USceneComponent* C) { if (Mine(C)) { C->SetVisibility(false); HiddenOutside.Add(C); } };
+	auto Hide = [&](USceneComponent* C) { if (SunsetRooms::OnOutside(C, W)) { C->SetVisibility(false); HiddenOutside.AddUnique(C); } };
 	for (TObjectIterator<UDirectionalLightComponent> It; It; ++It) Hide(*It);
 	for (TObjectIterator<USkyLightComponent> It; It; ++It) Hide(*It);
 	for (TObjectIterator<UExponentialHeightFogComponent> It; It; ++It) Hide(*It);
@@ -900,9 +1047,47 @@ void ASunsetCityDirector::SetStreetSound(float Volume)
 
 // ------------------------------------------------------------------------------------------------------------------------ the room
 
+// A mesh of the rooms or the fronts by its name in SunsetCityInteriorData.h (looked for once).
+UStaticMesh* ASunsetCityDirector::RoomMesh(const char* Token)
+{
+	const FString Key = SunsetRooms::Str(Token);
+	if (const TObjectPtr<UStaticMesh>* Have = InteriorMeshes.Find(Key)) return Have->Get();
+	UStaticMesh* M = nullptr;
+	if (const FString* Path = InteriorPaths.Find(Key)) M = LoadObject<UStaticMesh>(nullptr, **Path);
+	if (!M) UE_LOG(LogTemp, Warning, TEXT("Sunset City interiors: %s is not there (left out)"), *Key);
+	InteriorMeshes.Add(Key, M);
+	return M;
+}
+
+// A part that came in with no material (Unreal draws it as its grey checkerboard): painted the colour of what it is made of instead (a wall's or
+// floor's own colour, from SunsetCityInteriorData.h, by its material slot's name), or a plain warm grey (a model).
+void ASunsetCityDirector::PaintPlain(const TArray<UStaticMeshComponent*>& Parts, const char* Whose)
+{
+	const UMaterialInterface* Grid = UMaterial::GetDefaultMaterial(MD_Surface);
+	UMaterialInterface* Plain = LoadObject<UMaterialInterface>(nullptr, TEXT("/Engine/BasicShapes/BasicShapeMaterial.BasicShapeMaterial"));
+	int32 Painted = 0, Coloured = 0;
+	for (UStaticMeshComponent* C : Parts)
+	{
+		const UStaticMesh* M = C ? C->GetStaticMesh() : nullptr;
+		if (!M || !Plain) continue;
+		const TArray<FStaticMaterial>& Slots = M->GetStaticMaterials();
+		for (int32 Slot = 0; Slot < Slots.Num(); ++Slot)
+		{
+			const UMaterialInterface* Have = Slots[Slot].MaterialInterface;
+			if (Have && Have != Grid) continue;
+			const SunsetInteriorData::FSurface* Sf = SunsetRooms::SurfaceOf(Slots[Slot].MaterialSlotName.ToString());
+			const FLinearColor Colour = Sf ? FLinearColor(Sf->R, Sf->G, Sf->B, 1.f) : FLinearColor(0.32f, 0.27f, 0.22f, 1.f);
+			if (UMaterialInstanceDynamic* Dm = SunsetRooms::Tint(Plain, C, Colour)) { C->SetMaterial(Slot, Dm); ++Painted; Coloured += Sf ? 1 : 0; }
+		}
+	}
+	static int32 Told = 0;
+	if (Painted > 0 && Told++ < 30)
+		UE_LOG(LogTemp, Warning, TEXT("Sunset City interiors: %s: %d parts came in with no material, painted plain instead (%d in their own colour)"),
+			*SunsetRooms::Str(Whose), Painted, Coloured);
+}
+
 void ASunsetCityDirector::BuildRoom(int32 Room)
 {
-	ClearRoom();
 	const SunsetInteriorData::FRoom& R = SunsetInteriorData::Rooms[Room];
 	UWorld* W = GetWorld();
 	FActorSpawnParameters SP;
@@ -917,16 +1102,6 @@ void ASunsetCityDirector::BuildRoom(int32 Room)
 	A->SetRootComponent(Root);
 	Root->RegisterComponent();
 
-	auto Mesh = [this](const char* Token) -> UStaticMesh*
-	{
-		const FString Key = SunsetRooms::Str(Token);
-		if (const TObjectPtr<UStaticMesh>* Have = InteriorMeshes.Find(Key)) return Have->Get();
-		UStaticMesh* M = nullptr;
-		if (const FString* Path = InteriorPaths.Find(Key)) M = LoadObject<UStaticMesh>(nullptr, **Path);
-		if (!M) UE_LOG(LogTemp, Warning, TEXT("Sunset City interiors: %s is not there (left out)"), *Key);
-		InteriorMeshes.Add(Key, M);          // (tried once)
-		return M;
-	};
 	auto Put = [Root](USceneComponent* C, EComponentMobility::Type Mobility)
 	{
 		C->SetMobility(Mobility);
@@ -942,7 +1117,7 @@ void ASunsetCityDirector::BuildRoom(int32 Room)
 	FBox Span(ForceInit);
 	for (int32 i = 0; i < R.NumPieces; ++i)
 	{
-		UStaticMesh* M = Mesh(R.Pieces[i]);
+		UStaticMesh* M = RoomMesh(R.Pieces[i]);
 		if (!M) continue;
 		UStaticMeshComponent* C = NewObject<UStaticMeshComponent>(A);
 		C->SetStaticMesh(M);
@@ -950,6 +1125,7 @@ void ASunsetCityDirector::BuildRoom(int32 Room)
 		C->SetCanEverAffectNavigation(false);
 		Put(C, EComponentMobility::Movable);
 		Shell.Add(C);
+		KeepTake(SunsetRooms::Str(R.Pieces[i]), C);
 		const FBox B = M->GetBoundingBox();
 		Span += B;
 		++Pieces;
@@ -1006,8 +1182,23 @@ void ASunsetCityDirector::BuildRoom(int32 Room)
 	for (int32 i = 0; i < R.NumProps; ++i)
 	{
 		const SunsetInteriorData::FProp& P = R.Props[i];
-		UStaticMesh* M = Mesh(P.Model);
+		UStaticMesh* M = RoomMesh(P.Model);
 		if (!M) continue;
+		if (P.Take >= 0)
+		{
+			// (something that can be taken: on its own, to be gone when it is)
+			UStaticMeshComponent* C = NewObject<UStaticMeshComponent>(A);
+			C->SetStaticMesh(M);
+			C->SetRelativeLocationAndRotation(FVector(P.X, P.Y, P.Z), FRotator(0.f, P.Yaw, 0.f));
+			C->SetRelativeScale3D(FVector(P.SX, P.SY, P.SZ));
+			C->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+			C->SetCanEverAffectNavigation(false);
+			Put(C, EComponentMobility::Movable);
+			Shell.Add(C);
+			KeepTake(FString::Printf(TEXT("_take%d_X"), P.Take), C);
+			++Things;
+			continue;
+		}
 		UInstancedStaticMeshComponent*& I = Sets.FindOrAdd(SunsetRooms::Str(P.Model));
 		if (!I)
 		{
@@ -1031,30 +1222,10 @@ void ASunsetCityDirector::BuildRoom(int32 Room)
 		}
 	}
 
-	// A part that came in with no material (Unreal draws it as its grey checkerboard): painted the colour of what it is made of instead (a
-	// wall's or floor's own colour, from SunsetCityInteriorData.h, by its material slot's name), or a plain warm grey (a model).
 	{
-		const UMaterialInterface* Grid = UMaterial::GetDefaultMaterial(MD_Surface);
-		int32 Painted = 0, Coloured = 0;
 		TArray<UStaticMeshComponent*> Parts(Shell);
 		for (const TPair<FString, UInstancedStaticMeshComponent*>& Set : Sets) Parts.Add(Set.Value);
-		for (UStaticMeshComponent* C : Parts)
-		{
-			const UStaticMesh* M = C ? C->GetStaticMesh() : nullptr;
-			if (!M || !Plain) continue;
-			const TArray<FStaticMaterial>& Slots = M->GetStaticMaterials();
-			for (int32 Slot = 0; Slot < Slots.Num(); ++Slot)
-			{
-				const UMaterialInterface* Have = Slots[Slot].MaterialInterface;
-				if (Have && Have != Grid) continue;
-				const SunsetInteriorData::FSurface* Sf = SunsetRooms::SurfaceOf(Slots[Slot].MaterialSlotName.ToString());
-				const FLinearColor Colour = Sf ? FLinearColor(Sf->R, Sf->G, Sf->B, 1.f) : FLinearColor(0.32f, 0.27f, 0.22f, 1.f);
-				if (UMaterialInstanceDynamic* Dm = SunsetRooms::Tint(Plain, C, Colour)) { C->SetMaterial(Slot, Dm); ++Painted; Coloured += Sf ? 1 : 0; }
-			}
-		}
-		if (Painted > 0)
-			UE_LOG(LogTemp, Warning, TEXT("Sunset City interiors: %s: %d parts came in with no material, painted plain instead (%d in their own colour)"),
-				*SunsetRooms::Str(R.Name), Painted, Coloured);
+		PaintPlain(Parts, R.Name);
 	}
 
 	// what stops you: the walls (the camera too) and the furniture (not the camera)
@@ -1070,6 +1241,7 @@ void ASunsetCityDirector::BuildRoom(int32 Room)
 		C->SetCanEverAffectNavigation(false);
 		C->SetHiddenInGame(true);
 		Put(C, EComponentMobility::Static);
+		if (B.X1 < 5.f && B.Z0 < 5.f && B.Y0 > R.DoorY - 65.f && B.Y1 < R.DoorY + 65.f) RoomBlock = C;          // (across the doorway)
 	}
 
 	// what glows: lamp shades and panels, the chillers' strips, a standby light, and the daylight outside the windows (dimmer at dusk)
@@ -1125,37 +1297,21 @@ void ASunsetCityDirector::BuildRoom(int32 Room)
 		Put(C, EComponentMobility::Movable);
 	}
 
-	// the camera's exposure for a room (a lit room is far darker than a sunny street), held near what the room was made for
+	// the camera's exposure for a room, held near what the room was made for (on once the camera is in: the room is built while you are in the street)
 	{
 		UPostProcessComponent* PP = NewObject<UPostProcessComponent>(A);
 		PP->bUnbound = true;
 		PP->Priority = 10000.f;
 		PP->BlendWeight = 1.f;
-		const IConsoleVariable* Ext = IConsoleManager::Get().FindConsoleVariable(TEXT("r.DefaultFeature.AutoExposure.ExtendDefaultLuminanceRange"));
-		const bool bEv = !Ext || Ext->GetInt() != 0;          // (the min and max are in EV100; else in luminance)
-		auto Level = [bEv](float Ev) { return bEv ? Ev : FMath::Pow(2.f, Ev - 3.f); };
+		PP->bEnabled = false;
 		FPostProcessSettings& S = PP->Settings;
-		S.bOverride_AutoExposureMethod = true;
-		S.AutoExposureMethod = AEM_Histogram;
-		S.bOverride_AutoExposureMinBrightness = true;
-		S.AutoExposureMinBrightness = Level(R.EV - 1.f);
-		S.bOverride_AutoExposureMaxBrightness = true;
-		S.AutoExposureMaxBrightness = Level(R.EV + 1.5f);
-		S.bOverride_AutoExposureBias = true;
-		S.AutoExposureBias = 0.f;
-		S.bOverride_AutoExposureApplyPhysicalCameraExposure = true;
-		S.AutoExposureApplyPhysicalCameraExposure = 0;
-		S.bOverride_AutoExposureBiasCurve = true;
-		S.AutoExposureBiasCurve = nullptr;
-		S.bOverride_AutoExposureSpeedUp = true;
-		S.AutoExposureSpeedUp = 3.f;
-		S.bOverride_AutoExposureSpeedDown = true;
-		S.AutoExposureSpeedDown = 1.5f;
+		SunsetRooms::RoomExposure(S, R.EV, 3.f);
 		S.bOverride_LumenSkylightLeaking = true;
 		S.LumenSkylightLeaking = 0.f;
 		S.bOverride_LumenFinalGatherQuality = true;
 		S.LumenFinalGatherQuality = 1.5f;
 		Put(PP, EComponentMobility::Movable);
+		RoomLook = PP;
 	}
 
 	A->PrestreamTextures(5.f, true);
@@ -1171,18 +1327,28 @@ void ASunsetCityDirector::ClearRoom()
 	KeptCar = nullptr;
 	if (IsValid(RoomActor)) RoomActor->Destroy();
 	RoomActor = nullptr;
+	RoomLook = nullptr;
+	RoomLeaf = nullptr;
+	RoomSky = nullptr;
+	RoomBlock = nullptr;
+	Takes.Reset();
+	BuiltRoom = -1;
+	BuiltFor = -1;
 }
 
 // The clerk (or the bank's teller) behind the counter: someone seen in the street, in a shop coat (a dark suit at the bank), standing at the
 // till with Sunset City's own animation. No one seen yet that the moves fit: no clerk; the counter works the same.
 void ASunsetCityDirector::SpawnClerk()
 {
-	const SunsetInteriorData::FRoom& Here = SunsetInteriorData::Rooms[InRoom];
+	if (BuiltRoom < 0) return;
+	const SunsetInteriorData::FRoom& Here = SunsetInteriorData::Rooms[BuiltRoom];
 	const SunsetInteriorData::FSpot* S = SunsetRooms::FindSpot(Here, "clerk");
 	if (!S) return;
 	ACharacter* B = SpawnPerson(RoomOrigin + FVector(S->X, S->Y, S->Z), S->Yaw, PickLook(), TEXT("SunsetClerk"), true);
 	if (!B) return;
-	TintClothes(B, SunsetRooms::Is(Here.Kind, "bank") ? FLinearColor(0.015f, 0.02f, 0.05f, 1.f) : FLinearColor(0.16f, 0.025f, 0.03f, 1.f));
+	const bool bSuit = SunsetRooms::Is(Here.Kind, "bank") || SunsetRooms::Is(Here.Kind, "jeweller");
+	TintClothes(B, bSuit ? FLinearColor(0.015f, 0.02f, 0.05f, 1.f) : SunsetRooms::Is(Here.Kind, "diner") ? FLinearColor(0.55f, 0.52f, 0.46f, 1.f)
+		: SunsetRooms::Is(Here.Kind, "liquor") ? FLinearColor(0.03f, 0.07f, 0.04f, 1.f) : FLinearColor(0.16f, 0.025f, 0.03f, 1.f));
 	if (USunsetPersonAnim* Anim = PersonAnim(B))
 	{
 		if (TSharedPtr<const SunsetMoves::FMove> Till = MoveBook->Find(TEXT("Idle_Counter"))) Anim->Moves.Idle = Till;
@@ -1215,6 +1381,12 @@ FString ASunsetCityDirector::SpotPrompt(int32 Spot) const
 	const FString K = Controls.Label(ESunsetAct::HoldUp) + TEXT("   ");
 	if (SunsetRooms::Is(S.Kind, "exit")) return K + TEXT("go out");
 	if (SunsetRooms::Is(S.Kind, "counter")) return Weapon == 0 ? K + TEXT("buy") : K + TEXT("hold up the till");
+	if (SunsetRooms::Is(S.Kind, "till")) return Weapon == 0 ? K + TEXT("a hot meal, ") + SunsetRooms::Cash(SunsetRooms::MealPrice) : K + TEXT("hold up the till");
+	if (SunsetRooms::Is(S.Kind, "case") || SunsetRooms::Is(S.Kind, "loot") || SunsetRooms::Is(S.Kind, "safe"))
+	{
+		if (IsTaken(TakeOf(Spot))) return TEXT("Nothing left here");
+		return K + (SunsetRooms::Is(S.Kind, "case") ? TEXT("smash the case") : SunsetRooms::Is(S.Kind, "safe") ? TEXT("crack the safe") : TEXT("take what is worth taking"));
+	}
 	if (SunsetRooms::Is(S.Kind, "teller")) return Weapon == 0 ? K + TEXT("talk to the teller") : K + TEXT("hold up the bank");
 	if (SunsetRooms::Is(S.Kind, "fridge")) return K + TEXT("something from the fridge");
 	if (SunsetRooms::Is(S.Kind, "bed")) return K + TEXT("sleep (full health, and the game is saved)");
@@ -1233,8 +1405,21 @@ void ASunsetCityDirector::UseSpot(APlayerController* PC, int32 Spot)
 	const SunsetInteriorData::FRoom& R = SunsetInteriorData::Rooms[InRoom];
 	const SunsetInteriorData::FSpot& S = R.Spots[Spot];
 	const double Now = GetWorld()->GetTimeSeconds();
-	if (SunsetRooms::Is(S.Kind, "exit")) { StartDoor(PC, InRoom, 2); return; }
-	if (SunsetRooms::Is(S.Kind, "counter"))
+	if (SunsetRooms::Is(S.Kind, "exit")) { StartDoor(PC, InRoom, SunsetRooms::FadeOut); return; }
+	if (SunsetRooms::Is(S.Kind, "case") || SunsetRooms::Is(S.Kind, "loot") || SunsetRooms::Is(S.Kind, "safe")) { StartRobbing(PC, Spot); return; }
+	const bool bTill = SunsetRooms::Is(S.Kind, "till");
+	if (bTill && Weapon == 0)
+	{
+		if (Wanted > 0) { Note(TEXT("They will not serve you while the police are after you.")); return; }
+		if (Money < SunsetRooms::MealPrice) { Note(TEXT("You have not got the money for a meal.")); return; }
+		if (Health >= 99.f) { Note(TEXT("You could not eat another thing.")); return; }
+		AddMoney(-SunsetRooms::MealPrice);
+		const float Before = Health;
+		Health = FMath::Min(100.f, Health + 50.f);
+		Note(FString::Printf(TEXT("Eggs, hash browns and a coffee: +%d health"), FMath::RoundToInt(Health - Before)));
+		return;
+	}
+	if (bTill || SunsetRooms::Is(S.Kind, "counter"))
 	{
 		if (Weapon == 0)
 		{
@@ -1284,10 +1469,10 @@ void ASunsetCityDirector::UseSpot(APlayerController* PC, int32 Spot)
 		Note(FString::Printf(TEXT("Something to eat: +%d health"), FMath::RoundToInt(Health - Was)));
 		return;
 	}
-	if (SunsetRooms::Is(S.Kind, "bed")) { StartDoor(PC, InRoom, 3); return; }
+	if (SunsetRooms::Is(S.Kind, "bed")) { StartDoor(PC, InRoom, SunsetRooms::FadeSleep); return; }
 	if (SunsetRooms::Is(S.Kind, "park"))
 	{
-		if (IsValid(KeptCar)) StartDoor(PC, InRoom, 4);
+		if (IsValid(KeptCar)) StartDoor(PC, InRoom, SunsetRooms::FadeCar);
 		else Note(TEXT("Get out of a car by the door outside, then come in: it is kept here."));
 		return;
 	}
@@ -1343,8 +1528,8 @@ float ASunsetCityDirector::TrainProgress() const
 
 void ASunsetCityDirector::SpawnKeptCar()
 {
-	if (StoredCar.IsEmpty() || InRoom < 0) return;
-	const SunsetInteriorData::FSpot* S = SunsetRooms::FindSpot(SunsetInteriorData::Rooms[InRoom], "park");
+	if (StoredCar.IsEmpty() || BuiltRoom < 0 || IsValid(KeptCar)) return;
+	const SunsetInteriorData::FSpot* S = SunsetRooms::FindSpot(SunsetInteriorData::Rooms[BuiltRoom], "park");
 	if (!S) return;
 	UClass* C = LoadClass<APawn>(nullptr, *StoredCar);
 	if (!C)
@@ -1411,6 +1596,11 @@ void ASunsetCityDirector::BuildInteriorMenu()
 			{
 			case SunsetRooms::Shop: Label = TEXT("A corner shop"); Cost = TEXT("walk in"); break;
 			case SunsetRooms::Bank: Label = TEXT("A bank"); Cost = TEXT("walk in"); break;
+			case SunsetRooms::Liquor: Label = TEXT("A liquor store"); Cost = TEXT("walk in"); break;
+			case SunsetRooms::Diner: Label = TEXT("A diner"); Cost = TEXT("walk in"); break;
+			case SunsetRooms::Jeweller: Label = TEXT("A jeweller's"); Cost = TEXT("walk in"); break;
+			case SunsetRooms::Office: Label = TEXT("An office"); Cost = TEXT("walk in"); break;
+			case SunsetRooms::House: Label = TEXT("Someone's house"); Cost = TEXT("break in"); break;
 			case SunsetRooms::Home: Label = TEXT("Apartments"); Cost = TEXT("for sale, ") + SunsetRooms::Cash(SunsetRooms::HomePrice); break;
 			case SunsetRooms::Garage: Label = TEXT("A garage"); Cost = TEXT("for sale, ") + SunsetRooms::Cash(SunsetRooms::GaragePrice); break;
 			default: Label = TEXT("A boxing gym"); Cost = bGym ? FString(TEXT("member")) : TEXT("membership ") + SunsetRooms::Cash(SunsetRooms::GymPrice); break;
@@ -1455,7 +1645,8 @@ void ASunsetCityDirector::InteriorMenuChoose(int32 Index)
 		// what the building is, kept: then in, or its menu
 		const int32 Place = SunsetPlaces::ChoiceAt(PendingGuess, Index);
 		if (Place < 0) return;
-		PlaceChosen.Add(PendingCell, Place);
+		if (PendingDoor >= 0) ChangeDoor(PendingDoor, Place);
+		else PlaceChosen.Add(PendingCell, Place);
 		SaveInteriors();
 		CloseMenu(PC);
 		GoToPlace(PC, Place);
@@ -1494,7 +1685,7 @@ void ASunsetCityDirector::InteriorMenuChoose(int32 Index)
 	SaveInteriors();
 	CloseMenu(nullptr);
 	Say(Kind == 5 ? TEXT("MEMBER") : TEXT("YOURS"), Kind == 3 ? TEXT("Your home: H on the radar") : Kind == 4 ? TEXT("Your garage: G on the radar") : TEXT("Train at any boxing gym"));
-	PlaceChosen.Add(PendingCell, Kind == 3 ? SunsetRooms::Home : Kind == 4 ? SunsetRooms::Garage : SunsetRooms::Gym);
+	if (PendingDoor < 0) PlaceChosen.Add(PendingCell, Kind == 3 ? SunsetRooms::Home : Kind == 4 ? SunsetRooms::Garage : SunsetRooms::Gym);
 	SaveInteriors();
-	StartDoor(PC, PendingRoom, 1);
+	StartDoor(PC, PendingRoom, SunsetRooms::FadeIn);
 }

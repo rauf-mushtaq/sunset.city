@@ -1,11 +1,14 @@
-// The Unreal interiors (the corner shop, the flat, the boxing gym, the garage and the bank), checked here without Unreal:
+// The Unreal interiors (the ten rooms: a corner shop, a flat, a boxing gym, a garage, a bank, a liquor store, a diner, a jeweller's, an office and a
+// house) and the fronts put on the city's buildings (a shop's window and door, a bank's columns...), checked here without Unreal:
 //   1. The import script's geometry (plain Python: walls cut into pieces, faces pointing into the room, models moved to their room) passes its own
 //      self-test. Skipped (and said so) when there is no python3.
 //   2. What the editor imports and what the game builds from were made from the same design: interiors.json and SunsetCityInteriorData.h are what
 //      unreal/tools/interiors/rooms.mjs makes now (someone changed one by hand, or changed rooms.mjs and did not run it, fails here).
 //   3. Every model and texture the rooms use is in downloads.txt, which lists only Poly Haven files (CC0), each with its size and checksum.
 //   4. Each room has a floor, a way out and somewhere to stand; every spot the rooms have is one the game handles.
-//   5. The generated header is C++ (no "1f"), and compiles on its own when there is a C++ compiler.
+//   5. Each front has a door in the middle that opens (its leaf on its own), leaves the doorway clear once it is open, and has a sign or a reason not
+//      to; what can be robbed in a room is there to be seen, and goes when it is taken.
+//   6. The generated header is C++ (no "1f"), and compiles on its own when there is a C++ compiler.
 import fs from 'node:fs';
 import path from 'node:path';
 import os from 'node:os';
@@ -27,13 +30,14 @@ if (has('python3')) {
 } else console.log('  skip  no python3 here');
 
 console.log('the design');
-const { design, interiorsJson, dataHeader } = await import(path.join(ROOT, 'unreal/tools/interiors/rooms.mjs'));
-const rooms = design();
+const { design, fronts: designFronts, interiorsJson, dataHeader } = await import(path.join(ROOT, 'unreal/tools/interiors/rooms.mjs'));
+const rooms = design(), fronts = designFronts();
 const json = JSON.parse(fs.readFileSync(path.join(PLUGIN, 'Interiors/interiors.json'), 'utf8'));
 const header = fs.readFileSync(DATA_H, 'utf8');
-check('interiors.json is what rooms.mjs makes', JSON.stringify(json) === JSON.stringify(interiorsJson(rooms)), 'run: node unreal/tools/interiors/rooms.mjs');
-check('SunsetCityInteriorData.h is what rooms.mjs makes', header === dataHeader(rooms), 'run: node unreal/tools/interiors/rooms.mjs');
-check('five rooms: the shop, the flat, the gym, the garage and the bank', rooms.map(R => R.kind).join() === 'shop,home,gym,garage,bank', rooms.map(R => R.kind).join());
+check('interiors.json is what rooms.mjs makes', JSON.stringify(json) === JSON.stringify(interiorsJson([...rooms, ...fronts])), 'run: node unreal/tools/interiors/rooms.mjs');
+check('SunsetCityInteriorData.h is what rooms.mjs makes', header === dataHeader(rooms, fronts), 'run: node unreal/tools/interiors/rooms.mjs');
+check('ten rooms', rooms.map(R => R.kind).join() === 'shop,home,gym,garage,bank,liquor,diner,jeweller,office,house', rooms.map(R => R.kind).join());
+check('a front for every one of them, and a plain door for a narrow wall', [...rooms.map(R => R.kind), 'narrow'].every(k => fronts.some(F => F.kind === k)) && fronts.length === rooms.length + 1, fronts.map(F => F.kind).join());
 const kindsCpp = fs.readFileSync(CPP, 'utf8').match(/PlaceKinds\[NumPlaces\] = \{([^}]*)\}/);
 check('the game has a place for every room', !!kindsCpp && rooms.every(R => kindsCpp[1].includes(`"${R.kind}"`)), kindsCpp && kindsCpp[1]);
 const tones = header.match(/static const FSurface Surfaces\[\] = \{([\s\S]*?)\n\t\};/);
@@ -83,6 +87,26 @@ check('the gym has things to train on', ['bag', 'speedbag', 'weights'].every(k =
 check('the garage has a space for the car', byKind('garage').includes('park'));
 check('the bank has a teller\'s window and a teller', byKind('bank').includes('teller') && byKind('bank').includes('clerk'));
 
+for (const [kind, n] of [['jeweller', 5], ['office', 4], ['house', 4]]) check(`the ${kind} has ${n} things to rob`, byKind(kind).filter(k => ['case', 'loot', 'safe'].includes(k)).length === n, byKind(kind).join(' '));
+check('the diner has a till and someone at it, and so has the liquor store', byKind('diner').includes('till') && byKind('diner').includes('clerk') && byKind('liquor').includes('counter') && byKind('liquor').includes('clerk'));
+check('the office and the house have a safe', byKind('office').includes('safe') && byKind('house').includes('safe'));
+for (const R of rooms) {
+  const takes = R.spots.filter(s => ['case', 'loot', 'safe'].includes(s.kind)).length;
+  const gone = new Set([...Object.keys(R.pieces).filter(k => R.pieces[k].length).map(k => (k.match(/^take(\d+)$/) || [])[1]), ...R.props.map(p => p.take)].filter(t => t !== undefined && t !== null && +t >= 0).map(Number));
+  if (takes || gone.size) check(`${R.name}: each thing that can be taken is there to be seen, and nothing else goes`, takes <= 16 && gone.size === takes && [...gone].every(t => t < takes), `${takes} spots, goes: ${[...gone].join(' ')}`);
+}
+
+console.log('the fronts');
+for (const F of fronts) {
+  const pieces = Object.keys(F.pieces).filter(k => F.pieces[k].length);
+  check(`${F.name}: a front, and a leaf of its own`, pieces.includes('front') && pieces.includes('leaf'), pieces.join(' '));
+  // (door space: x 0 the building's wall, + into it; the doorway y -48 to 48)
+  const across = F.blocks.filter(b => b.kind === 1 && b.min[2] < 180 && b.min[1] < 44 && b.max[1] > -44);
+  check(`${F.name}: one thing across the doorway, which goes while you walk through`, across.length === 1 && across[0].min[1] > -60 && across[0].max[1] < 60 && across[0].min[2] < 100, JSON.stringify(across));
+  check(`${F.name}: nothing stands far out into the street`, F.blocks.every(b => b.min[0] >= -80) && F.props.every(p => p.at[0] > -130), F.blocks.map(b => b.min[0]).join(' '));
+  check(`${F.name}: ${['house', 'home', 'narrow'].includes(F.kind) ? 'its things are models we have' : 'a board for its name'}`, F.props.every(p => json.models[p.key]) && (['house', 'home', 'narrow'].includes(F.kind) || F.spots.some(s => s.kind === 'sign')));
+}
+
 console.log('the C++');
 const bare = header.match(/[^\w.]\d+f\b/);
 check('no number in the header is written as "1f"', !bare, bare && bare[0]);
@@ -91,7 +115,7 @@ if (cxx) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'interiors-'));
   const main = path.join(dir, 'main.cpp');
   fs.writeFileSync(main, `#define UE_ARRAY_COUNT(a) int(sizeof(a) / sizeof((a)[0]))\n#include "${DATA_H.replace(/\\/g, '/')}"\n`
-    + 'int main() { int n = 0; for (const auto& R : SunsetInteriorData::Rooms) n += R.NumProps + R.NumSpots; return n > 0 ? 0 : 1; }\n');
+    + 'int main() { int n = 0; for (const auto& R : SunsetInteriorData::Rooms) n += R.NumProps + R.NumSpots; for (const auto& F : SunsetInteriorData::Fronts) n += F.NumPieces; return n > 0 ? 0 : 1; }\n');
   const r = spawnSync(cxx, ['-std=c++17', '-Wall', '-Werror', '-Wno-unused-variable', '-o', path.join(dir, 'a.out'), main], { encoding: 'utf8' });
   check(`the header compiles (${cxx})`, r.status === 0, (r.stderr || '').split('\n').slice(0, 4).join(' | '));
   if (r.status === 0) check('and every room has things and spots', spawnSync(path.join(dir, 'a.out')).status === 0);
