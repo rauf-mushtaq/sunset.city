@@ -47,6 +47,14 @@ try {
   const r2 = await hideFor(P, 30);
   check('and it can be lost the same way: fifteen seconds out of its sight', !r2.chase && r2.t > 14 && r2.t < 17.5 && r2.need === 15, JSON.stringify(r2));
 
+  // A spot beside the road (the police can shove your car there in a chase) where the patrol car stops ten metres off with something in the way of its view:
+  // it used to wait there, "on its way", until it gave up.
+  console.log('pulled up behind you, with something in the way');
+  const home = await P.evaluate(() => { const g = window.__game, c = g.car, h = [c.x, c.z, c.h]; g.game.noWanted = 0; c.x = 28.5; c.z = 475.7; c.h = 1.9; c.vx = c.vz = 0; for (let i = 0; i < 60; i++) g.tick(1 / 30); g.crime(0.3, 'break'); return h; });
+  let r3 = await until(P, "g.stop.state === 'signal'", 90);
+  check('it is there, and tells you to pull over', r3.ok, JSON.stringify(r3));
+  await P.evaluate(h => { const g = window.__game, c = g.car; g.stop.end(); g.game.stopOn = false; g.police.stop(); c.x = h[0]; c.z = h[1]; c.h = h[2]; c.vx = c.vz = 0; for (let i = 0; i < 60; i++) g.tick(1 / 30); }, home);
+
   console.log('driving off, then a gun');
   await P.evaluate(() => { const g = window.__game; g.game.noWanted = 0; g.car.vx = g.car.vz = 0; g.crime(0.3, 'break'); });
   r = await until(P, "g.stop.state === 'signal'", 90);

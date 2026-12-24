@@ -105,7 +105,8 @@ export class TrafficStop {
       case 'respond': {
         this.say(dist < 300 ? `PATROL CAR ${Math.round(dist)} M AWAY` : 'A PATROL CAR IS ON ITS WAY');
         if (inside) { if (this.t > 60) this.giveUp(); break; }                        // (gone into a building before they got here: they wait outside a while)
-        if (c.sees && dist < (foot ? 45 : 60)) {
+        // (Standing right behind your car is there, even with a post or a corner between the two: it used to wait there "on its way" for ever.)
+        if ((c.sees && dist < (foot ? 45 : 60)) || (!foot && dist < 14 && c.speed < 1)) {
           this.state = 'signal'; this.t = 0; this.stillT = 0; this.runT = 0; this.waitT = 0; this.d0 = dist;
           E.audio.beep && (E.audio.beep(980, 0.09, 0.25), setTimeout(() => E.audio.beep(740, 0.12, 0.25), 120));
           this.toast(foot ? 'POLICE: STAY WHERE YOU ARE' : 'POLICE: PULL OVER', 2.2);

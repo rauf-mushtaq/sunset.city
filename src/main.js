@@ -1459,7 +1459,7 @@ function report(kind) {
 }
 // Patrol cars in the traffic (traffic.js): the nearest one that can see a spot (within r), or null.
 function patrolWitness(at, r = 120) { if (!traffic.patrolsNear) return null; for (const t of traffic.patrolsNear(at.x, at.z, r)) if (police.canSee(t.x, t.z, at.x, at.z, r)) return t; return null; }
-// In a chase, a patrol car in the traffic that sees you joins in (the radio has told them all).
+// In a chase, a patrol car in the traffic that sees you joins in (the radio has told them all; not when it is only the one car you drove off from).
 function joinPatrols() {
   const at = who();
   for (const t of traffic.patrolsNear(at.x, at.z, 170)) { if (police.cops.length >= 30) break; if (!police.canSee(t.x, t.z, at.x, at.z, 170)) continue; police.fromPatrol(t, at); traffic.release(t, at); hud.toast('ANOTHER PATROL CAR JOINS IN', 1.2); }
@@ -2036,7 +2036,7 @@ function tickBody(dt) {
     if ((game.arsT = (game.arsT || 0) + dt) > 6 && arsenal) { game.arsT = 0; const snap = JSON.stringify(arsenal.snapshot()); if (snap !== game.arsSnap) { game.arsSnap = snap; settings.arsenal = JSON.parse(snap); save(); } }
     traffic.patrolMax = game.chaseOn || game.stopOn || game.route || (jail && jail.active) || game.state !== 'free' ? 0 : NET.on ? 3 : 2;      // (police cars on their rounds in the traffic)
     traffic.update(dt, F, sig);
-    if (game.chaseOn && police.active && police.result === 'running' && (game.patrolT = (game.patrolT || 0) - dt) <= 0) { game.patrolT = 0.5; joinPatrols(); }
+    if (game.chaseOn && police.active && police.result === 'running' && !police.solo && (game.patrolT = (game.patrolT || 0) - dt) <= 0) { game.patrolT = 0.5; joinPatrols(); }
     prof.mark('traffic');
     peds.update(dt, F, camera, sig);
     if (brawl) { brawl.update(dt); brawlHud(dt); }
