@@ -3,7 +3,7 @@
 // City Sample's own animation still moves the body: it runs on a hidden copy of the character's mesh (the "driver"), and its pose is
 // taken from there each frame. The moves are put on over it (SunsetCityMoves.h turns the character's own bones so that each part of the
 // body points the way the move says): a punch, a kick or the knife with the whole body; a reload, a throw or a draw with the upper body; a
-// flinch with the spine and the head; the weapon held low and ready (the arms) or aimed where the camera looks (the arms, the chest and the
+// flinch with the spine and the head; running flat out, round and round with the whole body; the weapon held low and ready (the arms) or aimed where the camera looks (the arms, the chest and the
 // head), the left hand kept on the gun wherever it goes; and the kick of a shot. Written in C++, with no animation blueprint.
 #pragma once
 
@@ -46,6 +46,8 @@ struct FSunsetBodyProxy : public FAnimInstanceProxy
 	TSharedPtr<const SunsetMoves::FMove> PlayingMove, FadingMove, HoldMove, OldHold;          // (OldHold: the hold before, blended away)
 	float MoveTime = 0.f, MoveSpeed = 1.f, OldTime = 0.f, OldSpeed = 1.f, OldWeight = 0.f;
 	float HoldAlpha = 0.f, OldHoldAlpha = 0.f, AimAlpha = 0.f, Pitch = 0.f, Yaw = 0.f, Kick = 0.f;
+	TSharedPtr<const SunsetMoves::FMove> SprintMove;          // running flat out, round and round over City Sample's own run
+	float SprintAlpha = 0.f, SprintPhase = 0.f;
 };
 
 UCLASS(Transient, NotBlueprintable)
@@ -60,6 +62,9 @@ public:
 	TSharedPtr<const SunsetMoves::FMove> HoldPose;        // the weapon held (Hold_Pistol, ...): low and ready, or aimed
 	bool bHolding = false, bAimed = false;
 	float AimPitch = 0.f, AimYaw = 0.f;                   // (radians: up, and to the right of the way the body faces)
+	TSharedPtr<const SunsetMoves::FMove> Sprint;          // running flat out (Run_Sprint)
+	bool bSprinting = false;
+	float GroundSpeed = 0.f;                              // (cm a second)
 
 	void PlayMove(const TSharedPtr<const SunsetMoves::FMove>& NewMove, float Speed);
 	void Recoil(float Strength);
@@ -68,7 +73,8 @@ public:
 	bool bMoving = false, bWholeBody = false;            // a move is playing (with the whole body)
 	float MoveLeft = 0.f;                                 // (seconds)
 	bool bHoldShown = false;                              // the gun pose is not all blended away yet
-	bool IsBusy() const { return bMoving || bHoldShown; }
+	bool bSprintShown = false;                            // (nor the sprint)
+	bool IsBusy() const { return bMoving || bHoldShown || bSprintShown; }
 
 	// (handed to the proxy)
 	TSharedPtr<const SunsetMoves::FMove> PendingMove;
@@ -83,10 +89,10 @@ protected:
 // ------------------------------------------------------------------------------------------------------------------------ people the game puts out
 
 // The moves a person the game puts in the street plays (a police officer on foot, a clerk): standing, walking and running round and round
-// as fast as they go, hands up, a pistol held ready or aimed, a flinch. Any of them may be missing.
+// as fast as they go (flat out, a sprint), hands up, a pistol held ready or aimed, a flinch. Any of them may be missing.
 struct FSunsetPersonMoves
 {
-	TSharedPtr<const SunsetMoves::FMove> Idle, Walk, Run, Hold, Raise;
+	TSharedPtr<const SunsetMoves::FMove> Idle, Walk, Run, Sprint, Hold, Raise;
 };
 
 struct FSunsetPersonProxy : public FAnimInstanceProxy
@@ -102,7 +108,7 @@ struct FSunsetPersonProxy : public FAnimInstanceProxy
 	TSharedPtr<const SunsetMoves::FMove> Once;          // a move played once over the rest (a flinch)
 	float OnceTime = 0.f;
 	float Phase = 0.f, IdlePhase = 0.f, RaisePhase = 0.f;          // (how far round each cycle)
-	float Speed = 0.f, LegsYaw = 0.f, WalkShare = 0.f, RunShare = 0.f;
+	float Speed = 0.f, LegsYaw = 0.f, WalkShare = 0.f, RunShare = 0.f, SprintShare = 0.f;
 	float HoldAlpha = 0.f, AimAlpha = 0.f, RaiseAlpha = 0.f, Pitch = 0.f, Yaw = 0.f, Kick = 0.f;
 };
 

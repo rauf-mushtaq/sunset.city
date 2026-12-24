@@ -414,6 +414,7 @@ ACharacter* ASunsetCityDirector::SpawnPerson(const FVector& Feet, float Yaw, USu
 	A->Moves.Idle = MoveBook->Find(TEXT("Idle_Stand"));
 	A->Moves.Walk = MoveBook->Find(TEXT("Walk_Street"));
 	A->Moves.Run = MoveBook->Find(TEXT("Run_Jog"));
+	A->Moves.Sprint = MoveBook->Find(TEXT("Run_Sprint"));
 	A->Moves.Raise = MoveBook->Find(TEXT("HandsUp_Scared"));
 	if (UCharacterMovementComponent* CM = B->GetCharacterMovement())
 	{

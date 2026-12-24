@@ -228,6 +228,7 @@ void ASunsetCityDirector::Tick(float Dt)
 	}
 	const AWorldSettings* WS = W->GetWorldSettings();
 	const float Real = Dt / FMath::Max(0.01f, WS ? WS->GetEffectiveTimeDilation() : 1.f);
+	if (Reapplied < 0.f && DoorPhase == 0 && CustodyKind == 0) FSunsetCityGraphics::Hold(Real);          // (the PS5 graphics: 30 a second or more)
 	if (StartNoteIn > 0.f)
 	{
 		StartNoteIn -= Real;
@@ -459,7 +460,7 @@ void ASunsetCityDirector::HandleKeys(APlayerController* PC, float Real)
 	if (Controls.Pressed(PC, ESunsetAct::Help)) Hud.bHelp = !Hud.bHelp;
 	if (Controls.Pressed(PC, ESunsetAct::Graphics))
 	{
-		const int32 Next = (FSunsetCityGraphics::Saved() + 1) % 3;
+		const int32 Next = FSunsetCityGraphics::Next(FSunsetCityGraphics::Saved());
 		FSunsetCityGraphics::Apply(GetWorld(), Next);
 		Hud.Preset = FSunsetCityGraphics::Name(Next);
 		Note(FString::Printf(TEXT("Graphics: %s"), *Hud.Preset));

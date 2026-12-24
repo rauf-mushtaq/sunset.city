@@ -1,9 +1,13 @@
 // The graphics presets, made for an RTX 40 or 50 series card, and the city's look (a post-process volume over the whole map).
-//   0 Fast:      ray-traced Lumen lit from its surface cache (City Sample has no distance fields for software Lumen), Epic settings, rendered at 67% and brought up to full size by TSR.
-//   1 Ultra:     (the default) hardware ray-traced Lumen with hit lighting (real reflections in glass, wet streets and car paint),
-//                virtual shadow maps, Nanite at full detail, rendered at 75% and brought up by TSR.
-//   2 Cinematic: Ultra at full resolution and Cinematic settings, MegaLights (ray-traced shadows from every street lamp) where the engine has it.
-// On a card with 8 GB or less (RTX 4060, 5060) each preset is trimmed to fit its memory and the first start uses Fast.
+//   Fast:      ray-traced Lumen lit from its surface cache (City Sample has no distance fields for software Lumen), drawn from about 860 lines and
+//              brought up to full size by TSR.
+//   PS5:       (the default) about what a PS5 does with a game like this, aimed at a steady 30 frames a second or more: the same ray-traced light,
+//              Nanite at full detail, High where Epic is hardly seen, a resolution that goes up and down with the load (720 to 1440 lines), V-sync,
+//              less loaded in one frame, and detail taken off a step at a time when the game stays under 30 (SunsetCitySteady.h).
+//   Ultra:     hardware ray-traced Lumen with hit lighting (real reflections in glass, wet streets and car paint), virtual shadow maps, a longer
+//              view distance.
+//   Cinematic: Ultra from 1440 lines and Cinematic settings, MegaLights (ray-traced shadows from every street lamp) where the engine has it.
+// On a card with 8 GB or less (RTX 4060, 5060) each preset is trimmed to fit its memory.
 // 9 or F10 in the game goes to the next one; the choice is remembered.
 #pragma once
 
@@ -13,7 +17,10 @@ class UWorld;
 
 struct SUNSETCITYGAME_API FSunsetCityGraphics
 {
+	enum { Fast = 0, Ultra = 1, Cinematic = 2, PS5 = 3, NumPresets = 4 };          // (as kept between games)
 	static int32 Saved();
+	static int32 Next(int32 Preset, bool bBack = false);
+	static void Hold(float Seconds);                          // every frame: the PS5 graphics kept to 30 a second or more
 	static bool SmallCard();                                  // 8 GB of graphics memory or less
 	static bool LowMemory();                                  // 24 GB of memory or less (City Sample wants 32)
 	static void Apply(UWorld* World, int32 Preset);          // and remembers it

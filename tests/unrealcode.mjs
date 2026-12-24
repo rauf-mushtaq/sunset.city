@@ -17,7 +17,8 @@
 //   6. The weapons' models and skins (SunsetCityGunMesh.h) compiled and checked (unreal/Tests/cpp/guns_test.cpp).
 //   7. What a building is from its parts' names (SunsetCityPlaces.h) compiled and checked (unreal/Tests/cpp/places_test.cpp).
 //   8. A person's look kept as text, and a few words for it (SunsetCityLookText.h) compiled and checked (unreal/Tests/cpp/look_test.cpp).
-//   9. Walking through a door with no teleport and no fade (SunsetCityDoorPath.h) compiled and checked (unreal/Tests/cpp/doors_test.cpp).
+//   9. Holding a steady frame rate (SunsetCitySteady.h) compiled and checked (unreal/Tests/cpp/steady_test.cpp).
+//  10. Walking through a door with no teleport and no fade (SunsetCityDoorPath.h) compiled and checked (unreal/Tests/cpp/doors_test.cpp).
 import fs from 'node:fs';
 import path from 'node:path';
 import os from 'node:os';
@@ -268,6 +269,21 @@ else {
   if (cc.status === 0) {
     const run = spawnSync(exe, [], { encoding: 'utf8', timeout: 60000 });
     check('a bank\'s parts make a bank and a garage\'s a garage, names that say nothing ask the player, and the menu has every kind once', run.status === 0, (run.stdout || '').split('\n').filter(l => l.includes('FAIL')).join('\n') + (run.stderr || ''));
+  }
+  fs.rmSync(dir, { recursive: true, force: true });
+}
+
+console.log('a steady frame rate');
+if (!cxx) console.log('  (skipped: no C++ compiler here)');
+else {
+  // SunsetCitySteady.h is plain C++: detail comes off a slow game a step at a time, no more than it takes, and does not keep going and coming back
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'sc-steady-'));
+  const exe = path.join(dir, 'steady_test');
+  const cc = spawnSync(cxx, ['-std=c++17', '-O1', '-Wall', '-Wextra', '-Wshadow', '-Wconversion', '-Werror', '-o', exe, path.join(ROOT, 'unreal/Tests/cpp/steady_test.cpp')], { encoding: 'utf8' });
+  check('it compiles with warnings as errors (' + cxx + ')', cc.status === 0, (cc.stderr || '').split('\n').slice(0, 12).join('\n'));
+  if (cc.status === 0) {
+    const run = spawnSync(exe, [], { encoding: 'utf8', timeout: 60000 });
+    check('a slow game is trimmed until it is over 30 a second, a quick one is left alone, and the picture does not keep changing', run.status === 0, (run.stdout || '').split('\n').filter(l => l.includes('FAIL')).join('\n') + (run.stderr || ''));
   }
   fs.rmSync(dir, { recursive: true, force: true });
 }

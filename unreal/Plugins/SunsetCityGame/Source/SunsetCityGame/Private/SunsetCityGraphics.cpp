@@ -1,4 +1,5 @@
 #include "SunsetCityGraphics.h"
+#include "SunsetCitySteady.h"
 #include "Engine/World.h"
 #include "Engine/Engine.h"
 #include "Engine/GameViewportClient.h"
@@ -19,6 +20,51 @@ namespace
 		if (!V) { UE_LOG(LogTemp, Verbose, TEXT("Sunset City: this engine has no %s."), Name); return; }
 		if (V->TestFlags(ECVF_ReadOnly)) return;
 		V->Set(Value, ECVF_SetByCode);
+	}
+
+	void Set(const TCHAR* Name, float Value) { Set(Name, *FString::Printf(TEXT("%g"), Value)); }
+
+	int32 NowPreset = -1;                                  // (the one applied last)
+	TWeakObjectPtr<APostProcessVolume> LookVolume;         // the city's look, over the whole map
+	SunsetSteady::FSteady Steady;
+
+	// Lumen's own quality: how many rays, and how finely the city is lit for them. (Each costs as much as it says: 2 is twice 1.)
+	void FitLook()
+	{
+		APostProcessVolume* V = LookVolume.Get();
+		if (!V || NowPreset < 0) return;
+		const bool bSmall = FSunsetCityGraphics::SmallCard();
+		const float Q = NowPreset == FSunsetCityGraphics::Cinematic ? 2.f : NowPreset == FSunsetCityGraphics::Ultra ? (bSmall ? 1.25f : 2.f) : 1.f;
+		FPostProcessSettings& S = V->Settings;
+		S.bOverride_LumenFinalGatherQuality = true;    S.LumenFinalGatherQuality = Q;
+		S.bOverride_LumenReflectionQuality = true;     S.LumenReflectionQuality = Q;
+		S.bOverride_LumenSceneLightingQuality = true;  S.LumenSceneLightingQuality = Q;
+		S.bOverride_LumenSceneDetail = true;           S.LumenSceneDetail = Q;
+	}
+
+	// The screen's height in lines.
+	int32 ScreenLines()
+	{
+		FVector2D ViewSize(0.0, 0.0);
+		if (GEngine && GEngine->GameViewport) GEngine->GameViewport->GetViewportSize(ViewSize);
+		return ViewSize.Y >= 360.0 ? int32(ViewSize.Y) : 1080;          // (no window yet: as for a 1080p screen)
+	}
+
+	// The PS5 graphics with Trim steps off (SunsetCitySteady.h says when): first what is missed least. All of these can change as the game runs.
+	void TrimTo(int32 Trim)
+	{
+		const int32 T = FMath::Clamp(Trim, 0, SunsetSteady::MaxTrim);
+		const bool bLow = FSunsetCityGraphics::LowMemory();
+		static const float Shadows[4] = { 0.f, 0.5f, 1.f, 1.5f }, Far[4] = { 1.f, 0.85f, 0.7f, 0.6f }, Edge[4] = { 1.f, 1.25f, 1.5f, 2.f }, Rough[4] = { 0.4f, 0.4f, 0.3f, 0.2f };
+		static const float Fronts[4] = { 28.f, 24.f, 18.f, 12.f };
+		Set(TEXT("r.Shadow.Virtual.ResolutionLodBiasDirectional"), Shadows[T] + (FSunsetCityGraphics::SmallCard() ? 0.25f : 0.f));
+		Set(TEXT("r.ViewDistanceScale"), Far[T] * (bLow ? 0.8f : 1.f));
+		Set(TEXT("foliage.LODDistanceScale"), Far[T]);
+		Set(TEXT("r.Nanite.MaxPixelsPerEdge"), Edge[T]);
+		Set(TEXT("r.Lumen.Reflections.MaxRoughnessToTrace"), Rough[T]);
+		Set(TEXT("r.Lumen.ScreenProbeGather.DownsampleFactor"), T >= 2 ? 32.f : 16.f);
+		Set(TEXT("r.SkeletalMeshLODBias"), T >= 2 || bLow ? 1.f : 0.f);
+		Set(TEXT("sc.Fronts"), Fronts[T]);
 	}
 
 	// The graphics card's own memory in MB (0 if the engine cannot tell).
@@ -44,44 +90,85 @@ bool FSunsetCityGraphics::SmallCard()
 
 int32 FSunsetCityGraphics::Saved()
 {
-	int32 P = SmallCard() ? 0 : 1;
+	int32 P = PS5;
 	if (GConfig)
 	{
-		// (once, on an 8 GB card: start again from Fast, even if Ultra was chosen before this was made to fit)
-		bool bFitted = false;
-		GConfig->GetBool(Section, TEXT("FittedSmallCard"), bFitted, GGameUserSettingsIni);
-		if (SmallCard() && !bFitted)
+		// (once: the game is made for the PS5 graphics now, so it starts from them even if another was chosen before there were any)
+		bool bMoved = false;
+		GConfig->GetBool(Section, TEXT("StartedFromPS5"), bMoved, GGameUserSettingsIni);
+		if (!bMoved)
 		{
-			GConfig->SetBool(Section, TEXT("FittedSmallCard"), true, GGameUserSettingsIni);
-			GConfig->SetInt(Section, TEXT("GraphicsPreset"), 0, GGameUserSettingsIni);
+			GConfig->SetBool(Section, TEXT("StartedFromPS5"), true, GGameUserSettingsIni);
+			GConfig->SetInt(Section, TEXT("GraphicsPreset"), PS5, GGameUserSettingsIni);
 			GConfig->Flush(false, GGameUserSettingsIni);
 		}
 		GConfig->GetInt(Section, TEXT("GraphicsPreset"), P, GGameUserSettingsIni);
 	}
-	return FMath::Clamp(P, 0, 2);
+	return FMath::Clamp(P, 0, NumPresets - 1);
+}
+
+// The next one as they stand in SETTINGS, from the cheapest up: Fast, PS5, Ultra, Cinematic, and round again.
+int32 FSunsetCityGraphics::Next(int32 Preset, bool bBack)
+{
+	static const int32 Order[NumPresets] = { Fast, PS5, Ultra, Cinematic };
+	int32 At = 1;
+	for (int32 i = 0; i < NumPresets; ++i) if (Order[i] == Preset) At = i;
+	return Order[(At + (bBack ? NumPresets - 1 : 1)) % NumPresets];
 }
 
 const TCHAR* FSunsetCityGraphics::Name(int32 Preset)
 {
 	switch (Preset)
 	{
-	case 0: return TEXT("Fast");
-	case 2: return TEXT("Cinematic");
+	case Fast: return TEXT("Fast");
+	case Cinematic: return TEXT("Cinematic");
+	case PS5: return TEXT("PS5 (steady, 30 fps or more)");
 	default: return TEXT("Ultra (ray traced)");
 	}
 }
 
+// Every frame (Seconds: how long it took): with the PS5 graphics, detail comes off when the game stays under 30 a second, and goes back on when
+// there is room again.
+void FSunsetCityGraphics::Hold(float Seconds)
+{
+	if (NowPreset != PS5 || !Steady.Frame(Seconds)) return;
+	TrimTo(Steady.Trim);
+	UE_LOG(LogTemp, Log, TEXT("Sunset City: %.0f frames a second, so the PS5 graphics are now %d of %d steps down."), 1000.f / FMath::Max(1.f, Steady.Mean), Steady.Trim, SunsetSteady::MaxTrim);
+}
+
 void FSunsetCityGraphics::Apply(UWorld* World, int32 Preset)
 {
-	Preset = FMath::Clamp(Preset, 0, 2);
+	Preset = FMath::Clamp(Preset, 0, NumPresets - 1);
+	const bool bPS5 = Preset == PS5, bRich = Preset == Ultra || Preset == Cinematic;
+	NowPreset = Preset;
+	// (Unreal's dynamic resolution, on the PS5 graphics only: the share of the screen drawn goes up and down with what the card has time for)
+	Set(TEXT("r.DynamicRes.OperationMode"), bPS5 ? TEXT("2") : TEXT("0"));
 	if (GEngine)
 	{
 		if (UGameUserSettings* S = GEngine->GetGameUserSettings())
 		{
-			S->SetOverallScalabilityLevel(Preset == 2 ? 4 : 3);
+			S->SetOverallScalabilityLevel(Preset == Cinematic ? 4 : 3);
+			if (bPS5)
+			{
+				// (what a console leaves at High, where Epic costs a good deal and is hardly seen)
+				S->SetShadowQuality(2);
+				S->SetVisualEffectQuality(2);
+				S->SetPostProcessingQuality(2);
+				S->SetFoliageQuality(2);
+			}
+			S->SetDynamicResolutionEnabled(bPS5);
+			S->SetVSyncEnabled(bPS5);          // (no tearing)
 			S->ApplyNonResolutionSettings();
 		}
 	}
+	Set(TEXT("t.MaxFPS"), bPS5 ? TEXT("60") : TEXT("0"));
+	Set(TEXT("sc.DoorView"), Preset == Fast ? TEXT("0") : TEXT("1"));
+	Set(TEXT("sc.Fronts"), Preset == Fast ? TEXT("20") : TEXT("32"));
+	// Parts of the city coming in as you drive: a few milliseconds of each frame at the most, or it catches (the engine's own limits are for a
+	// slower game with more time to spare in each frame).
+	Set(TEXT("s.AsyncLoadingTimeLimit"), bPS5 ? TEXT("3") : TEXT("5"));
+	Set(TEXT("s.PriorityAsyncLoadingExtraTime"), bPS5 ? TEXT("6") : TEXT("15"));
+	Set(TEXT("s.LevelStreamingActorsUpdateTimeLimit"), bPS5 ? TEXT("3") : TEXT("5"));
 	// (City Sample's lighting needs ray tracing: the project has no mesh distance fields, so software Lumen has nothing to trace and the
 	// screen fills with red warnings. Every preset keeps hardware ray tracing on; Fast lights from Lumen's cheaper surface cache.)
 	const bool bRT = true;
@@ -91,35 +178,36 @@ void FSunsetCityGraphics::Apply(UWorld* World, int32 Preset)
 	Set(TEXT("r.ReflectionMethod"), TEXT("1"));
 	Set(TEXT("r.Lumen.HardwareRayTracing"), bRT ? TEXT("1") : TEXT("0"));
 	Set(TEXT("r.RayTracing.Enable"), TEXT("1"));
-	Set(TEXT("r.Lumen.HardwareRayTracing.LightingMode"), Preset >= 1 && (!bSmall || Preset == 2) ? TEXT("2") : TEXT("0"));          // (hit lighting costs too much on an 8 GB card, but on Cinematic)
-	Set(TEXT("r.Lumen.Reflections.HardwareRayTracing.Translucent.Refraction.EnableForProject"), Preset >= 1 ? TEXT("1") : TEXT("0"));
-	Set(TEXT("r.Lumen.TranslucencyReflections.FrontLayer.Enable"), Preset >= 1 && !bSmall ? TEXT("1") : TEXT("0"));          // (glass and windscreens reflect properly)
-	Set(TEXT("r.Lumen.Reflections.MaxRoughnessToTrace"), Preset >= 1 ? TEXT("0.6") : TEXT("0.4"));
-	Set(TEXT("r.Lumen.Reflections.DownsampleFactor"), Preset == 2 ? TEXT("1") : TEXT("2"));
+	Set(TEXT("r.Lumen.HardwareRayTracing.LightingMode"), bRich && (!bSmall || Preset == Cinematic) ? TEXT("2") : TEXT("0"));          // (hit lighting costs too much on an 8 GB card, but on Cinematic)
+	Set(TEXT("r.Lumen.Reflections.HardwareRayTracing.Translucent.Refraction.EnableForProject"), bRich ? TEXT("1") : TEXT("0"));
+	Set(TEXT("r.Lumen.TranslucencyReflections.FrontLayer.Enable"), bRich && !bSmall ? TEXT("1") : TEXT("0"));          // (glass and windscreens reflect properly)
+	Set(TEXT("r.Lumen.Reflections.MaxRoughnessToTrace"), bRich ? TEXT("0.6") : TEXT("0.4"));
+	Set(TEXT("r.Lumen.Reflections.DownsampleFactor"), Preset == Cinematic ? TEXT("1") : TEXT("2"));
 	Set(TEXT("r.Lumen.ScreenProbeGather.ScreenTraces"), TEXT("1"));
 	// Shadows: virtual shadow maps (sharp, detailed shadows from the sun on every brick).
 	Set(TEXT("r.Shadow.Virtual.Enable"), TEXT("1"));
-	Set(TEXT("r.Shadow.Virtual.ResolutionLodBiasDirectional"), bSmall ? (Preset == 2 ? TEXT("-0.5") : TEXT("0")) : Preset == 2 ? TEXT("-1.5") : TEXT("-0.5"));
-	Set(TEXT("r.MegaLights.Enable"), Preset == 2 ? TEXT("1") : TEXT("0"));
+	Set(TEXT("r.Shadow.Virtual.ResolutionLodBiasDirectional"), bSmall ? (Preset == Cinematic ? TEXT("-0.5") : TEXT("0")) : Preset == Cinematic ? TEXT("-1.5") : TEXT("-0.5"));
+	Set(TEXT("r.MegaLights.Enable"), Preset == Cinematic ? TEXT("1") : TEXT("0"));
 	Set(TEXT("r.Shadow.Virtual.MaxPhysicalPages"), bSmall ? TEXT("2048") : TEXT("4096"));          // (the shadow maps' memory)
 	if (bSmall)
 	{
 		// (not r.Nanite.Streaming.StreamingPoolSize: changing it while the game runs stops the engine with an assertion)
-		Set(TEXT("r.Lumen.SurfaceCache.CardTexelDensityScale"), Preset == 0 ? TEXT("0.5") : TEXT("0.75"));
+		Set(TEXT("r.Lumen.SurfaceCache.CardTexelDensityScale"), Preset == Fast ? TEXT("0.5") : TEXT("0.75"));
 		Set(TEXT("r.SkinCache.SceneMemoryLimitInMB"), TEXT("96"));
 	}
 	// Detail: Nanite at full detail, further view distance.
-	Set(TEXT("r.Nanite.MaxPixelsPerEdge"), Preset == 0 ? TEXT("2") : TEXT("1"));
-	Set(TEXT("r.ViewDistanceScale"), Preset == 0 ? TEXT("1") : bSmall ? TEXT("1.2") : TEXT("1.5"));
-	Set(TEXT("foliage.LODDistanceScale"), Preset == 0 ? TEXT("1") : bSmall ? TEXT("1.5") : TEXT("2"));
-	Set(TEXT("r.SkeletalMeshLODBias"), Preset == 0 || bSmall ? TEXT("0") : TEXT("-1"));
+	Set(TEXT("r.Nanite.MaxPixelsPerEdge"), Preset == Fast ? TEXT("2") : TEXT("1"));
+	Set(TEXT("r.Lumen.ScreenProbeGather.DownsampleFactor"), Preset == Cinematic && !bSmall ? TEXT("8") : TEXT("16"));
+	Set(TEXT("r.ViewDistanceScale"), Preset == Fast ? TEXT("1") : bSmall ? TEXT("1.2") : TEXT("1.5"));
+	Set(TEXT("foliage.LODDistanceScale"), Preset == Fast ? TEXT("1") : bSmall ? TEXT("1.5") : TEXT("2"));
+	Set(TEXT("r.SkeletalMeshLODBias"), Preset == Fast || bSmall ? TEXT("0") : TEXT("-1"));
 	// Texture memory: the engine's default pool is far too small for City Sample ("Texture streaming pool over budget, expect extremely poor
 	// performance"): textures thrash in and out every frame, which stutters and smears. Give it a share of the card's own memory instead
 	// (about half, a little more on Cinematic), never less than 2 GB or more than 16 GB; if the card's memory is not known, 5 GB.
 	{
 		// (on an 8 GB card a smaller share: Nanite, Lumen and the shadow maps need the rest)
 		const int64 Vram = VramMB();
-		const float Share = bSmall ? (Preset == 0 ? 0.28f : 0.32f) : Preset == 0 ? 0.45f : Preset == 1 ? 0.55f : 0.6f;
+		const float Share = bSmall ? (Preset == Fast ? 0.28f : 0.32f) : Preset == Fast ? 0.45f : bPS5 ? 0.5f : Preset == Ultra ? 0.55f : 0.6f;
 		const int64 PoolMB = Vram > 0 ? FMath::Clamp<int64>((int64)(Vram * Share), 2000, 16000) : 5000;
 		Set(TEXT("r.Streaming.PoolSize"), *FString::Printf(TEXT("%lld"), PoolMB));
 		Set(TEXT("r.Streaming.LimitPoolSizeToVRAM"), TEXT("1"));
@@ -129,7 +217,7 @@ void FSunsetCityGraphics::Apply(UWorld* World, int32 Preset)
 	// simplified blocks, as it is anyway), and fine detail is not drawn as far, so the game does not run out of memory.
 	if (LowMemory())
 	{
-		Set(TEXT("r.ViewDistanceScale"), Preset == 2 ? TEXT("1") : TEXT("0.8"));
+		Set(TEXT("r.ViewDistanceScale"), Preset == Cinematic ? TEXT("1") : TEXT("0.8"));
 		Set(TEXT("foliage.LODDistanceScale"), TEXT("1"));
 		Set(TEXT("r.SkeletalMeshLODBias"), TEXT("1"));
 		if (World && GEngine)
@@ -139,24 +227,31 @@ void FSunsetCityGraphics::Apply(UWorld* World, int32 Preset)
 	}
 	// Image: Temporal Super Resolution, which draws a share of the screen's pixels and brings the picture up to full size. Too small a share
 	// and the whole game is soft (a fixed 58% drew a 1080p screen from 626 lines), so the share comes from the screen's height: enough for
-	// about 860 lines on Fast, 1080 on Ultra and 1440 on Cinematic (810, 940 and 1080 on an 8 GB card), never under half, never over all.
-	int32 OutHeight = 0;
-	if (GEngine && GEngine->GameViewport)
-	{
-		FVector2D ViewSize(0.0, 0.0);
-		GEngine->GameViewport->GetViewportSize(ViewSize);
-		OutHeight = int32(ViewSize.Y);
-	}
-	if (OutHeight < 360) OutHeight = 1080;          // (no window yet: as for a 1080p screen)
-	const float WantLines = bSmall ? (Preset == 0 ? 810.f : Preset == 1 ? 940.f : 1080.f) : Preset == 0 ? 860.f : Preset == 1 ? 1080.f : 1440.f;
+	// about 860 lines on Fast, 1080 on Ultra and 1440 on Cinematic (810, 940 and 1080 on an 8 GB card), never under half, never over all. The PS5
+	// graphics go up and down round 1080 (where the engine cannot do that, they stay at 1080).
+	const int32 OutHeight = ScreenLines();
+	const float WantLines = bPS5 ? 1080.f : bSmall ? (Preset == Fast ? 810.f : Preset == Ultra ? 940.f : 1080.f) : Preset == Fast ? 860.f : Preset == Ultra ? 1080.f : 1440.f;
 	const int32 Percent = FMath::Clamp(FMath::RoundToInt(WantLines / float(OutHeight) * 100.f), 50, 100);
+	if (bPS5)
+	{
+		// As a PS5 draws it: up to 1440 lines when the card has time to spare, down to about 720 when a street is busy (never under 42% of the
+		// screen), so that each frame is drawn within 28 ms and a 30 a second has a little over.
+		const int32 Least = FMath::Clamp(FMath::RoundToInt(720.f / float(OutHeight) * 100.f), 42, 67);
+		const int32 Most = FMath::Clamp(FMath::RoundToInt((bSmall ? 1200.f : 1440.f) / float(OutHeight) * 100.f), Least + 10, 100);
+		Set(TEXT("r.DynamicRes.FrameTimeBudget"), TEXT("28"));
+		Set(TEXT("r.DynamicRes.MinScreenPercentage"), float(Least));
+		Set(TEXT("r.DynamicRes.MaxScreenPercentage"), float(Most));
+	}
 	Set(TEXT("r.AntiAliasingMethod"), TEXT("4"));
 	Set(TEXT("r.ScreenPercentage"), *FString::FromInt(Percent));
-	Set(TEXT("r.TSR.History.ScreenPercentage"), Preset == 2 && !bSmall ? TEXT("200") : TEXT("100"));
+	Set(TEXT("r.TSR.History.ScreenPercentage"), Preset == Cinematic && !bSmall ? TEXT("200") : TEXT("100"));
 	Set(TEXT("r.Tonemapper.Sharpen"), TEXT("0.8"));
 	// No motion blur and no depth of field: both smear the picture (turning the camera blurred the whole street).
 	Set(TEXT("r.MotionBlurQuality"), TEXT("0"));
 	Set(TEXT("r.DepthOfFieldQuality"), TEXT("0"));
+	FitLook();
+	if (bPS5) TrimTo(Steady.Trim);
+	Steady.Forget();
 	if (GConfig)
 	{
 		GConfig->SetInt(Section, TEXT("GraphicsPreset"), Preset, GGameUserSettingsIni);
@@ -188,9 +283,6 @@ void FSunsetCityGraphics::SpawnLook(UWorld* World)
 	S.bOverride_ColorGain = true;             S.ColorGain = FVector4(1.03, 1.0, 0.96, 1.0);
 	S.bOverride_MotionBlurAmount = true;      S.MotionBlurAmount = 0.f;
 	S.bOverride_DepthOfFieldFocalDistance = true;  S.DepthOfFieldFocalDistance = 0.f;          // (0: depth of field off)
-	// Lumen at its best quality (these only cost more on a card that can take it).
-	S.bOverride_LumenFinalGatherQuality = true;    S.LumenFinalGatherQuality = 2.f;
-	S.bOverride_LumenReflectionQuality = true;     S.LumenReflectionQuality = 2.f;
-	S.bOverride_LumenSceneLightingQuality = true;  S.LumenSceneLightingQuality = 2.f;
-	S.bOverride_LumenSceneDetail = true;           S.LumenSceneDetail = 2.f;
+	LookVolume = V;
+	FitLook();
 }

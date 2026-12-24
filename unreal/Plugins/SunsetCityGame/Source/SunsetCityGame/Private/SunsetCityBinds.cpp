@@ -422,7 +422,7 @@ bool FSunsetControls::Tick(APlayerController* PC)
 	{
 		if (Row == 0 && (bOk || bLeft || bRight))
 		{
-			const int32 Next = (FSunsetCityGraphics::Saved() + (bLeft ? 2 : 1)) % 3;
+			const int32 Next = FSunsetCityGraphics::Next(FSunsetCityGraphics::Saved(), bLeft);
 			FSunsetCityGraphics::Apply(PC->GetWorld(), Next);
 			Note(FString::Printf(TEXT("Graphics: %s"), FSunsetCityGraphics::Name(Next)));
 		}

@@ -172,6 +172,18 @@ void FSunsetBodyProxy::PreUpdate(UAnimInstance* InAnimInstance, float DeltaSecon
 	Yaw = A->AimYaw;
 	A->bHoldShown = HoldAlpha > 0.f || OldHold.IsValid();
 
+	// running flat out: round its cycle as far as the body has gone over the stride (never slower than a runner's legs go)
+	if (A->Sprint.IsValid()) SprintMove = A->Sprint;
+	const bool bRun = A->bSprinting && SprintMove.IsValid() && SprintMove->Stride > 0.0 && BodyRig.IsValid();
+	if (bRun && SprintAlpha <= 0.f) SprintPhase = 0.f;
+	SprintAlpha = FMath::FInterpConstantTo(SprintAlpha, bRun ? 1.f : 0.f, DeltaSeconds, 4.f);
+	if (SprintAlpha > 0.f && SprintMove.IsValid() && BodyRig.IsValid())
+	{
+		const float Around = FMath::Max(1.f, float(SprintMove->Stride * BodyRig->LegLength));
+		SprintPhase = FMath::Fmod(SprintPhase + FMath::Min(DeltaSeconds, 0.1f) * FMath::Clamp(A->GroundSpeed / Around, 1.45f, 2.4f), 1.f);
+	}
+	A->bSprintShown = SprintAlpha > 0.f;
+
 	// the kick of a shot: at once, gone in a moment
 	Kick = FMath::Min(1.5f, FMath::Max(0.f, Kick - DeltaSeconds * 6.f) + A->PendingRecoil);
 	A->PendingRecoil = 0.f;
@@ -226,6 +238,10 @@ bool FSunsetBodyProxy::Evaluate(FPoseContext& Output)
 			SunsetMoves::Changes(R, LayerMode, Mask, LayerHow);
 			SunsetMoves::Blend(Base, Posed.Local, double(FMath::Min(Weight, 1.f)), Mask);
 		};
+
+		// running flat out, over City Sample's own run (a weapon's hold goes on over it)
+		if (SprintMove.IsValid() && SprintAlpha > 0.f)
+			Layer(SunsetMoves::SampleRound(*SprintMove, double(SprintPhase)), SunsetMoves::EMode::Full, SunsetMoves::FHow(), FMath::SmoothStep(0.f, 1.f, SprintAlpha));
 
 		// the weapon: low and ready (the right arm, or both), or aimed with the arms, the chest and the head where the camera looks (as far
 		// as the hold says: a hostage's hold stays level)
@@ -342,13 +358,15 @@ void FSunsetPersonProxy::PreUpdate(UAnimInstance* InAnimInstance, float DeltaSec
 	LegsYaw = FMath::FInterpTo(LegsYaw, FMath::Clamp(Way, -1.22f, 1.22f), Dt, 6.f);
 	WalkShare = FMath::SmoothStep(15.f, 80.f, Speed);
 	RunShare = FMath::SmoothStep(190.f, 300.f, Speed);
+	SprintShare = Moves.Sprint.IsValid() && !bBack ? FMath::SmoothStep(400.f, 620.f, Speed) : 0.f;
 
-	// round the cycles: the walk and the run together (both start as the right heel comes down), as far as the body has gone over the stride
+	// round the cycles: the walk, the run and the sprint together (each starts as the right foot comes down), as far as the body has gone over the stride
 	if (BodyRig.IsValid())
 	{
 		const double Leg = BodyRig->LegLength;
 		const double WalkStride = Moves.Walk.IsValid() ? Moves.Walk->Stride : 0.0, RunStride = Moves.Run.IsValid() ? Moves.Run->Stride : 0.0;
-		const double Stride = FMath::Lerp(WalkStride > 0.0 ? WalkStride : RunStride, RunStride > 0.0 ? RunStride : WalkStride, double(RunShare)) * Leg;
+		double Stride = FMath::Lerp(WalkStride > 0.0 ? WalkStride : RunStride, RunStride > 0.0 ? RunStride : WalkStride, double(RunShare)) * Leg;
+		if (SprintShare > 0.f && Moves.Sprint->Stride > 0.0) Stride = FMath::Lerp(Stride, Moves.Sprint->Stride * Leg, double(SprintShare));
 		if (Stride > 1.0) Phase = FMath::Fmod(Phase + (bBack ? -1.f : 1.f) * Dt * Speed / float(Stride) + 1.f, 1.f);
 	}
 	if (Moves.Idle.IsValid() && Moves.Idle->Length() > 0.0) IdlePhase = FMath::Fmod(IdlePhase + Dt / float(Moves.Idle->Length()), 1.f);
@@ -407,6 +425,7 @@ bool FSunsetPersonProxy::Evaluate(FPoseContext& Output)
 	if (Moves.Idle.IsValid()) Layer(SunsetMoves::SampleRound(*Moves.Idle, double(IdlePhase)), SunsetMoves::EMode::Full, SunsetMoves::FHow(), 1.f);
 	if (Moves.Walk.IsValid()) Layer(SunsetMoves::SampleRound(*Moves.Walk, double(Phase)), SunsetMoves::EMode::Full, Going, Moves.Idle.IsValid() ? WalkShare : 1.f);
 	if (Moves.Run.IsValid()) Layer(SunsetMoves::SampleRound(*Moves.Run, double(Phase)), SunsetMoves::EMode::Full, Going, RunShare);
+	if (Moves.Sprint.IsValid()) Layer(SunsetMoves::SampleRound(*Moves.Sprint, double(Phase)), SunsetMoves::EMode::Full, Going, SprintShare);
 
 	// hands up
 	if (Moves.Raise.IsValid()) Layer(SunsetMoves::SampleRound(*Moves.Raise, double(RaisePhase)), Moves.Raise->Mode, SunsetMoves::FHow(), RaiseAlpha);

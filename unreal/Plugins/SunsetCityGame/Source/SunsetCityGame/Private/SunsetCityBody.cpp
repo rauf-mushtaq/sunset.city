@@ -5,7 +5,8 @@
 // the part before "_": Kick_Front and Kick_Roundhouse are both kicks (one of them is picked each time), Punch_Jab a punch, Stab_Slash the
 // knife, EquipShotgun_Back the shotgun drawn, ReloadPistol_Mag the pistol reloaded, FireShotgun_Pump the shotgun fired, Throw_Lob a
 // grenade, Hit_Gut a hit taken. Hold_Pistol, Hold_SMG, Hold_Shotgun, Hold_Rocket, Hold_Knife and Hold_Fists are each weapon held: low and
-// ready, and raised where the camera looks while aiming or shooting, the left hand kept on the gun; Hold_HostagePistol and the others,
+// ready, and raised where the camera looks while aiming or shooting, the left hand kept on the gun; Run_Sprint goes round and round while
+// you run flat out; Hold_HostagePistol and the others,
 // someone held in front as a shield. (PistolAim and RifleAim, a single pose, are used for a gun with no hold of its own.)
 //
 // While one plays, or a gun is in hand, the player's animation is Sunset City's body animation: City Sample's own animation goes on
@@ -233,8 +234,18 @@ void ASunsetCityDirector::UpdateBody(float Dt)
 	const bool bAim = bAiming || AimLinger > 0.f;
 	// (a hold with no ready pose, the fists' guard, shows only while aiming)
 	const bool bShow = Hold.IsValid() && (bAim || Hold->Ready != SunsetMoves::EReady::None);
-	if (!A && bShow) A = StartBody();
+	// running flat out, the way the body faces, with nothing aimed and no one held: Run_Sprint over City Sample's own run
+	const UCharacterMovementComponent* Moving = C->GetCharacterMovement();
+	const FVector Going = C->GetVelocity();
+	const float Fast = float(Going.Size2D());
+	const TSharedPtr<const SunsetMoves::FMove> Flat = MoveBook->Find(TEXT("Run_Sprint"));
+	const bool bSprint = Flat.IsValid() && !bAim && !Hostage.IsValid() && Moving && Moving->IsMovingOnGround()
+		&& Fast > (A && A->bSprinting ? 400.f : 460.f) && FVector::DotProduct(Going.GetSafeNormal2D(), C->GetActorForwardVector()) > 0.6;
+	if (!A && (bShow || bSprint)) A = StartBody();
 	if (!A) return;
+	A->Sprint = Flat;
+	A->bSprinting = bSprint;
+	A->GroundSpeed = Fast;
 
 	if (Hold.IsValid()) A->HoldPose = Hold;
 	A->bHolding = bShow;
@@ -253,7 +264,7 @@ void ASunsetCityDirector::UpdateBody(float Dt)
 		if (APlayerController* PC = GetWorld()->GetFirstPlayerController()) PC->SetIgnoreMoveInput(false);
 	}
 	// nothing held and nothing playing: City Sample's own animation back
-	if (!bShow && !A->IsBusy()) EndBody();
+	if (!bShow && !bSprint && !A->IsBusy()) EndBody();
 }
 
 // Where this character's right hand holds a gun, worked out from the hand itself (its knuckles): the gun's barrel along the hand, its top

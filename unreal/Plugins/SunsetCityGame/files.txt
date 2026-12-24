@@ -49,6 +49,7 @@ Moves/ReloadRifle_Mag.txt
 Moves/ReloadRocket_Tube.txt
 Moves/ReloadShotgun_Shells.txt
 Moves/Run_Jog.txt
+Moves/Run_Sprint.txt
 Moves/SpinKick_1.txt
 Moves/SpinKick_2.txt
 Moves/Stab_Backhand.txt
@@ -93,6 +94,7 @@ Source/SunsetCityGame/Private/SunsetCityPlaces.h
 Source/SunsetCityGame/Private/SunsetCityRadio.cpp
 Source/SunsetCityGame/Private/SunsetCityRobbery.cpp
 Source/SunsetCityGame/Private/SunsetCityRooms.h
+Source/SunsetCityGame/Private/SunsetCitySteady.h
 Source/SunsetCityGame/Private/SunsetCityStreet.cpp
 Source/SunsetCityGame/Private/SunsetCitySubsystem.cpp
 Source/SunsetCityGame/Private/SunsetCitySynth.cpp

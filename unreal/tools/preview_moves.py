@@ -5,7 +5,8 @@ puts it, and the left hand on the gun where the game keeps it.
 
     python3 unreal/tools/preview_moves.py OUTDIR [NAME ...]
 
-writes OUTDIR/sheet.png (a few frames of each move) and OUTDIR/<move>.gif (each one moving). Needs matplotlib and Pillow.
+writes OUTDIR/sheet.png (a few frames of each move) and OUTDIR/<move>.gif (each one moving). SC_MOVES=<folder> draws the moves of another
+folder (to look at one before it goes in). Needs matplotlib and Pillow.
 """
 import csv
 import math
@@ -21,7 +22,7 @@ from matplotlib import animation  # noqa: E402
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.normpath(os.path.join(HERE, '..', '..'))
-MOVES = os.path.join(ROOT, 'unreal', 'Plugins', 'SunsetCityGame', 'Moves')
+MOVES = os.environ.get('SC_MOVES') or os.path.join(ROOT, 'unreal', 'Plugins', 'SunsetCityGame', 'Moves')
 TEST = os.path.join(ROOT, 'unreal', 'Tests', 'cpp', 'moves_test.cpp')
 
 CHAINS = [
