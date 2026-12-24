@@ -127,6 +127,19 @@ export const MODELS = {
   tea_set: m('tea_set_01'),
   ottoman: m('Ottoman_01'),
   round_table: m('coffee_table_round_01'),
+  // the beach town and the desert town (areas.mjs)
+  lifebuoy: m('lifebuoy'),
+  sea_buoy: m('ocean_buoy'),
+  cafe_set: m('outdoor_table_chair_set_01'),
+  picnic_table: m('wooden_picnic_table'),
+  street_lamp: m('street_lamp_01', '1k', { glow: { glass: 6000, light: 6000, bulb: 6000 } }),
+  bin: m('metal_trash_can'),
+  car_covered: m('covered_car'),
+  propane: m('propane_tank'),
+  shrub_a: m('shrub_03'),
+  shrub_b: m('shrub_04'),
+  plastic_chair: m('plastic_monobloc_chair_01'),
+  hydrant: m('fire_hydrant'),
 };
 
 const s = (tex, res, size, extra = {}) => ({ tex, res, size, ...extra });
@@ -189,6 +202,57 @@ export const SURFACES = {
   paint_cream: { color: [0.8, 0.7, 0.52], metal: 0.0, rough: 0.55 },
   paint_orange: { color: [0.7, 0.2, 0.03], metal: 0.0, rough: 0.5 },
   cash: { color: [0.22, 0.36, 0.2], metal: 0.0, rough: 0.8 },
+  // the beach town and the desert town: the ground, the roads, the roofs (areas.mjs)
+  sand_dry: s('aerial_sand', '2k', 11.0, { color: [0.9, 1.0, 0.9], lift: 1.7 }),          // (walked on: footprints and rake lines)
+  sand_wet: s('damp_beach_sand', '1k', 4.0, { lift: 1.7 }),
+  sand_red: s('red_sand', '2k', 5.0, { lift: 1.6 }),
+  asphalt: s('asphalt_02', '2k', 4.0, { color: [0.62, 0.63, 0.68] }),
+  asphalt_old: s('asphalt_02', '2k', 4.0),                          // (bleached by the sun)
+  pavement: s('concrete_pavement', '1k', 2.6, { color: [0.74, 0.86, 1.0], lift: 1.9 }),
+  paving: s('concrete_pavement', '1k', 3.4, { color: [1.0, 0.88, 0.9], lift: 1.9 }),
+  boards: s('weathered_planks', '1k', 2.4, { lift: 2.4 }),
+  siding: s('weathered_plank_siding', '1k', 2.2, { lift: 2.2 }),
+  grass: s('leafy_grass', '1k', 3.0, { color: [0.42, 0.78, 0.34] }),
+  roof_clay: s('clay_roof_tiles_02', '1k', 2.5),
+  bark_palm: s('palm_bark', '1k', 1.2),
+  iron: s('corrugated_iron_02', '1k', 2.7),
+  iron_rust: s('corrugated_iron_02', '1k', 2.7, { color: [0.62, 0.34, 0.2] }),
+  rock_red: s('rock_face_03', '1k', 6.0, { color: [1.0, 0.56, 0.36] }),
+  rock_far: s('rock_face_03', '1k', 90.0, { color: [1.0, 0.52, 0.33] }),          // (a mesa's: big, for a long way off)
+  rock_grey: s('rock_face_03', '1k', 3.5, { color: [0.95, 0.92, 0.86] }),
+  // stucco in seaside colours
+  deco_pink: s('white_stucco', '2k', 2.0, { color: [0.98, 0.56, 0.55] }),
+  deco_mint: s('white_stucco', '2k', 2.0, { color: [0.5, 0.86, 0.72] }),
+  deco_lemon: s('white_stucco', '2k', 2.0, { color: [1.0, 0.86, 0.47] }),
+  deco_sky: s('white_stucco', '2k', 2.0, { color: [0.45, 0.73, 0.92] }),
+  deco_coral: s('white_stucco', '2k', 2.0, { color: [1.0, 0.45, 0.31] }),
+  deco_lilac: s('white_stucco', '2k', 2.0, { color: [0.72, 0.62, 0.9] }),
+  adobe: s('white_stucco', '2k', 2.4, { color: [0.86, 0.58, 0.38] }),
+  adobe_pale: s('white_stucco', '2k', 2.4, { color: [0.95, 0.78, 0.58] }),
+  // leaves, cloth and paint (double: seen from both sides)
+  palm_leaf: { color: [0.075, 0.17, 0.035], metal: 0.0, rough: 0.5, double: true },
+  palm_dead: { color: [0.24, 0.16, 0.075], metal: 0.0, rough: 0.8, double: true },
+  cactus: { color: [0.1, 0.135, 0.062], metal: 0.0, rough: 0.75, double: true },
+  sage: { color: [0.17, 0.18, 0.11], metal: 0.0, rough: 0.85, double: true },
+  straw: { color: [0.46, 0.34, 0.15], metal: 0.0, rough: 0.85, double: true },
+  cloth_red: { color: [0.72, 0.045, 0.035], metal: 0.0, rough: 0.8, double: true },
+  cloth_white: { color: [0.85, 0.84, 0.8], metal: 0.0, rough: 0.8, double: true },
+  cloth_blue: { color: [0.03, 0.2, 0.55], metal: 0.0, rough: 0.8, double: true },
+  cloth_yellow: { color: [0.9, 0.55, 0.04], metal: 0.0, rough: 0.8, double: true },
+  line_white: { color: [0.74, 0.74, 0.7], metal: 0.0, rough: 0.7 },
+  line_yellow: { color: [0.8, 0.48, 0.03], metal: 0.0, rough: 0.7 },
+  hull_white: { color: [0.88, 0.88, 0.87], metal: 0.0, rough: 0.18 },
+  far_green: { color: [0.06, 0.1, 0.03], metal: 0.0, rough: 0.9 },
+  sand_red_far: s('red_sand', '2k', 160.0, { lift: 1.6 }),          // (plains a long way off: big, so it does not repeat)
+  iron_double: s('corrugated_iron_02', '1k', 2.7, { double: true }),
+  wire: { color: [0.02, 0.02, 0.02], metal: 0.0, rough: 0.6, double: true },
+  pool_water: { color: [0.03, 0.36, 0.42], metal: 0.0, rough: 0.05 },
+  // tubes and lamps that shine (glow: how brightly, in nits)
+  neon_pink: { color: [1.0, 0.1, 0.42], metal: 0.0, rough: 0.4, glow: 9000 },
+  neon_cyan: { color: [0.06, 0.75, 1.0], metal: 0.0, rough: 0.4, glow: 8000 },
+  neon_gold: { color: [1.0, 0.55, 0.12], metal: 0.0, rough: 0.4, glow: 8000 },
+  lamp_white: { color: [1.0, 0.95, 0.86], metal: 0.0, rough: 0.4, glow: 7000 },
+  sea: { color: [0.01, 0.075, 0.1], metal: 0.0, rough: 0.08 },          // (its own moving water is made by the editor script: SCX_water_X)
 };
 
 // Each texture's colour on average (its 1k colour map's pixels averaged, as linear RGB): what the game paints a wall or floor with if its own
@@ -199,6 +263,10 @@ const TONES = {
   plastered_wall_04: [0.266, 0.255, 0.244], long_white_tiles: [0.62, 0.577, 0.483], kitchen_wood: [0.164, 0.114, 0.07],
   wooden_panels: [0.079, 0.017, 0.007], marble_01: [0.443, 0.337, 0.194], painted_metal_shutter: [0.216, 0.229, 0.24],
   blue_metal_plate: [0.023, 0.049, 0.074], brown_leather: [0.082, 0.027, 0.005], leather_red_02: [0.079, 0.026, 0.011],
+  aerial_sand: [0.352, 0.262, 0.223], damp_beach_sand: [0.152, 0.119, 0.074], red_sand: [0.218, 0.101, 0.061], asphalt_02: [0.116, 0.114, 0.102],
+  concrete_pavement: [0.216, 0.178, 0.136], weathered_planks: [0.082, 0.058, 0.044],
+  weathered_plank_siding: [0.073, 0.048, 0.033], leafy_grass: [0.32, 0.236, 0.106], clay_roof_tiles_02: [0.311, 0.086, 0.027],
+  palm_bark: [0.1, 0.077, 0.06], corrugated_iron_02: [0.1, 0.098, 0.083], rock_face_03: [0.232, 0.145, 0.084],
   cotton_jersey: [0.54, 0.405, 0.337], poly_wool_herringbone: [0.192, 0.179, 0.165], dark_paneled_wood: [0.024, 0.008, 0.006],
 };
 // A surface's colour on its own (linear RGB), its roughness and how metal it is.
@@ -206,7 +274,7 @@ export function surfaceTone(sf) {
   const c = sf.color || [1, 1, 1];
   const t = sf.tex ? TONES[sf.tex] : [1, 1, 1];
   if (!t) throw new Error('no tone for ' + sf.tex);
-  return { color: [0, 1, 2].map(i => Math.round(t[i] * c[i] * 1000) / 1000), rough: sf.rough ?? (sf.tex ? 0.7 : 0.6), metal: sf.metal ?? 0 };
+  return { color: [0, 1, 2].map(i => Math.round(Math.min(0.92, t[i] * c[i] * (sf.lift || 1)) * 1000) / 1000), rough: sf.rough ?? (sf.tex ? 0.7 : 0.6), metal: sf.metal ?? 0 };
 }
 
 // The files of a surface's three maps (colour, normal, ambient/rough/metal), as downloaded.

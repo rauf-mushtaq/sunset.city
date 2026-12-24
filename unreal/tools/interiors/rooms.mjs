@@ -908,7 +908,7 @@ export const fronts = () => designFronts();
 
 export function interiorsJson(rooms) {
   const used = new Set();
-  for (const R of rooms) for (const p of R.props) used.add(p.key);
+  for (const R of rooms) for (const p of [...R.props, ...(R.bobs || []).map(b => ({ key: b.prop }))]) if (p.key) used.add(p.key);          // (a town's own parts have no model of their own)
   const cat = catalogJson().models;
   const models = {};
   for (const k of [...used].sort()) models[k] = cat[k];
@@ -918,20 +918,32 @@ export function interiorsJson(rooms) {
   for (const k of [...usedS].sort()) {
     const sf = SURFACES[k];
     const o = { maps: surfaceMaps(sf), size: sf.size ?? 2 };
-    for (const f of ['color', 'rough', 'metal', 'bump', 'double', 'alpha']) if (sf[f] !== undefined) o[f] = sf[f];
+    for (const f of ['color', 'rough', 'metal', 'bump', 'double', 'alpha', 'glow', 'lift']) if (sf[f] !== undefined) o[f] = sf[f];
     surfaces[k] = o;
   }
   const out = { models, surfaces, rooms: {} };
-  for (const R of rooms) out.rooms[R.name] = { pieces: R.pieces };
+  for (const R of rooms) {
+    out.rooms[R.name] = { pieces: R.pieces };
+    if (R.sea !== undefined) { const g = R.grounds[0]; (out.seas ||= {})[R.kind] = { z: R.sea, ground: { x0: g.x0, y0: g.y0, d: g.d, nx: g.nx, h: g.h } }; }          // (what the sea's paint is made from)
+  }
   return out;
 }
 
-const c = s => JSON.stringify(s);
-const camel = n => n.split('_').map(w => w.charAt(0).toUpperCase() + w.slice(1)).join('');
-const f1 = v => { const r = r1(v); return (Number.isInteger(r) ? r.toFixed(1) : String(r)) + 'f'; };
+// The file: a line for each shape (a number to a line would make the towns' ground half a million of them).
+export function interiorsText(j) {
+  const L = ['{', ' "models": ' + JSON.stringify(j.models, null, 1).replace(/\n/g, '\n ') + ',', ' "surfaces": {', Object.entries(j.surfaces).map(([k, v]) => `  ${c(k)}: ${JSON.stringify(v)}`).join(',\n'), ' },'];
+  if (j.seas) L.push(` "seas": ${JSON.stringify(j.seas)},`);
+  L.push(' "rooms": {', Object.entries(j.rooms).map(([k, v]) => `  ${c(k)}: { "pieces": {\n` + Object.entries(v.pieces).map(([p, shapes]) => `   ${c(p)}: [\n${shapes.map(q => '    ' + JSON.stringify(q)).join(',\n')}\n   ]`).join(',\n') + '\n  } }').join(',\n'), ' }', '}');
+  return L.join('\n') + '\n';
+}
+
+export const c = s => JSON.stringify(s);
+export const camel = n => n.split('_').map(w => w.charAt(0).toUpperCase() + w.slice(1)).join('');
+export const f1 = v => { const r = r1(v); return (Number.isInteger(r) ? r.toFixed(1) : String(r)) + 'f'; };
 const f3 = v => { const r = Math.round(v * 1000) / 1000; return (Number.isInteger(r) ? r.toFixed(1) : String(r)) + 'f'; };
 
-export function dataHeader(rooms, fronts) {
+// areas: towns whose surfaces' colours go in the list too.
+export function dataHeader(rooms, fronts, areas = []) {
   const all = [...rooms, ...fronts];
   const L = [];
   L.push('// Sunset City\'s interiors: where everything goes. Made by unreal/tools/interiors/rooms.mjs (do not change it here: change that and run it).');
@@ -985,7 +997,7 @@ export function dataHeader(rooms, fronts) {
     }
     L.push('');
   }
-  const usedS = [...new Set(all.flatMap(R => Object.values(R.pieces).flatMap(shapes => shapes.map(s => s.s))))].sort();
+  const usedS = [...new Set([...all, ...areas].flatMap(R => Object.values(R.pieces).flatMap(shapes => shapes.map(s => s.s))))].sort();
   L.push('\tstatic const FSurface Surfaces[] = {');
   for (const k of usedS) { const t = surfaceTone(SURFACES[k]); L.push(`\t\t{ ${c('SCS_' + k + '_X')}, ${[...t.color, t.rough, t.metal].map(f3).join(', ')} },`); }
   L.push('\t};');
@@ -1025,17 +1037,28 @@ export function previewViews(rooms, fronts, made, builtDir, srcDir, w = 960, h =
   return views;
 }
 
-if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
-  const rooms = design(), street = fronts();
-  const j = interiorsJson([...rooms, ...street]);
-  fs.writeFileSync(path.join(PLUGIN, 'Interiors', 'interiors.json'), JSON.stringify(j, null, 1) + '\n');
-  fs.writeFileSync(path.join(PLUGIN, 'Source', 'SunsetCityGame', 'Private', 'SunsetCityInteriorData.h'), dataHeader(rooms, street));
-  const unused = Object.keys(MODELS).filter(k => !j.models[k]);
-  for (const R of [...rooms, ...street]) console.log(`${R.name.padEnd(15)} ${Object.keys(R.pieces).length} pieces, ${R.props.length} things, ${R.lamps.length} lights, ${R.glows.length} glows, ${R.blocks.length} blocks`);
+// Everything there is: rooms, shop fronts, towns (areas.mjs, which is built out of this file, so it is only read once this one is done).
+export async function everything() {
+  const { designAreas, designParts, areaHeader } = await import('./areas.mjs');
+  const rooms = design(), street = fronts(), areas = designAreas(), parts = designParts(), all = [...rooms, ...street, ...areas, parts];
+  return { rooms, street, areas, parts, all, json: interiorsJson(all), header: dataHeader(rooms, street, [...areas, parts]), areaHeader: areaHeader(areas) };
+}
+
+async function main() {
+  const { rooms, street, areas, parts, all, json, header, areaHeader } = await everything();
+  const source = path.join(PLUGIN, 'Source', 'SunsetCityGame', 'Private');
+  fs.writeFileSync(path.join(PLUGIN, 'Interiors', 'interiors.json'), interiorsText(json));
+  fs.writeFileSync(path.join(source, 'SunsetCityInteriorData.h'), header);
+  fs.writeFileSync(path.join(source, 'SunsetCityAreaData.h'), areaHeader);
+  for (const R of all) console.log(`${R.name.padEnd(15)} ${Object.keys(R.pieces).length} pieces, ${R.props.length} things, ${R.lamps.length} lights, ${R.glows.length} glows, ${R.blocks.length} blocks${R.doors ? `, ${R.doors.length} doors` : ''}`);
+  const unused = Object.keys(MODELS).filter(k => !json.models[k]), idle = Object.keys(SURFACES).filter(k => !json.surfaces[k]);
   if (unused.length) console.log('not used: ' + unused.join(' '));
+  if (idle.length) console.log('surfaces not used: ' + idle.join(' '));
   if (process.argv[2] === '--views') {
     // --views <built folder> <downloads folder> <out.json>
-    const made = JSON.parse(fs.readFileSync(path.join(process.argv[3], 'made.json'), 'utf8'));
-    fs.writeFileSync(process.argv[5], JSON.stringify(previewViews(rooms, street, made, path.resolve(process.argv[3]), path.resolve(process.argv[4]))));
+    const { areaViews } = await import('./areas.mjs');
+    const made = JSON.parse(fs.readFileSync(path.join(process.argv[3], 'made.json'), 'utf8')), built = path.resolve(process.argv[3]), src = path.resolve(process.argv[4]);
+    fs.writeFileSync(process.argv[5], JSON.stringify([...previewViews(rooms, street, made, built, src), ...areaViews(areas, parts, street, made, built, src)]));
   }
 }
+if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) main().catch(e => { console.error(e); process.exit(1); });

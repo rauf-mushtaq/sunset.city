@@ -619,6 +619,83 @@
    "drop": [
     "glass"
    ]
+  },
+  "lifebuoy": {
+   "id": "lifebuoy",
+   "drop": [
+    "glass"
+   ]
+  },
+  "sea_buoy": {
+   "id": "ocean_buoy",
+   "drop": [
+    "glass"
+   ]
+  },
+  "cafe_set": {
+   "id": "outdoor_table_chair_set_01",
+   "drop": [
+    "glass"
+   ]
+  },
+  "picnic_table": {
+   "id": "wooden_picnic_table",
+   "drop": [
+    "glass"
+   ]
+  },
+  "street_lamp": {
+   "id": "street_lamp_01",
+   "glow": {
+    "glass": 6000,
+    "light": 6000,
+    "bulb": 6000
+   },
+   "drop": [
+    "glass"
+   ]
+  },
+  "bin": {
+   "id": "metal_trash_can",
+   "drop": [
+    "glass"
+   ]
+  },
+  "car_covered": {
+   "id": "covered_car",
+   "drop": [
+    "glass"
+   ]
+  },
+  "propane": {
+   "id": "propane_tank",
+   "drop": [
+    "glass"
+   ]
+  },
+  "shrub_a": {
+   "id": "shrub_03",
+   "drop": [
+    "glass"
+   ]
+  },
+  "shrub_b": {
+   "id": "shrub_04",
+   "drop": [
+    "glass"
+   ]
+  },
+  "plastic_chair": {
+   "id": "plastic_monobloc_chair_01",
+   "drop": [
+    "glass"
+   ]
+  },
+  "hydrant": {
+   "id": "fire_hydrant",
+   "drop": [
+    "glass"
+   ]
   }
  }
 }

@@ -15,8 +15,10 @@ The geometry work is plain Python (no Unreal) so it can be tried anywhere: pytho
 import json
 import math
 import os
+import random
 import struct
 import sys
+import zlib
 
 # ---------------------------------------------------------------------------------------------------------------------------- the axes
 
@@ -638,6 +640,114 @@ def add_cylinder(prim, shape, axes, size_cm):
                     prim.idx.extend([base, base + i1, base + i0])
 
 
+def _tri(prim, ia, ib, ic, axes, ccw):
+    """A triangle whose corners turn counter-clockwise (or not) in Unreal's numbers, seen from outside."""
+    prim.idx.extend([ia, ib, ic] if (axes.det() > 0) == ccw else [ia, ic, ib])
+
+
+def add_quads(prim, shape, axes, size_cm):
+    """Flat four-sided faces, twelve numbers each; they face the way their corners turn (counter-clockwise seen from outside). uvbox: the
+    texture laid once over [x0, y0, x1, y1] (the sea's map of how deep it is), instead of at its real size."""
+    p = shape["p"]
+    over = shape.get("uvbox")
+    for at in range(0, len(p), 12):
+        c = [p[at + k:at + k + 3] for k in (0, 3, 6, 9)]
+        d1 = [c[2][i] - c[0][i] for i in range(3)]
+        d2 = [c[3][i] - c[1][i] for i in range(3)]
+        n = unit([d1[1] * d2[2] - d1[2] * d2[1], d1[2] * d2[0] - d1[0] * d2[2], d1[0] * d2[1] - d1[1] * d2[0]])
+        base = len(prim.pos)
+        for v in c:
+            prim.pos.append(axes.to_gltf(v))
+            prim.nrm.append(axes.dir_to_gltf(n))
+            prim.uv.append([(v[0] - over[0]) / (over[2] - over[0]), (v[1] - over[1]) / (over[3] - over[1])] if over else _uv(v, n, size_cm, 0.0, (0.0, 0.0)))
+        _tri(prim, base, base + 1, base + 2, axes, True)
+        if c[2] != c[3]:
+            _tri(prim, base, base + 2, base + 3, axes, True)
+
+
+def add_grid(prim, shape, axes, size_cm):
+    """The ground: heights on a grid, smooth, each square cut from its first corner to the one opposite (the game's ground is cut the same way)."""
+    nx, d, h = shape["nx"], float(shape["d"]), shape["h"]
+    ny = len(h) // nx
+    base = len(prim.pos)
+    for j in range(ny):
+        for i in range(nx):
+            x, y = shape["x0"] + i * d, shape["y0"] + j * d
+            west, east = h[j * nx + max(0, i - 1)], h[j * nx + min(nx - 1, i + 1)]
+            south, north = h[max(0, j - 1) * nx + i], h[min(ny - 1, j + 1) * nx + i]
+            dx, dy = d * (min(nx - 1, i + 1) - max(0, i - 1)), d * (min(ny - 1, j + 1) - max(0, j - 1))
+            prim.pos.append(axes.to_gltf([x, y, h[j * nx + i]]))
+            prim.nrm.append(axes.dir_to_gltf(unit([-(east - west) / dx, -(north - south) / dy, 1.0])))
+            prim.uv.append([x / size_cm, y / size_cm])
+    for j in range(ny - 1):
+        for i in range(nx - 1):
+            a = base + j * nx + i
+            _tri(prim, a, a + 1, a + nx + 1, axes, True)
+            _tri(prim, a, a + nx + 1, a + nx, axes, True)
+
+
+def add_loft(prim, shape, axes, size_cm):
+    """A skin over rings of n points each: smooth, closed round, facing out from the rings' middles, its ends capped unless open."""
+    n, p = shape["n"], shape["p"]
+    pts = [p[k:k + 3] for k in range(0, len(p), 3)]
+    rings = [pts[k:k + n] for k in range(0, len(pts), n)]
+    mid = [[sum(v[i] for v in ring) / n for i in range(3)] for ring in rings]
+    nrm = [[[0.0, 0.0, 0.0] for _ in range(n)] for _ in rings]
+    out = 0.0
+    faces = []
+    for k in range(len(rings) - 1):
+        for j in range(n):
+            j2 = (j + 1) % n
+            a, b, c, d = rings[k][j], rings[k][j2], rings[k + 1][j2], rings[k + 1][j]
+            u, v = [c[i] - a[i] for i in range(3)], [d[i] - b[i] for i in range(3)]
+            f = [u[1] * v[2] - u[2] * v[1], u[2] * v[0] - u[0] * v[2], u[0] * v[1] - u[1] * v[0]]
+            centre = [(mid[k][i] + mid[k + 1][i]) / 2 for i in range(3)]
+            out += sum(f[i] * ((a[i] + b[i] + c[i] + d[i]) / 4 - centre[i]) for i in range(3))
+            faces.append((k, j, j2))
+            for kk, jj in ((k, j), (k, j2), (k + 1, j2), (k + 1, j)):
+                nrm[kk][jj] = [nrm[kk][jj][i] + f[i] for i in range(3)]
+    side = 1.0 if out >= 0 else -1.0
+    round_cm = max(sum(math.dist(ring[j], ring[(j + 1) % n]) for j in range(n)) for ring in rings)
+    round_uv = max(1.0, round(round_cm / size_cm)) if round_cm > size_cm * 0.5 else round_cm / size_cm          # (a whole number of times round: no seam)
+    base, along = len(prim.pos), 0.0
+    for k, ring in enumerate(rings):
+        if k:
+            along += sum(math.dist(rings[k - 1][j], ring[j]) for j in range(n)) / n
+        for j in range(n + 1):
+            v, m = ring[j % n], nrm[k][j % n]
+            m = unit([side * q for q in m]) if max(abs(q) for q in m) > 1e-9 else [0.0, 0.0, 1.0]
+            prim.pos.append(axes.to_gltf(v))
+            prim.nrm.append(axes.dir_to_gltf(m))
+            prim.uv.append([round_uv * j / n, -along / size_cm])
+    for k, j, j2 in faces:
+        a, b = base + k * (n + 1) + j, base + (k + 1) * (n + 1) + j
+        _tri(prim, a, a + 1, b + 1, axes, side > 0)
+        _tri(prim, a, b + 1, b, axes, side > 0)
+    if shape.get("open"):
+        return
+    for k, other in ((0, 1), (len(rings) - 1, len(rings) - 2)):
+        ring = rings[k]
+        if max(math.dist(v, mid[k]) for v in ring) < 1.5:
+            continue
+        m = [0.0, 0.0, 0.0]
+        for j in range(n):
+            u, v = [ring[j][i] - mid[k][i] for i in range(3)], [ring[(j + 1) % n][i] - mid[k][i] for i in range(3)]
+            m = [m[0] + u[1] * v[2] - u[2] * v[1], m[1] + u[2] * v[0] - u[0] * v[2], m[2] + u[0] * v[1] - u[1] * v[0]]
+        m = unit(m)
+        ccw = sum(m[i] * (mid[k][i] - mid[other][i]) for i in range(3)) >= 0
+        m = m if ccw else [-q for q in m]
+        b0 = len(prim.pos)
+        for v in [mid[k]] + ring:
+            prim.pos.append(axes.to_gltf(v))
+            prim.nrm.append(axes.dir_to_gltf(m))
+            prim.uv.append(_uv(v, m, size_cm, 0.0, (0.0, 0.0)))
+        for j in range(n):
+            _tri(prim, b0, b0 + 1 + j, b0 + 1 + (j + 1) % n, axes, ccw)
+
+
+SHAPES = {"box": add_box, "cyl": add_cylinder, "quads": add_quads, "grid": add_grid, "loft": add_loft}
+
+
 def surface_material(name, surf, image_index):
     """A glTF material for one of interiors.json's surfaces: Poly Haven's colour, normal and ambient/rough/metal maps, or plain values."""
     m = {"name": "SCS_" + name + "_X", "pbrMetallicRoughness": {}}
@@ -662,6 +772,11 @@ def surface_material(name, surf, image_index):
         m["normalTexture"] = {"index": image_index(maps["nor"]), "scale": surf.get("bump", 1.0)}
     if surf.get("double"):
         m["doubleSided"] = True
+    if surf.get("lift"):
+        m["extras"] = {"lift": surf["lift"]}          # (for the preview: glTF has no colour brighter than its picture. The editor brightens the picture)
+    if surf.get("glow"):
+        m["emissiveFactor"] = [float(c) for c in col]
+        m["extensions"] = {"KHR_materials_emissive_strength": {"emissiveStrength": float(surf["glow"])}}
     return m
 
 
@@ -688,16 +803,94 @@ def export_piece(out_path, token, shapes, surfaces, src_root, axes):
         prim = Prim(len(materials) - 1)
         size_cm = float(surf.get("size", 2.0)) * 100.0
         for sh in by_surface[sname]:
-            if sh["t"] == "box":
-                add_box(prim, sh, axes, size_cm)
-            elif sh["t"] == "cyl":
-                add_cylinder(prim, sh, axes, size_cm)
-            else:
+            if sh["t"] not in SHAPES:
                 raise ValueError("unknown shape " + sh["t"])
+            SHAPES[sh["t"]](prim, sh, axes, size_cm)
         prims.append(prim)
     samplers = [{"magFilter": 9729, "minFilter": 9987, "wrapS": 10497, "wrapT": 10497}]
-    write_gltf(out_path, token, prims, materials, textures, images, samplers)
+    glows = ["KHR_materials_emissive_strength"] if any("extensions" in m for m in materials) else None
+    write_gltf(out_path, token, prims, materials, textures, images, samplers, glows)
     return out_path
+
+
+# ---------------------------------------------------------------------------------------------------------------------------- the sea
+
+def write_png(path, w, h, rows, channels):
+    """A picture, 8 bits a channel (3 or 4 channels). rows: h byte strings of w * channels."""
+    def chunk(kind, data):
+        return struct.pack(">I", len(data)) + kind + data + struct.pack(">I", zlib.crc32(kind + data) & 0xFFFFFFFF)
+    raw = b"".join(b"\x00" + bytes(row) for row in rows)
+    with open(path, "wb") as f:
+        f.write(b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", w, h, 8, 6 if channels == 4 else 2, 0, 0, 0)) + chunk(b"IDAT", zlib.compress(raw, 6)) + chunk(b"IEND", b""))
+    return path
+
+
+# The colour of the sea over pale sand, by how deep it is (cm): what is seen looking down into it.
+SEA_COLOURS = [(-60, (196, 205, 176)), (0, (150, 204, 186)), (60, (104, 197, 187)), (160, (46, 170, 178)), (330, (16, 128, 156)), (620, (8, 86, 122)), (900, (6, 66, 100))]
+
+
+def sea_map(path, sea, size=320):
+    """How deep the sea is round an island, from its ground (interiors.json, "seas"): the colour, and in alpha the depth (0 the shore, 1 four
+    metres down), laid over the ground's own square. Its edge is open sea."""
+    g, z = sea["ground"], sea["z"]
+    nx, h = g["nx"], g["h"]
+    ny = len(h) // nx
+    rows = []
+    for r in range(size):
+        v = r / (size - 1.0) * (ny - 1.001)
+        j, b = int(v), v - int(v)
+        row = bytearray()
+        for c in range(size):
+            u = c / (size - 1.0) * (nx - 1.001)
+            i, a = int(u), u - int(u)
+            low = h[j * nx + i] * (1 - a) + h[j * nx + i + 1] * a
+            high = h[(j + 1) * nx + i] * (1 - a) + h[(j + 1) * nx + i + 1] * a
+            deep = z - (low * (1 - b) + high * b)
+            edge = min(r, c, size - 1 - r, size - 1 - c) / 12.0
+            if edge < 1.0:
+                deep = deep * edge + 900.0 * (1.0 - edge)
+            deep = max(-60.0, min(900.0, deep))
+            for (d0, c0), (d1, c1) in zip(SEA_COLOURS, SEA_COLOURS[1:]):
+                if deep <= d1:
+                    t = (deep - d0) / (d1 - d0)
+                    row.extend(int(round(c0[k] * (1 - t) + c1[k] * t)) for k in range(3))
+                    break
+            row.append(int(round(255 * max(0.0, min(1.0, deep / 400.0)))))
+        rows.append(row)
+    return write_png(path, size, size, rows, 4)
+
+
+def wave_map(path, size=256, waves=44):
+    """Ripples as a normal map that repeats without a seam (whole numbers of waves across it, most of them running one way)."""
+    rnd = random.Random(7)
+    set_ = []
+    for k in range(waves):
+        n = 1.5 * (1.09 ** k)
+        q = rnd.gauss(0.5, 0.75)
+        kx, ky = int(round(n * math.cos(q))), int(round(n * math.sin(q)))
+        if kx == 0 and ky == 0:
+            kx = 1
+        set_.append((kx, ky, rnd.random() * 2 * math.pi, 1.0 / math.hypot(kx, ky) ** 1.12))
+    step = 2 * math.pi / size
+    sins = [math.sin(step * k) for k in range(size)]
+    sx, sy = [[0.0] * size for _ in range(size)], [[0.0] * size for _ in range(size)]
+    for kx, ky, phase, amp in set_:
+        shift = int(round(phase / step))
+        for r in range(size):
+            at, rx, ry = (ky * r + shift) % size, sx[r], sy[r]
+            for c in range(size):
+                w = amp * sins[(kx * c + at) % size]
+                rx[c] += w * kx
+                ry[c] += w * ky
+    most = max(max(abs(v) for v in row) for row in sx + sy)
+    rows = []
+    for r in range(size):
+        row = bytearray()
+        for c in range(size):
+            n = unit([-1.5 * sx[r][c] / most, -1.5 * sy[r][c] / most, 1.0])
+            row.extend(int(round(127.5 + 127.5 * v)) for v in n)
+        rows.append(row)
+    return write_png(path, size, size, rows, 3)
 
 
 def write_probe(out_dir, axes=None):
@@ -803,6 +996,95 @@ def make_portal(unreal, base):
     return m.get_path_name()
 
 
+def make_water(unreal, base, name, depth, waves, across):
+    """The sea's paint: its colour from how deep it is, ripples of three sizes that move, and lines of foam that run up the shore. It is not
+    see-through (what is under it is painted in), so it costs next to nothing and Lumen's reflections work on it as on anything else.
+    depth, waves: the two pictures' textures; across: how wide the depth picture is, in cm."""
+    eal, mel = unreal.EditorAssetLibrary, unreal.MaterialEditingLibrary
+    m = unreal.AssetToolsHelpers.get_asset_tools().create_asset("M_SC_Sea_" + name, base + "/Sea", unreal.Material, unreal.MaterialFactoryNew())
+    try:
+        m.set_editor_property("has_pixel_animation", True)
+    except Exception:
+        pass
+    joined = []
+
+    def node(kind, x, y, **props):
+        e = mel.create_material_expression(m, getattr(unreal, "MaterialExpression" + kind), x, y)
+        for k, v in props.items():
+            e.set_editor_property(k, v)
+        return e
+
+    def join(a, out, b, into):
+        joined.append((mel.connect_material_expressions(a, out, b, into), "%s.%s to %s.%s" % (a.get_name(), out, b.get_name(), into)))
+
+    def give(a, out, prop):
+        joined.append((mel.connect_material_property(a, out, prop), "%s.%s to %s" % (a.get_name(), out, prop)))
+
+    def op(kind, a, b, x, y, ao="", bo=""):          # a (kind) b; b a number or a node
+        e = node(kind, x, y)
+        join(a, ao, e, "A")
+        if isinstance(b, (int, float)):
+            e.set_editor_property("const_b", float(b))
+        else:
+            join(b, bo, e, "B")
+        return e
+
+    def clamped(a, x, y):
+        e = node("Clamp", x, y)          # (0 to 1)
+        join(a, "", e, "")
+        return e
+
+    colour = node("TextureSample", -1500, -500, texture=depth, sampler_type=unreal.MaterialSamplerType.SAMPLERTYPE_COLOR)
+    # ripples: the same picture at three sizes, each drifting its own way
+    total = None
+    for k, (tile, sx, sy, strength) in enumerate(((900.0, 0.021, 0.013, 0.42), (2300.0, -0.006, 0.011, 0.5), (7800.0, 0.0035, 0.0015, 0.4))):
+        y = 100 + 300 * k
+        at = node("TextureCoordinate", -2100, y, u_tiling=across[0] / tile, v_tiling=across[1] / tile)
+        pan = node("Panner", -1850, y, speed_x=sx, speed_y=sy)
+        join(at, "", pan, "Coordinate")
+        t = node("TextureSample", -1600, y, texture=waves, sampler_type=unreal.MaterialSamplerType.SAMPLERTYPE_NORMAL)
+        join(pan, "", t, "UVs")
+        flat = node("Constant3Vector", -1600, y + 200, constant=unreal.LinearColor(strength, strength, 1.0, 0.0))
+        part = op("Multiply", t, flat, -1300, y)
+        total = part if total is None else op("Add", total, part, -1050, y)
+        if k == 1:
+            chop = t
+    # foam: lines that come in from two metres down to the shore and fade as they go out, broken up by the ripples; and the water's edge itself
+    time = node("Time", -2100, 1200)
+    slow = op("Multiply", time, 0.085, -1900, 1200)
+    lines = op("Multiply", colour, 4.2, -1900, 1050, ao="A")
+    phase = op("Add", lines, slow, -1700, 1100)
+    rough = op("Multiply", chop, 0.42, -1700, 1300, ao="R")
+    phase = op("Add", phase, rough, -1500, 1100)
+    saw = node("Frac", -1350, 1100)
+    join(phase, "", saw, "")
+    crest = node("Power", -1200, 1100, const_exponent=9.0)
+    join(saw, "", crest, "Base")
+    near = node("OneMinus", -1350, 1300)
+    join(clamped(op("Multiply", colour, 2.3, -1700, 1450, ao="A"), -1500, 1400), "", near, "")
+    crest = op("Multiply", crest, near, -1050, 1150)
+    brink = node("OneMinus", -1350, 1550)
+    join(clamped(op("Multiply", colour, 26.0, -1700, 1600, ao="A"), -1500, 1550), "", brink, "")
+    foam = clamped(op("Add", crest, op("Multiply", brink, 0.75, -1200, 1550), -900, 1250), -750, 1250)
+    white = node("Constant3Vector", -750, -250, constant=unreal.LinearColor(0.78, 0.82, 0.82, 0.0))
+    paint = node("LinearInterpolate", -400, -400)
+    join(colour, "RGB", paint, "A")
+    join(white, "", paint, "B")
+    join(foam, "", paint, "Alpha")
+    shine = node("LinearInterpolate", -400, 0, const_a=0.07, const_b=0.75)
+    join(foam, "", shine, "Alpha")
+    give(paint, "", unreal.MaterialProperty.MP_BASE_COLOR)
+    give(shine, "", unreal.MaterialProperty.MP_ROUGHNESS)
+    give(node("Constant", -400, 200, r=0.255), "", unreal.MaterialProperty.MP_SPECULAR)          # (water's own: it mirrors 2% looking straight down)
+    give(total, "", unreal.MaterialProperty.MP_NORMAL)
+    bad = [what for ok, what in joined if not ok]
+    if bad:
+        raise RuntimeError("its parts did not join up: " + "; ".join(bad[:4]))
+    mel.recompile_material(m)
+    eal.save_loaded_asset(m)
+    return m.get_path_name()
+
+
 def run_in_unreal(src_root, json_path, report_path):
     import unreal
 
@@ -893,6 +1175,31 @@ def run_in_unreal(src_root, json_path, report_path):
             lines.append("SCX_portal_X=" + portal)
     except Exception as e:
         warnings.append("the view through an open door: %s (a plain glow stands in for it)" % e)
+    # the sea round an island: its two pictures made here, then its paint
+    waves = None
+    for name, sea in sorted(spec.get("seas", {}).items()):
+        try:
+            pictures = []
+            for path in ([] if waves else [wave_map(os.path.join(work, "T_SC_Waves.png"))]) + [sea_map(os.path.join(work, "T_SC_Depth_%s.png" % name), sea)]:
+                import_gltf(path, base + "/Sea")
+                t = eal.load_asset(base + "/Sea/" + os.path.splitext(os.path.basename(path))[0])
+                if not t:
+                    raise RuntimeError(os.path.basename(path) + " was not imported")
+                pictures.append(t)
+            if waves is None:
+                waves = pictures[0]
+                waves.set_editor_property("srgb", False)
+                waves.set_editor_property("compression_settings", unreal.TextureCompressionSettings.TC_NORMALMAP)
+                eal.save_loaded_asset(waves)
+            depth = pictures[-1]
+            depth.set_editor_property("address_x", unreal.TextureAddress.TA_CLAMP)
+            depth.set_editor_property("address_y", unreal.TextureAddress.TA_CLAMP)
+            eal.save_loaded_asset(depth)
+            g = sea["ground"]
+            across = ((g["nx"] - 1) * g["d"], (len(g["h"]) // g["nx"] - 1) * g["d"])
+            lines.append("SCX_sea_%s_X=%s" % (name, make_water(unreal, base, name, depth, waves, across)))
+        except Exception as e:
+            warnings.append("the sea at %s: %s (still water stands in for it)" % (name, e))
     eal.save_directory(base, only_if_is_dirty=True, recursive=True)
 
     # 4. what is there now
@@ -908,6 +1215,54 @@ def run_in_unreal(src_root, json_path, report_path):
             got = [hi[i] - lo[i] for i in range(3)]
             if any(abs(got[i] - size[i]) > max(2.0, 0.05 * size[i]) for i in range(3)):
                 warnings.append("%s came in %s cm, not %s" % (tok, [round(v) for v in got], [round(v) for v in size]))
+    # pictures that are too dark for what they are used for, brightened (lift: how many times)
+    lifts = {}
+    for surf in spec["surfaces"].values():
+        if surf.get("lift") and surf.get("maps", {}).get("diff"):
+            lifts[os.path.splitext(os.path.basename(surf["maps"]["diff"]))[0].lower()] = float(surf["lift"])
+    # and the materials pieces have in common: one of each, so a picture is not in memory once for every piece that has it
+    kept = {}
+    try:
+        for p in eal.list_assets(base, recursive=True, include_folder=False):
+            lift = lifts.get(p.rsplit("/", 1)[-1].split(".")[0].lower())
+            if lift:
+                t = eal.load_asset(p)
+                if isinstance(t, unreal.Texture2D):
+                    t.set_editor_property("adjust_brightness", lift)
+                    eal.save_loaded_asset(t)
+        for tok, p in sorted(found.items()):
+            if not tok.startswith("SCR_"):
+                continue
+            sm = eal.load_asset(p)
+            changed = False
+            for i, slot in enumerate(sm.get_editor_property("static_materials")):
+                m = slot.get_editor_property("material_interface")
+                name = m.get_name() if m else ""
+                at, end = name.find("SCS_"), name.rfind("_X")
+                if at < 0 or end < at:
+                    continue
+                first = kept.setdefault(name[at:end + 2], m)
+                if first != m:
+                    sm.set_material(i, first)
+                    changed = True
+            if changed:
+                eal.save_loaded_asset(sm)
+    except Exception as e:
+        warnings.append("sharing materials: %s (every piece keeps its own)" % e)
+    # the towns' ground and buildings (thousands of triangles each) drawn by Nanite, where the editor knows how
+    try:
+        sub = unreal.get_editor_subsystem(unreal.StaticMeshEditorSubsystem)
+        for tok, p in sorted(found.items()):
+            if not tok.startswith("SCR_area_") or "_sea_X" in tok or "_wires_X" in tok:
+                continue
+            sm = eal.load_asset(p)
+            ns = sm.get_editor_property("nanite_settings")
+            if not ns.get_editor_property("enabled"):
+                ns.set_editor_property("enabled", True)
+                sub.set_nanite_settings(sm, ns, True)
+                eal.save_loaded_asset(sm)
+    except Exception as e:
+        warnings.append("Nanite for the towns: %s (they are drawn the usual way)" % e)
     for w in warnings:
         lines.append("#warning " + w)
         unreal.log_warning("Sunset City interiors: " + w)
@@ -969,6 +1324,23 @@ def _selftest():
                  {"w": {"size": 2.0, "color": [0.5, 0.5, 0.5]}}, tmp, ax)
     g, prims = load_model(piece)
     check(faces_out(prims, ax), "a room's boxes and drums face out")
+    # the towns' shapes: ground, flat faces, skins over rings (a drum with caps, a dish), the same trip
+    town = os.path.join(tmp, "SCR_t_town_X.gltf")
+    ring = lambda r, z: [c for k in range(9) for c in (r * math.cos(2 * math.pi * k / 9), r * math.sin(2 * math.pi * k / 9), z)]
+    export_piece(town, "SCR_t_town_X", [{"t": "grid", "s": "w", "x0": -100, "y0": -200, "d": 100, "nx": 4, "h": [0, 5, 9, 3, 2, 8, 1, 4, 7, 7, 0, 2]},
+                                         {"t": "quads", "s": "w", "p": [0, 0, 50, 100, 0, 50, 100, 100, 50, 0, 100, 50, 0, 0, 90, 100, 0, 90, 50, 80, 90, 50, 80, 90]},
+                                         {"t": "loft", "s": "w", "n": 9, "p": ring(50, 0) + ring(60, 100) + ring(30, 200)},
+                                         {"t": "loft", "s": "w", "n": 9, "p": ring(30, 400) + ring(50, 300)}], {"w": {"size": 2.0, "glow": 500}}, tmp, ax)
+    g2, p2 = load_model(town)
+    up = [ax.dir_to_ue(n) for p in p2.values() for n in p.nrm[:12]]
+    check(faces_out(p2, ax) and all(n[2] > 0.9 for n in up), "ground, flat faces and skins over rings face out, the ground up")
+    skin = [(ax.to_ue(v), ax.dir_to_ue(n)) for p in p2.values() for v, n in zip(p.pos, p.nrm)][20:50]
+    check(all(v[0] * n[0] + v[1] * n[1] > 0 for v, n in skin), "a skin's normals point away from its middle")
+    check("KHR_materials_emissive_strength" in g2.j.get("extensionsUsed", []), "a glowing tube says how brightly it shines")
+    png = sea_map(os.path.join(tmp, "d.png"), {"z": -100, "ground": {"nx": 4, "d": 100, "h": [-900] * 5 + [0, 0] + [-900] * 5}}, 40)
+    data = open(png, "rb").read()
+    row = zlib.decompress(data[data.index(b"IDAT") + 4:-16])
+    check(len(row) == 40 * (40 * 4 + 1) and row[4] == 255 and row[20 * 161 + 1 + 20 * 4 + 3] == 0, "the sea's map is deep at its edge and dry in the middle")
     pts = [ax.to_ue(v) for p in prims.values() for v in p.pos]
     check(abs(max(p[0] for p in pts) - 400) < 1e-3 and abs(min(p[2] for p in pts) + 30) < 1e-3, "and are where they were put, in cm")
     print("all passed" if ok else "FAILED")

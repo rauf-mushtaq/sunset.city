@@ -47,6 +47,11 @@ window.render = async function (v) {
   const scene = new THREE.Scene();
   scene.add(new THREE.HemisphereLight(0xfff4e8, 0x6a6058, (v.fill ?? 0.25) / exposure / 3));
   const loader = new GLTFLoader();
+  const pictures = new Map();          // (each picture once, however many models have it)
+  loader.register(parser => ({ name: 'once', loadTexture(i) {
+    const d = parser.json.textures[i], u = parser.json.images[d.source].uri; if (!u || u.startsWith('data:')) return null;
+    const key = new URL(parser.options.path + u, location.href).href; if (!pictures.has(key)) pictures.set(key, parser.loadTextureImage(i, d.source, parser.textureLoader)); return pictures.get(key);
+  } }));
   const cache = new Map();
   const load = url => { if (!cache.has(url)) cache.set(url, loader.loadAsync(url)); return cache.get(url); };
   for (const it of v.items) {
@@ -56,8 +61,14 @@ window.render = async function (v) {
     o.rotation.y = -THREE.MathUtils.degToRad(it.yaw || 0);
     const s = it.scale ?? 1;
     if (Array.isArray(s)) o.scale.set(s[0], s[2], s[1]); else o.scale.setScalar(s);
-    o.traverse(m => { if (m.isMesh) { m.castShadow = it.shadow !== false; m.receiveShadow = true; } });
+    o.traverse(m => { if (m.isMesh) { m.castShadow = it.shadow !== false; m.receiveShadow = true; const k = m.material.userData; if (k.lift && !k.lifted) { m.material.color.multiplyScalar(k.lift); k.lifted = true; } } });
     scene.add(o);
+    if (it.sea && v.sea) o.traverse(m => {
+      if (!m.isMesh) return;
+      const g = v.sea, ny = g.h.length / g.nx, S = 256, c = document.createElement('canvas'); c.width = c.height = S; const x = c.getContext('2d'), im = x.createImageData(S, S), K = [[-60, 196, 205, 176], [0, 150, 204, 186], [60, 104, 197, 187], [160, 46, 170, 178], [330, 16, 128, 156], [620, 8, 86, 122], [901, 6, 66, 100]];
+      for (let r = 0; r < S; r++) for (let q = 0; q < S; q++) { let d = g.z - g.h[Math.round(r / (S - 1) * (ny - 1)) * g.nx + Math.round(q / (S - 1) * (g.nx - 1))]; const e = Math.min(r, q, S - 1 - r, S - 1 - q) / 10; if (e < 1) d = d * e + 900 * (1 - e); d = Math.max(-60, Math.min(900, d)); let i = 0; while (d > K[i + 1][0]) i++; const t = (d - K[i][0]) / (K[i + 1][0] - K[i][0]); for (let k = 0; k < 3; k++) im.data[(r * S + q) * 4 + k] = K[i][k + 1] * (1 - t) + K[i + 1][k + 1] * t; im.data[(r * S + q) * 4 + 3] = 255; }
+      x.putImageData(im, 0, 0); const t = new THREE.CanvasTexture(c); t.flipY = false; t.colorSpace = THREE.SRGBColorSpace; m.material = new THREE.MeshStandardMaterial({ map: t, roughness: 0.12 }); m.castShadow = false;
+    });
   }
   for (const b of v.boxes || []) {
     const lo = U(b.min), hi = U(b.max);
@@ -89,7 +100,25 @@ window.render = async function (v) {
     if (l.shadow) { light.castShadow = true; light.shadow.mapSize.set(1024, 1024); light.shadow.bias = -0.0005; light.shadow.radius = 4; }
     scene.add(light);
   }
-  const cam = new THREE.PerspectiveCamera(v.camera.fov || 70, v.w / v.h, 0.02, 200);
+  // out of doors: a sun with shadows round what is looked at, the sky, the air in between, words on signs, a sea coloured by its depth
+  if (v.sky) {
+    const day = 9000 * 1.7;
+    const c = document.createElement('canvas'); c.width = 4; c.height = 512; const x = c.getContext('2d'), gr = x.createLinearGradient(0, 0, 0, 512);
+    gr.addColorStop(0, '#2f6fc0'); gr.addColorStop(0.35, '#6fa6de'); gr.addColorStop(0.497, '#d6e4ee'); gr.addColorStop(0.503, '#c9d2d2'); gr.addColorStop(1, '#8f8f88'); x.fillStyle = gr; x.fillRect(0, 0, 4, 512);
+    const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.mapping = THREE.EquirectangularReflectionMapping;
+    scene.background = t; scene.environment = t; scene.environmentIntensity = day * 1.5; scene.fog = new THREE.FogExp2(new THREE.Color().setRGB(0.62, 0.74, 0.84).multiplyScalar(day * 0.36), 0.00011);
+  }
+  if (v.sun) {
+    const l = new THREE.DirectionalLight(new THREE.Color().setRGB(1, 0.9, 0.76), v.sun.lux), mid = U(v.camera.at).lerp(U(v.camera.look), 0.55), r = v.sun.reach / 100;
+    l.position.copy(mid).add(U(v.sun.from).normalize().multiplyScalar(150)); l.target.position.copy(mid); l.castShadow = true; l.shadow.mapSize.set(4096, 4096); Object.assign(l.shadow.camera, { left: -r, right: r, top: r, bottom: -r, near: 1, far: 320 }); l.shadow.bias = -0.0004; l.shadow.normalBias = 0.05;
+    scene.add(l, l.target);
+  }
+  for (const s of v.signs || []) {
+    const c = document.createElement('canvas'); let x = c.getContext('2d'); x.font = '100px Arial'; c.width = Math.ceil(x.measureText(s.text).width) + 8; c.height = 128; x = c.getContext('2d'); x.font = '100px Arial'; x.fillStyle = 'rgb(' + s.color + ')'; x.textBaseline = 'middle'; x.fillText(s.text, 4, 66);
+    const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; const m = new THREE.Mesh(new THREE.PlaneGeometry(c.width / 128 * s.size * 1.28 / 100, s.size * 1.28 / 100), new THREE.MeshStandardMaterial({ map: t, transparent: true }));
+    m.position.copy(U(s.at)); m.rotation.y = Math.PI / 2 - THREE.MathUtils.degToRad(s.yaw); scene.add(m);
+  }
+  const cam = new THREE.PerspectiveCamera(v.camera.fov || 70, v.w / v.h, v.camera.far ? 0.2 : 0.02, v.camera.far || 200);
   cam.position.copy(U(v.camera.at));
   cam.lookAt(U(v.camera.look));
   renderer.render(scene, cam);
