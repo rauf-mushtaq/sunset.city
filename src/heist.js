@@ -257,7 +257,7 @@ class Actor {
   shoot(ctx, P, d, tY, care = 1) {
     const g = this.gun, W = this.W, H = this.H, fx = ctx.fx;
     g.updateMatrixWorld(true); _v.copy(g.userData.muzzle).applyMatrix4(g.matrixWorld); const mx = _v.x, my = _v.y, mz = _v.z;
-    let p = 0.58 - d / 40 - (P.crouching ? 0.12 : 0) - Math.min(0.2, (P.speed || 0) * 0.04); p = clamp(p, 0.08, 0.6) * (this.t < 1.5 ? 0.5 : 1) * H.type.aim * care;          // (care: with a hostage in front of you, they aim to miss them)
+    let p = 0.58 - d / 40 - (P.rolling ? 0.25 : P.crouching ? 0.12 : 0) - Math.min(0.2, (P.speed || 0) * 0.04); p = clamp(p, 0.08, 0.6) * (this.t < 1.5 ? 0.5 : 1) * H.type.aim * care;          // (care: with a hostage in front of you, they aim to miss them)
     const hit = Math.random() < p; let ex = P.x, ey = tY, ez = P.z;
     if (!hit) { const k = 0.6 + Math.random() * 1.0, a = Math.random() * 6.283; ex += Math.cos(a) * k; ez += Math.sin(a) * k; ey += (Math.random() - 0.5) * 1.0; }
     const L = Math.hypot(ex - mx, ey - my, ez - mz) || 1, tr = H.env.interior.trace(mx, my, mz, (ex - mx) / L, (ey - my) / L, (ez - mz) / L, L + 4), bt = Math.min(hit ? L : L + 4, tr.t);          // (a wall, a counter or a shut door in the way stops it: no harm through it)

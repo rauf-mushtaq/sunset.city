@@ -6,7 +6,8 @@
 // of the two hip heights. Each move is turned to start facing +z, and can be mirrored (left and right swapped) to make the other-handed version.
 import * as THREE from 'three';
 import { loadPerson } from '../../src/people.js';
-import { parseBVH, pose } from './bvh.js';
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { parseBVH, pose as poseBVH } from './bvh.js';
 
 const FPS = 30;
 // Rocketbox bone <- CMU joint (the joint whose rotation turns the same piece of the body).
@@ -34,7 +35,8 @@ const SWAP = n => n.replace(/^Left/, '#').replace(/^Right/, 'Left').replace(/^#/
 let person, rig;                      // the Rocketbox person everything is fitted to (agent: the player's default)
 const T = {};                         // each driven bone's world orientation in the T-pose
 let parentQ, parentInv, hipH, ankleH;
-const files = {};                     // name -> parsed BVH
+const files = {};                     // name -> parsed BVH, or an animation clip (loadClip)
+const pose = (b, f, Q, P) => (b.at ? b.at(f, Q, P) : poseBVH(b, f, Q, P));
 
 async function setup() {
   person = await loadPerson('agent');
@@ -87,6 +89,50 @@ function load(name, text) {
   return { frames: b.frames.length, fps: 1 / b.frameTime, seconds: b.frames.length * b.frameTime, calib: b.calib };
 }
 
+// An animation clip (a .glb: a rigged figure with one animation) in the same shape as a parsed BVH: its rest pose as frame 0, and the clip at 60 frames a
+// second. The figure stands upright facing +z at rest, so only its arms and legs are lined up (its arms are further out than ours); the rest of it is
+// taken as standing the way our person stands.
+const RIG = { Hips: 'Hips', LowerBack: 'Spine02', Spine: 'Spine01', Spine1: 'Spine', Neck: 'neck', Head: 'Head' };
+for (const s of ['Left', 'Right']) for (const n of ['Shoulder', 'Arm', 'ForeArm', 'Hand', 'UpLeg', 'Leg', 'Foot', 'ToeBase']) RIG[s + n] = s + n;
+window.loadClip = async function (name, b64) {
+  const bin = Uint8Array.from(atob(b64), c => c.charCodeAt(0)), g = await new GLTFLoader().parseAsync(bin.buffer, ''), by = {};
+  let skin = null; g.scene.traverse(o => { by[o.name] = o; if (o.isSkinnedMesh) skin = o; }); g.scene.updateMatrixWorld(true);
+  const names = Object.keys(RIG), bones = names.map(n => by[RIG[n]]), miss = names.filter((n, i) => !bones[i]); if (miss.length) throw new Error(name + ': no ' + miss.join(', '));
+  const clip = g.animations[0], mixer = new THREE.AnimationMixer(g.scene); mixer.clipAction(clip).play();
+  const rest = bones.map(o => { const m = skin.skeleton.boneInverses[skin.skeleton.bones.indexOf(o)].clone().invert(), p = new THREE.Vector3(), q = new THREE.Quaternion(); m.decompose(p, q, new THREE.Vector3()); return { p, q }; });
+  const I = Object.fromEntries(names.map((n, i) => [n, i])), leg = P => ['Left', 'Right'].reduce((a, s) => a + P[I[s + 'UpLeg']].distanceTo(P[I[s + 'Leg']]) + P[I[s + 'Leg']].distanceTo(P[I[s + 'Foot']]), 0) / 2;
+  const FT = 1 / 60, set = t => { mixer.setTime(Math.min(clip.duration - 1e-4, Math.max(0, t))); g.scene.updateMatrixWorld(true); };
+  set(0); const unit = leg(bones.map(o => o.getWorldPosition(new THREE.Vector3()))) / leg(rest.map(r => r.p));               // (the rest pose is in the skin's own units)
+  const b = files[name] = { index: I, frameTime: FT, frames: { length: Math.round(clip.duration / FT) + 1 }, clip: true, dur: clip.duration, T: {},
+    at(f, Q, P) {
+      if (f === 0) { rest.forEach((r, i) => { (Q[i] = Q[i] || new THREE.Quaternion()).copy(r.q); (P[i] = P[i] || new THREE.Vector3()).copy(r.p).multiplyScalar(unit); }); return; }
+      set(f * FT); bones.forEach((o, i) => { o.getWorldQuaternion(Q[i] = Q[i] || new THREE.Quaternion()); o.getWorldPosition(P[i] = P[i] || new THREE.Vector3()); });
+    } };
+  const Q = [], P = []; b.at(0, Q, P); b.Q0 = Q.map(q => q.clone()); b.P0 = P.map(p => p.clone()); b.Q0inv = b.Q0.map(q => q.clone().invert());
+  const wp = n => person.bones[n].getWorldPosition(new THREE.Vector3()), ours = ['L', 'R'].reduce((a, s) => a + wp(`Bip01_${s}_Thigh`).distanceTo(wp(`Bip01_${s}_Calf`)) + wp(`Bip01_${s}_Calf`).distanceTo(wp(`Bip01_${s}_Foot`)), 0) / 2;
+  b.scale = ours / leg(b.P0); b.hipUp = wp('Bip01').sub(wp('Bip01_L_Thigh').add(wp('Bip01_R_Thigh')).multiplyScalar(0.5)).applyQuaternion(T.Bip01.clone().invert());
+  let lo = Infinity; for (let f = 0.5; f < b.frames.length; f += 2) { b.at(f, Q, P); lo = Math.min(lo, P[I.LeftFoot].y, P[I.RightFoot].y); } b.floor = lo - ankleH / b.scale;
+  for (const n of BONES) {
+    b.T[n] = T[n].clone(); const a = AIM[n]; if (!a || !/UpperArm|Forearm|Thigh|Calf/.test(n)) continue;
+    const dr = wp(a[0]).sub(wp(n)).normalize(), dc = b.P0[I[a[2]]].clone().sub(b.P0[I[a[1]]]).normalize(); b.T[n].premultiply(new THREE.Quaternion().setFromUnitVectors(dr, dc));
+  }
+  for (const s of ['L', 'R']) b.T[`Bip01_${s}_Hand`] = b.T[`Bip01_${s}_Forearm`].clone().multiply(T[`Bip01_${s}_Forearm`].clone().invert().multiply(T[`Bip01_${s}_Hand`]));
+  return { seconds: clip.duration, scale: b.scale };
+};
+// A walk or a run going round (a clip): when to take each of its n frames so that the ground goes by evenly (the game moves the body evenly; a careful walk
+// speeds up and slows down with each step), how far it goes in one time round (metres), and when the right foot is furthest forward (0..1).
+function evenly(b, f0, f1, n) {
+  const F = 240, I = b.index, at = []; let floor = [Infinity, Infinity];
+  for (let k = 0; k < F; k++) { pose(b, Math.max(0.01, f0 + (f1 - f0) * k / F), _Q, _P); at.push(['Left', 'Right'].map((s, i) => { const y = Math.min(_P[I[s + 'Foot']].y, _P[I[s + 'ToeBase']].y); floor[i] = Math.min(floor[i], y); return { y, z: _P[I[s + 'ToeBase']].z - _P[I.Hips].z }; })); }
+  let rate = at.map((a, k) => { let g = 0, w = 1e-9; a.forEach((v, i) => { const u = (v.y - floor[i]) * b.scale / 0.011, m = Math.exp(-u * u) + 1e-6; g += m * (v.z - at[(k + 1) % F][i].z); w += m; }); return g / w; });
+  const mid = [...rate].sort((p, q) => p - q)[F / 2]; rate = rate.map(r => Math.min(2.5 * mid, Math.max(0.35 * mid, r)));
+  rate = rate.map((_, k) => { let s = 0; for (let j = -6; j <= 6; j++) s += rate[(k + j + F) % F]; return s / 13; });
+  const all = rate.reduce((p, q) => p + q, 0), times = [], tR = at.reduce((m, a, k) => (a[1].z > at[m][1].z ? k : m), 0); let gone = 0, k = 0, right = 0;
+  for (let j = 0; j < tR; j++) right += rate[j];
+  for (let i = 0; i < n; i++) { const want = all * i / n; while (gone + rate[k] <= want) gone += rate[k++]; times.push(f0 + (f1 - f0) * (k + (want - gone) / rate[k]) / F); }
+  times.push(f1); return { times, stride: all * b.scale, tR: right / all };
+}
+
 const _Q = [], _P = [], _m = new THREE.Quaternion(), _w = new THREE.Quaternion(), _v = new THREE.Vector3(), _yaw = new THREE.Quaternion();
 // One frame of a file, as Rocketbox bone world orientations (W) and the hips' world position (metres), before facing and placing.
 function frameWorld(b, f, mirror, W, hips) {
@@ -101,6 +147,12 @@ function frameWorld(b, f, mirror, W, hips) {
   }
   const h = _P[I.Hips];
   hips.set((mirror ? -1 : 1) * (h.x - b.P0[I.Hips].x) * b.scale, (h.y - b.floor) * b.scale, (h.z - b.P0[I.Hips].z) * b.scale);
+  // (a clip's hips are not where ours are over the tops of its legs: the legs are put where its legs are, and our hips where they go with them; hung from the
+  // hips the whole figure would be some 8 cm off the ground)
+  if (b.hipUp) {
+    const l = _P[I.LeftUpLeg], r = _P[I.RightUpLeg]; _v.copy(b.hipUp).applyQuaternion(W.Bip01);
+    hips.set((mirror ? -1 : 1) * ((l.x + r.x) / 2 - b.P0[I.Hips].x) * b.scale + _v.x, ((l.y + r.y) / 2 - b.floor) * b.scale + _v.y, ((l.z + r.z) / 2 - b.P0[I.Hips].z) * b.scale + _v.z);
+  }
 }
 // Which way the body faces in a frame (yaw about +y, 0 facing +z). how: 'hips' (the way the hips face), or { hand | foot: 'L' | 'R' } (the way that fist or
 // foot is from the chest or the hips: a punch or kick then goes straight ahead), or { from, to } (joint names: the way from one to the other).
@@ -112,12 +164,12 @@ function facing(b, f, mirror, how = 'hips') {
   const d = jointAt(b, to, mirror).sub(jointAt(b, from, mirror)); return Math.atan2(d.x, d.z);
 }
 
-// Cut a move: seg { file, from, to (seconds), mirror, face ('start' | 'end' | a time in seconds), turn (extra yaw, radians), place ('start' | 'end') }.
+// Cut a move: seg { file, from, to (seconds), mirror, face ('start' | 'end' | a time in seconds | 'clip': as it is, for a clip made facing the other one), turn (extra yaw, radians), place ('start' | 'end') }.
 // Returns the packed move (the format of assets/people/anims.json): local rotations per bone per frame as 16-bit numbers, the hip bone's position (cm, in its parent).
 window.cut = function (seg) {
   const b = files[seg.file], dt = b.frameTime, f0 = seg.from / dt, f1 = Math.min(b.frames.length - 1, seg.to / dt), n = Math.max(2, Math.round((f1 - f0) * dt * FPS) + 1);
   const fc = seg.face || 'start', ft = fc === 'end' ? f1 : typeof fc === 'number' ? fc / dt : typeof fc === 'object' && fc.at !== undefined ? fc.at / dt : f0;
-  const yaw = -facing(b, ft, seg.mirror, typeof fc === 'object' ? fc : 'hips') + (seg.turn || 0); _yaw.setFromAxisAngle(_v.set(0, 1, 0), yaw);
+  const yaw = (fc === 'clip' ? 0 : -facing(b, ft, seg.mirror, typeof fc === 'object' ? fc : 'hips')) + (seg.turn || 0); _yaw.setFromAxisAngle(_v.set(0, 1, 0), yaw);
   // (lying at the start: which way the head is from the hips, in the move's own frame; the game turns a get-up to match the way the body lies)
   pose(b, f0, _Q, _P); const lie = jointAt(b, 'Head', seg.mirror).sub(jointAt(b, 'Hips', seg.mirror)).applyQuaternion(_yaw), lieYaw = Math.atan2(lie.x, lie.z), lieUp = lie.y / lie.length();
   pose(b, f1, _Q, _P); const lie1 = jointAt(b, 'Head', seg.mirror).sub(jointAt(b, 'Hips', seg.mirror)).applyQuaternion(_yaw), endYaw = Math.atan2(lie1.x, lie1.z), endUp = lie1.y / lie1.length();
@@ -141,17 +193,22 @@ window.cut = function (seg) {
       local.normalize(); local.toArray(L, k * 4);
     }
   };
-  const L = new Float32Array(NB * 4), L2 = new Float32Array(NB * 4), H2 = new THREE.Vector3(), span = f1 - f0, blendF = seg.loop ? Math.min(span * 0.4, 0.35 / dt) : 0;
+  // The game itself takes the body up (a real jump: between the two times of seg.hop): the hips' own rise is taken out, and what is left is the legs drawn up.
+  const rise = seg.hop ? seg.hop.map(t => { frameWorld(b, t / dt, seg.mirror, W, hips); return hips.y; }) : null, inHop = f => (seg.hop ? (f * dt - seg.hop[0]) / (seg.hop[1] - seg.hop[0]) : -1);
+  const gait = seg.gait ? evenly(b, f0, f1, n - 1) : null;
+  const L = new Float32Array(NB * 4), L2 = new Float32Array(NB * 4), H2 = new THREE.Vector3(), span = f1 - f0, blendF = seg.loop && !b.clip ? Math.min(span * 0.4, 0.35 / dt) : 0;
   const qa = new THREE.Quaternion(), qb = new THREE.Quaternion();
   for (let i = 0; i < n; i++) {
-    const f = f0 + span * i / (n - 1);
-    frameAt(f, L, hips);
+    const f = gait ? gait.times[i] : f0 + span * i / (n - 1);
+    frameAt(b.clip ? Math.max(0.01, f) : f, L, hips);
+    if (rise) { const u = inHop(f); if (u > 0 && u < 1) hips.y = rise[0] + (rise[1] - rise[0]) * u; }
     // A loop: over its last part it turns into the frames just before its start, so the end runs straight on into the beginning.
     if (blendF && f > f1 - blendF) {
       const u = (f - (f1 - blendF)) / blendF, w = u * u * (3 - 2 * u); frameAt(f - span, L2, H2);
       for (let k = 0; k < NB; k++) { qa.fromArray(L, k * 4); qb.fromArray(L2, k * 4); if (qa.dot(qb) < 0) qb.set(-qb.x, -qb.y, -qb.z, -qb.w); qa.slerp(qb, w).toArray(L, k * 4); }
       hips.y += (H2.y - hips.y) * w;
     }
+    if (seg.side !== undefined) hips.x *= seg.side;
     if (seg.loop) { hips.x = 0; hips.z = 0; }                                          // (a loop stands where it is)
     for (let k = 0; k < NB; k++) {
       local.fromArray(L, k * 4).normalize(); if (local.w < 0) { local.x = -local.x; local.y = -local.y; local.z = -local.z; local.w = -local.w; }
@@ -162,8 +219,8 @@ window.cut = function (seg) {
   }
   const b64 = a => { const u = new Uint8Array(a.buffer); let s = ''; for (let i = 0; i < u.length; i += 0x8000) s += String.fromCharCode.apply(null, u.subarray(i, i + 0x8000)); return btoa(s); };
   const end = track[n - 1];
-  const r3 = x => +x.toFixed(3);
-  return { frames: n, dur: +((n - 1) / FPS).toFixed(4), q: b64(q), pos: b64(pos), root: b64(root), travel: [end[0], end[2]], lie: [r3(lieYaw), r3(lieUp)], end: [r3(endYaw), r3(endUp)], track: track.filter((_, i) => i % 6 === 0 || i === n - 1) };
+  const r3 = x => +x.toFixed(3), more = gait ? { stride: r3(gait.stride), tR: r3(gait.tR) } : {};
+  return { ...more, frames: n, dur: +((n - 1) / FPS).toFixed(4), q: b64(q), pos: b64(pos), root: b64(root), travel: [end[0], end[2]], lie: [r3(lieYaw), r3(lieUp)], end: [r3(endYaw), r3(endUp)], track: track.filter((_, i) => i % 6 === 0 || i === n - 1) };
 };
 window.load = load;
 window.BONES_LIST = BONES;

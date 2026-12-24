@@ -6,6 +6,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { open, ROOT } from './lib.mjs';
 import { MOVES, CALIB } from './moves.mjs';
+import { CLIPS } from './clips.mjs';
 
 const prev = process.argv[2]; if (prev) fs.mkdirSync(prev, { recursive: true });
 const S = await open();
@@ -25,6 +26,8 @@ for (const [name, m] of Object.entries(MOVES)) {
     await S.page.screenshot({ path: path.join(prev, name + '.png') });
   }
 }
+// (the moves cut from animation clips (clips.mjs) are kept as they are in the file)
+{ const f = path.join(ROOT, 'assets', 'people', 'moves.json'), old = fs.existsSync(f) ? JSON.parse(fs.readFileSync(f, 'utf8')) : { clips: {} }; for (const n of Object.keys(CLIPS)) if (old.clips[n]) out.clips[n] = old.clips[n]; if (old.clipsFrom) out.clipsFrom = old.clipsFrom; }
 fs.writeFileSync(path.join(ROOT, 'assets', 'people', 'moves.json'), JSON.stringify(out));
 console.log(`wrote assets/people/moves.json: ${Object.keys(out.clips).length} moves, ${(fs.statSync(path.join(ROOT, 'assets', 'people', 'moves.json')).size / 1024).toFixed(0)} KB`);
 await S.close();

@@ -495,10 +495,13 @@ export class Arsenal {
     const drawn = this.cur >= 0 && this.swapT <= 0 && active && walker.down < 0.3 && !walker.out;      // (not while climbing out of a car)
     // Drawn from its holster at the hip (a pistol, the knife) or off the back (the long guns), at an even pace: person.js works out the arms for each moment.
     const long = this.cur >= 0 && HOLD_AT[ORDER[this.cur]] === 'back';
+    // (a pistol snatched out by someone empty-handed: the recorded quick draw over the arms, if nothing else is going on)
+    if (drawn && this.draw === 0 && dt > 0 && HOLD_AT[ORDER[this.cur]] === 'hip' && ORDER[this.cur] !== 'knife' && walker.grounded && !walker.crouching && walker.body && !walker.body.act) walker.play('quickdraw', { legs: false, lock: false, root: false, rate: 1.6, fade: 0.08, out: 0.18 });
     this.draw = clamp(this.draw + (drawn ? dt : -dt) / (drawn ? (long ? 0.62 : 0.48) : (long ? 0.5 : 0.4)), 0, 1);
     if (this.cur >= 0) this.slung = ORDER[this.cur];
     const kk0 = this.key, isMelee = !!(kk0 && WEAPONS[kk0].melee);
-    const wantAim = (a.aim || this.aimToggle) && drawn && !a.sprint && !isMelee;
+    const running = !!a.sprint && !(a.aim && !isMelee);                                          // (aiming held: you run with the gun up, and can fire)
+    const wantAim = (a.aim || this.aimToggle) && drawn && !running && !isMelee;
     this.aimK += ((wantAim ? 1 : 0) - this.aimK) * Math.min(1, dt * 11);
     this.bootT = Math.max(0, this.bootT - dt); if (active) this.pickups.update(dt, walker, k => this.take(k));
     this.fireT -= dt; this.lastFire += dt; this.recoil = Math.max(0, this.recoil - dt * 7); this.hitT = Math.max(0, this.hitT - dt); this.fresh = Math.max(0, this.fresh - dt);
@@ -521,7 +524,7 @@ export class Arsenal {
     // Firing.
     // Nothing in hand: the trigger button throws a punch (the melee, melee.js). A knife in hand: it slashes and stabs.
     if (a.fire && this.cur < 0 && this.swapT <= 0 && active && walker.down < 0.3 && !a.sprint && this.env.melee) this.env.melee.attack('fist');
-    const firing = !!a.fire && drawn && this.draw > 0.85 && !a.sprint;
+    const firing = !!a.fire && drawn && this.draw > 0.85 && !running && !walker.rolling;
     if (firing && isMelee) { if (this.env.melee) this.env.melee.attack('knife'); }
     else if (firing && this.key) {
       const w = WEAPONS[this.key], ammo = this.ammo[this.key];

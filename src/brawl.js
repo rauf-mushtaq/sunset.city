@@ -32,6 +32,11 @@ export const BLOWS = {
   combo: { dur: 0.42, hit: 0.45, reach: 1.55, dmg: 6, hand: 'right', knock: 0, clip: 'combo', rate: 1.1 },
   hook:  { dur: 0.7, hit: 0.58, reach: 1.75, dmg: 20, hand: 'right', knock: 1, clip: 'haymaker', rate: 0.95 },          // the big swing: a long wind-up (there is time to step back), and it knocks you down
   kick:  { dur: 0.7, hit: 0.5, reach: 1.8, dmg: 14, hand: null, knock: 0, clip: 'kick', rate: 1.1 },
+  elbow: { dur: 0.42, hit: 0.45, reach: 1.45, dmg: 13, hand: 'right', knock: 0, clip: 'elbow', rate: 1.15 },
+  uppercut: { dur: 0.5, hit: 0.5, reach: 1.5, dmg: 15, hand: 'right', knock: 0, clip: 'uppercut', rate: 1.2 },
+  leadhook: { dur: 0.42, hit: 0.45, reach: 1.5, dmg: 10, hand: 'left', knock: 0, clip: 'leadhook', rate: 1.05 },
+  kneekick: { dur: 0.6, hit: 0.5, reach: 1.55, dmg: 13, hand: null, knock: 0, clip: 'kneekick', rate: 1.15 },
+  spinkick: { dur: 0.7, hit: 0.5, reach: 2.0, dmg: 20, hand: null, knock: 1, clip: 'spinkick', rate: 1.0 },
   frontkick: { dur: 0.7, hit: 0.5, reach: 1.9, dmg: 18, hand: null, knock: 1, clip: 'frontkick', rate: 1.05 },        // (the enforcer's: a trained kick that puts you down)
 };
 const GUN = { cfg: WEAPONS.pistol.cfg, dmg: 3.6, gap: 0.5, burst: 2, pause: [1.3, 2.3], mag: 8, reload: 1.8 };
@@ -192,7 +197,7 @@ class Brawler {
     const w = this.walker, env = this.mgr.env; this.cd = Math.max(0, this.cd - dt);
     const strike = (a) => {
       const dx = P.x - w.x, dz = P.z - w.z, dist = Math.hypot(dx, dz), ang = Math.abs(wrapAngle(Math.atan2(dx, dz) - w.h));
-      if (dist <= a.def.reach + 0.2 && ang < 0.9 && !(P.down > 0.3)) {
+      if (dist <= a.def.reach + 0.2 && ang < 0.9 && !(P.down > 0.3) && !P.rolling) {          // (rolled out of the way)
         let dmg = a.def.dmg * (P.crouching ? 0.7 : 1);
         env.hurt(dmg); if (env.audio.thump) env.audio.thump(0.3 + a.def.knock * 0.25); if (env.shake) env.shake(0.12 + a.def.knock * 0.18);
         if (a.def.knock) P.knockDown(dx / (dist || 1) * 4.5, dz / (dist || 1) * 4.5, { at: 'head' }); else if (P.flinch) P.flinch(dx / (dist || 1), dz / (dist || 1), 0.5 + dmg / 20, a.def.hand !== null);
@@ -213,7 +218,7 @@ class Brawler {
     }
     const real = !!(w.body && w.body.ready('jab'));
     if (this.cd <= 0 && d <= 1.75 && !(P.down > 0.3)) {
-      const pool = real ? ['jab', 'jab', 'cross', 'cross', 'combo', 'body', 'kick', 'hook'].concat(this.kindName === 'enforcer' ? ['frontkick'] : []) : ['jab', 'jab', 'cross', 'cross', 'hook'];
+      const pool = real ? ['jab', 'jab', 'cross', 'cross', 'combo', 'body', 'kick', 'hook', 'elbow', 'uppercut', 'leadhook', 'kneekick'].concat(this.kindName === 'enforcer' ? ['frontkick', 'spinkick'] : []) : ['jab', 'jab', 'cross', 'cross', 'hook'];
       let name = this.combo === 1 ? 'cross' : pool[(Math.random() * pool.length) | 0];
       if (!real && (name === 'combo' || name === 'body' || name === 'kick' || name === 'frontkick')) name = 'cross';
       this.combo = name === 'jab' ? 1 : 0; const def = BLOWS[name];
@@ -239,7 +244,7 @@ class Brawler {
       env.audio.copShot(1, mx, my, mz); return;
     }
     // Worse the further you are and the faster you move; a civilian is a worse shot than the police.
-    let p = 0.4 - d / 80 - (P.crouching ? 0.1 : 0) - Math.min(0.18, (P.speed || 0) * 0.035); p = clamp(p, 0.05, 0.4) * (this.t < 1.6 ? 0.5 : 1);
+    let p = 0.4 - d / 80 - (P.rolling ? 0.2 : P.crouching ? 0.1 : 0) - Math.min(0.18, (P.speed || 0) * 0.035); p = clamp(p, 0.05, 0.4) * (this.t < 1.6 ? 0.5 : 1);
     const hit = Math.random() < p; let ex = P.x, ey = tY, ez = P.z;
     if (!hit) { const k = 0.7 + Math.random() * 1.1, a = Math.random() * 6.283; ex += Math.cos(a) * k; ez += Math.sin(a) * k; ey += (Math.random() - 0.5) * 1.1; const ext = 1 + 6 / Math.max(d, 4); ex = mx + (ex - mx) * ext; ey = my + (ey - my) * ext; ez = mz + (ez - mz) * ext; }
     fx.tracer(mx, my, mz, ex, ey, ez, 0.035, 0.06); fx.flash(mx, my, mz, 0.16, 0.05, 3.5);

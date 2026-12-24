@@ -27,8 +27,8 @@ export const xpFor = n => 25 * n * n;                                         //
 export const levelOf = xp => { let n = 0; while (n < MAX_LEVEL && xp >= xpFor(n + 1)) n++; return n; };
 
 const NOINP = { mx: 0, my: 0, sprint: false, jump: false, crouch: false };
-const PUNCHES = ['jab', 'cross', 'jab', 'hook', 'combo', 'cross', 'body', 'haymaker'], KICKS = ['kick', 'roundhouse', 'sidekick', 'frontkick'];
-const XP = { jab: 1, cross: 1.2, hook: 1.4, body: 1.2, combo: 0.8, haymaker: 2.2, kick: 1.6, roundhouse: 2, sidekick: 1.8, frontkick: 1.8 };
+const PUNCHES = ['jab', 'cross', 'jab', 'hook', 'combo', 'leadjab', 'leadhook', 'uppercut', 'cross', 'body', 'haymaker'], KICKS = ['kick', 'roundhouse', 'pushkick', 'sidekick', 'highkick', 'frontkick', 'kneekick', 'spinkick'];
+const XP = { jab: 1, cross: 1.2, hook: 1.4, body: 1.2, combo: 0.8, haymaker: 2.2, kick: 1.6, roundhouse: 2, sidekick: 1.8, frontkick: 1.8, leadjab: 1.1, leadhook: 1.4, uppercut: 1.6, pushkick: 1.8, highkick: 2, kneekick: 1.6, spinkick: 2.4 };
 const _v = new THREE.Vector3(), _a = new THREE.Vector3();
 
 let dbGeo = null, dbMat = null;

@@ -46,7 +46,7 @@ import { makeHeroCar, setPaint, PAINTS, HERO_DIMS } from './carModel.js';
 import { loadFerrari, loadFerrariTraffic } from './ferrari.js';
 import { Vehicle, SPEC } from './vehicle.js';
 import { makeGT, GT_SPEC } from './gt.js';
-import { PoliceChase } from './police.js';
+import { PoliceChase, raycastStatic } from './police.js';
 import { collideStatic, collideTraffic, collideTerrain, collideRiver } from './collide.js';
 import { Traffic } from './traffic.js';
 import { FX } from './fx.js';
@@ -352,7 +352,7 @@ async function build() {
   peds = new Peds(scene, Q.peds, Q.shadows); peds.setCount(crowdCount()); peds.onHit = (p, sp) => { audio.thump(0.35); crime(0.6, 'ped'); };
   buskers = NET.on ? null : new Buskers(scene, peds, audio, Q.shadows);
   seated = new SeatedDriver(scene, Q.shadows); seated.setOutfit(settings.outfit); seated.mount(carMesh);
-  walker = new Walker(scene, settings.outfit); walker.onStep = (v, kind) => audio.step(v, kind); footCam = new FootCamera();
+  walker = new Walker(scene, settings.outfit); walker.ray = raycastStatic; walker.onStep = (v, kind) => audio.step(v, kind); footCam = new FootCamera();
   melee = new Melee({
     walker, yaw: () => footCam.yaw, get peds() { return peds; }, get officers() { return officers; }, get brawl() { return brawl; }, audio, hud: { toast: (t, s) => hud.toast(t, s) }, fx: police.fx,
     crime: (kind, n) => assault(n, kind), heat: a => { if (game.chaseOn) police.addHeat(a); }, shake: v => { game.shake = Math.max(game.shake, v); },

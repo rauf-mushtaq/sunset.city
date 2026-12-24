@@ -18,7 +18,7 @@ import { clamp, damp, lerp, wrapAngle } from './util.js';
 // Everything that is seen from inside a building (camera layer 1) is also on the default layer: the character, the guns and the sparks are the same
 // objects in the street and in a shop; the city is on layer 0 only and the rooms on layer 1 only (see interior.js).
 export const lay1 = o => { o.traverse(c => c.layers.enable(1)); return o; };
-export const SPEED = { walk: 1.9, jog: 3.9, sprint: 6.7, crouch: 1.45 };
+export const SPEED = { walk: 1.9, jog: 3.9, sprint: 6.7, crouch: 1.45, gun: 3.1 };          // (gun: running with a gun up)
 const RAD = 0.34, GRAV = 15, JUMP = 5.0, NOMOVE = { mx: 0, my: 0, sprint: false, jump: false, crouch: false };
 // On a roof the solid things are its lift room (on a turned roof of the new city, a circle round it) and whatever stands on it (a helicopter: main.js
 // puts its body in roof.things as circles).
@@ -26,7 +26,18 @@ const _rg = { y: 0, kind: 'tile', grass: false };
 const _pg = { y: 0, kind: 'tile', grass: false, mu: 1, drag: 0 };          // (the ground on a step: stone)
 function roofSolids(R, out) { out.length = 0; if (R.hut) { if (R.frame) { const [x, z] = toWorld(R, (R.hut.x0 + R.hut.x1) / 2, (R.hut.z0 + R.hut.z1) / 2); out.push({ type: 'circ', x, z, r: 2.0 }); } else out.push({ type: 'box', x0: R.hut.x0, x1: R.hut.x1, z0: R.hut.z0, z1: R.hut.z1 }); } if (R.things) for (const t of R.things) out.push(t); return out; }
 const found = [], _fp = new THREE.Vector3(), _kv = new THREE.Vector3(), _kk = new THREE.Vector3();
-const FISTS = /^(jab|cross|hook|body|haymaker|combo|guard)/;
+const FISTS = /^(jab|cross|hook|body|haymaker|combo|guard|lead|uppercut|elbow|flurry)/, ROLL = /^(roll|dive)$/, LEAP = /^leap/;
+// Something low right ahead that can be gone over: 'car', 'low' (a bin, a bench, a hydrant, a barrier) or null. (The officers use it too.)
+export function climbable(x, z, ax, az, obstacles) {
+  const px = x + ax * 0.9, pz = z + az * 0.9;
+  if (obstacles) for (const o of obstacles(px, pz)) if (o.r >= 0.8 && Math.hypot(o.x - px, o.z - pz) < o.r + 0.6) return 'car';
+  queryColliders(px, pz, 0.8, found);
+  for (const c of found) {
+    if (c.type !== 'circ' || Math.hypot(c.x - px, c.z - pz) > c.r + 0.6) continue;
+    if (c.brk ? (c.brk.kind === 'bin' || c.brk.kind === 'bench' || c.brk.kind === 'hydrant') : (c.r >= 0.75 && c.r <= 1.05)) return 'low';
+  }
+  return null;
+}
 
 let blobMat = null, blobGeo = null, darkMap = null;
 // Contact shadows: on (interior.js, indoors, where the light is mostly the room's soft all-round light and casts almost no shadow; and wherever there are
@@ -47,6 +58,8 @@ export class Walker {
     this.down = 0; this.downT = 0; this.stepAcc = 0; this.jumpHeld = false; this.sight = 110; this.onFoot = true;
     this.kind = 'asphalt'; this.px = 0; this.pz = 0; this.onStep = null; this.person = null;
     this.noClip = false;                                              // (true while an officer vaults an obstacle)
+    this.vault = null; this.ray = null;                               // (going over something: { t, vx, vz }; ray: how far it is to a wall (police.js raycastStatic), set for the player)
+    this.sprintAgo = 9; this.gunW = 0; this.gunRun = 0; this.legsYaw = 0; this.backing = false;          // (moving with a gun up: how much, walking 0 or running 1, which way the legs go)
     this.arms = null; this.faceYaw = null; this.placeWeapon = null;      // (a weapon in hand: see weapons.js)
     this.melee = null; this.meleeYaw = null; this.mw = 0;               // (a blow being thrown: see melee.js)
     this.hands = 0;                                                      // (0..1: hands up, for someone being held up)
@@ -85,7 +98,7 @@ export class Walker {
   // Stand somewhere, facing a way.
   place(x, z, h) {
     const R = this.roof; if (R && !onRoof(R, x, z, 3)) this.roof = null;          // (put somewhere off the roof: back in the street)
-    this.climbY = null; if (this.out) { this.out = null; this.noClip = false; }          // (cut short: walls are solid again)
+    this.climbY = null; this.endVault(); if (this.out) { this.out = null; this.noClip = false; }          // (cut short: walls are solid again)
     this.x = this.px = x; this.z = this.pz = z; this.h = h; this.vx = this.vz = this.vy = 0; this.speed = 0; this.crouch = 0; this.crouching = false; this.down = 0; this.downT = 0;
     if (this.body) { this.body.ragOn = false; this.body.act = null; this.body.old = null; this.body.snapW = 0; this.body.dead = false; }
     this.y = this.gnd(x, z).y; this.grounded = true; this.air = 0; this.phase = 0;
@@ -175,6 +188,7 @@ export class Walker {
   // (the ragdoll: body.js) and gets up with a recorded get-up; o: { vy (upwards), at: where the push lands ('legs' for a car, 'head' for a punch, 'chest',
   // 'pelvis'), hurt (gets up slowly) }. Knocking someone already down pushes the body along the ground.
   knockDown(vx, vz, o = {}) {
+    this.endVault();
     if (this.out) { this.out = null; this.noClip = false; }                         // (knocked over getting in or out: that is the end of it)
     const b = this.body;
     if (b && Moves.ready && this.active && b.rag !== false) {
@@ -190,6 +204,35 @@ export class Walker {
   }
   // A recorded move (moves.js): see Body.play. Returns false if there is no real person (or the moves are not loaded).
   play(name, o) { return !!(this.body && this.active && !this.body.ragOn && this.body.play(name, o)); }
+  // Rolling along the floor, or diving into it (harder to hit until you are nearly up again).
+  get rolling() { const a = this.body && this.body.act; return !!(a && ROLL.test(a.name) && a.t < a.c.dur * 0.8); }
+  endVault() { if (this.vault) { this.vault = null; this.noClip = false; } }
+  // The jump button: a roll if you are aiming or crouching on the move (a dive into one, if you were sprinting a moment ago); over something low right ahead;
+  // else a jump, on the spot or on the run. (wx, wz): the way asked for; mag: how much.
+  jumpKey(aiming, wx, wz, mag, obstacles) {
+    const b = this.body, real = !!(b && this.person && b.ready('leap')) && !this.captor, sp = Math.hypot(this.vx, this.vz), going = sp > 0.6 || mag > 0.2;
+    const ax = mag > 0.2 ? wx : sp > 0.6 ? this.vx / sp : Math.sin(this.h), az = mag > 0.2 ? wz : sp > 0.6 ? this.vz / sp : Math.cos(this.h);
+    if (real && going && (aiming || this.crouching)) {
+      const dive = this.sprintAgo < 0.45;
+      if (b.play(dive ? 'dive' : 'roll', { rate: dive ? 1.15 : 1.2, fade: 0.1, out: 0.25 })) { this.h = Math.atan2(ax, az); this.vx = this.vz = 0; if (this.onStep) this.onStep(0.7, this.kind); return; }
+    }
+    if (this.crouching) return;
+    if (real && going && this.startVault(ax, az, obstacles)) return;
+    this.vy = JUMP; this.grounded = false;
+    const run = sp > 2.6; if (real) b.play(run ? 'leap_run' : 'leap', { rate: run ? 0.84 : 0.99, fade: 0.07, out: 0.22, lock: false, root: false, under: !!this.arms && this.arms.draw > 0.5 });          // (as long in the air as the jump is)
+  }
+  // Over a car, a bin, a bench, a barrier: a jump straight ahead that nothing stops, if there is room to land on the other side.
+  startVault(ax, az, obstacles) {
+    if (!this.ray || this.interior || this.roof || this.climbY != null) return false;
+    const what = climbable(this.x, this.z, ax, az, obstacles); if (!what) return false;
+    const v = what === 'car' ? 4.3 : 3.7, vy = what === 'car' ? 6.9 : 5.6, T = 2 * vy / GRAV, far = v * T;
+    if (this.ray(this.x, this.z, ax, az, far + 0.4) < far + 0.4) return false;
+    const lx = this.x + ax * far, lz = this.z + az * far, up = this.gnd(lx, lz).y - this.y;
+    if (Math.abs(up) > 0.8 || isWater(lx, lz)) return false;
+    if (obstacles) for (const o of obstacles(lx, lz)) if (Math.hypot(o.x - lx, o.z - lz) < o.r + RAD) return false;
+    this.vault = { t: 0, vx: ax * v, vz: az * v }; this.noClip = true; this.vy = vy; this.grounded = false; this.h = Math.atan2(ax, az);
+    this.body.play('leap_run', { rate: 0.56 / T, fade: 0.08, out: 0.2, lock: false, root: false }); return true;
+  }
   get acting() { return !!(this.body && this.body.act); }
   get ragdoll() { return !!(this.body && this.body.ragOn); }
   // Hit, but still standing: a flinch ((dx, dz) the way the blow travels; k how hard).
@@ -229,7 +272,8 @@ export class Walker {
     if (this.body && this.body.ragOn) { this.ragUpdate(dt); return; }
     if (this.out) { this.outStep(dt); return; }
     if (!Number.isFinite(this.y) || !Number.isFinite(this.vy)) { this.y = this.gnd(this.x, this.z).y; this.vy = 0; this.grounded = true; }          // (never left at a height that is not a number)
-    this.t += dt; this.px = this.x; this.pz = this.z;
+    this.t += dt; this.px = this.x; this.pz = this.z; const jumpKey = !!f.jump;
+    if (this.vault) { this.vault.t += dt; f = NOMOVE; }
     if (this.hop > 0) { this.hop -= dt; if (this.grounded) this.hop = 0; else f = NOMOVE; }         // (hopping down out of a cabin: no steering in the air)
     const knocked = this.downT > 0; if (knocked) this.downT -= dt;
     // A recorded move that takes over (a blow, getting up): no walking, and the body goes where the move takes it.
@@ -241,12 +285,13 @@ export class Walker {
     // Crouch toggles on while held. (Landing from a drop: the knees take it, a dip for a moment.)
     this.crouching = !!f.crouch && !knocked; this.crouch = damp(this.crouch, this.crouching ? 1 : 0, 10, dt);
     if (this.landK > 0) { this.landK = Math.max(0, this.landK - dt * 3); this.crouch = Math.max(this.crouch, Math.sin(Math.PI * (1 - this.landK)) * 0.55 * this.landA); }
-    const armed = !!this.arms && this.arms.draw > 0.5, aiming = armed && this.faceYaw != null, striking = (!!this.melee || held) && this.meleeYaw != null && !aiming;      // (with a gun up you face where it points, and you cannot sprint)
+    const armed = !!this.arms && this.arms.draw > 0.5, aiming = armed && this.faceYaw != null && !this.vault && !(act && ROLL.test(act.name)), striking = (!!this.melee || held) && this.meleeYaw != null && !aiming;      // (with a gun up you face where it points, and you cannot sprint)
     const sprint = !!f.sprint && !this.crouching && mag > 0.1 && !aiming && !striking;
+    this.sprintAgo = sprint || (aiming && f.sprint && this.speed > 2.4) ? 0 : this.sprintAgo + dt;
     // The speed asked for: an analogue stick walks gently and runs fully; the keyboard is a jog; Shift sprints.
     let want = sprint ? SPEED.sprint * this.sprintK : this.crouching ? SPEED.crouch : lerp(SPEED.walk, SPEED.jog, clamp((mag - 0.35) / 0.55, 0, 1));
     want *= (mag > 0.05 ? Math.min(1, mag * 1.6) : 0) * this.loadK;                // (loadK: a heavy bag slows you: heist.js)
-    if (striking) want *= this.melee ? (this.melee.kind === 'kick' ? 0.2 : 0.4) : 0; if (aiming) want = Math.min(want, this.crouching ? SPEED.crouch : SPEED.walk * 1.1);
+    if (striking) want *= this.melee ? (this.melee.kind === 'kick' ? 0.2 : 0.4) : 0; if (aiming) want = Math.min(want, this.crouching ? SPEED.crouch : f.sprint ? SPEED.gun : SPEED.walk * 1.1);
     const sn = Math.sin(camYaw), cs = Math.cos(camYaw);
     let dx = sn * my - cs * mx, dz = cs * my + sn * mx;                  // forward is (sin, cos); right is (-cos, sin)
     const dl = Math.hypot(dx, dz) || 1; dx /= dl; dz /= dl;
@@ -254,14 +299,15 @@ export class Walker {
     if (!knocked && this.grounded) { this.vx = damp(this.vx, dx * want, accel, dt); this.vz = damp(this.vz, dz * want, accel, dt); }
     else if (!this.grounded && !knocked) { this.vx = damp(this.vx, dx * want, accel, dt); this.vz = damp(this.vz, dz * want, accel, dt); }
     else { const k = Math.exp(-3.2 * dt); this.vx *= k; this.vz *= k; }
+    if (this.vault) { this.vx = this.vault.vx; this.vz = this.vault.vz; }
     // Face the way we are going.
     const sp = Math.hypot(this.vx, this.vz);
     if ((aiming || striking) && !knocked) { const d = wrapAngle((aiming ? this.faceYaw : this.meleeYaw) - this.h); this.h += d * Math.min(1, dt * (aiming ? 13 : 18)); this.turn = damp(this.turn, clamp(d * 0.8, -1, 1), 8, dt); }
     else if (sp > 0.4 && !knocked) { const target = Math.atan2(this.vx, this.vz), d = wrapAngle(target - this.h); this.h += d * Math.min(1, dt * (sprint ? 9 : 12)); this.turn = damp(this.turn, clamp(d * 1.2, -1, 1), 8, dt); }
     else this.turn = damp(this.turn, 0, 8, dt);
     // Jump.
-    if (f.jump && !this.jumpHeld && this.grounded && !knocked && !this.crouching) { this.vy = JUMP; this.grounded = false; }
-    this.jumpHeld = !!f.jump;
+    if (f.jump && !this.jumpHeld && this.grounded && !knocked) this.jumpKey(aiming, dx, dz, mag, obstacles);
+    this.jumpHeld = jumpKey;
     // Move in small steps so nothing is skipped over.
     const n = Math.max(1, Math.ceil(sp * dt / 0.12));
     for (let i = 0; i < n; i++) { this.x += this.vx * dt / n; this.z += this.vz * dt / n; if (!this.noClip) this.collide(obstacles); }
@@ -278,12 +324,22 @@ export class Walker {
       this.vy -= GRAV * dt; this.y += this.vy * dt;
       if (this.y <= gy.y && this.vy <= 0) { if (this.vy < -4.5) { this.landK = 1; this.landA = clamp((-this.vy - 4.5) / 5, 0.3, 1); } this.y = gy.y; this.vy = 0; this.grounded = true; if (this.onStep) this.onStep(0.9, this.kind); if (knocked) this.vx *= 0.5; }
     }
+    if (this.vault && ((this.grounded && this.vault.t > 0.3) || this.vault.t > 1.6 || knocked)) { this.endVault(); this.collide(obstacles); }
+    { const a = this.body && this.body.act; if (a && LEAP.test(a.name) && this.grounded && a.age > 0.25 && Math.hypot(this.vx, this.vz) > 1) this.body.stop(0.2); }          // (landed on the run: running on)
     if (this.grounded) this.air = damp(this.air, 0, 18, dt); else { const a = clamp(Math.abs(this.vy) / 5, 0.45, 1); this.air = this.vy > 0 ? -a : a; }
     // Animation.
     this.run = clamp((this.speed - 1.6) / 4.8, 0, 1);
     this.vs = damp(this.vs || 0, this.speed, 9, dt);                                          // (the speed the recorded cycles are chosen by: smoothed)
-    const stride = Mocap.ready ? Mocap.strideAt(this.vs) : lerp(1.35, 2.55, this.run);
-    const back = aiming && (this.vx * Math.sin(this.h) + this.vz * Math.cos(this.h)) < -0.2 ? -1 : 1;       // backing away: the stride runs the other way
+    let stride = Mocap.ready ? Mocap.strideAt(this.vs) : lerp(1.35, 2.55, this.run);
+    let back = aiming && (this.vx * Math.sin(this.h) + this.vz * Math.cos(this.h)) < -0.2 ? -1 : 1;       // backing away: the stride runs the other way
+    // With a gun up, the legs of someone walking or running with one, turned the way you go (backwards, if that is mostly behind you).
+    const gw = Moves.get('gun_walk'), gr = Moves.get('gun_run'), gun = aiming && this.grounded && !this.crouching && this.speed > 0.3 && !!gw && !!gr && !!this.person;
+    this.gunW = damp(this.gunW, gun ? 1 : 0, 9, dt); if (this.gunW < 0.004 && !gun) this.gunW = 0;
+    if (gun) {
+      const a = wrapAngle(Math.atan2(this.vx, this.vz) - this.h); this.backing = Math.abs(a) > (this.backing ? 1.35 : 1.8); back = this.backing ? -1 : 1;
+      this.legsYaw = damp(this.legsYaw, clamp(this.backing ? wrapAngle(a + Math.PI) : a, -1.1, 1.1), 8, dt);
+    } else this.legsYaw = damp(this.legsYaw, 0, 8, dt);
+    if (this.gunW > 0) { this.gunRun = clamp((this.vs - 0.9) / 0.5, 0, 1); stride = lerp(stride, lerp(gw.stride, gr.stride, this.gunRun), this.gunW); }
     const before = this.phase; this.phase += back * this.speed * dt / stride * Math.PI * 2 * (this.grounded ? 1 : 0.35);
     if (this.grounded && this.speed > 0.6 && Math.floor((before - Math.PI / 2) / Math.PI) !== Math.floor((this.phase - Math.PI / 2) / Math.PI) && this.onStep) this.onStep(clamp(0.25 + this.speed * 0.1, 0.2, 0.9) * (this.crouching ? 0.45 : 1), this.kind);
     this.pose(dt);
@@ -295,9 +351,9 @@ export class Walker {
     this.mesh.position.set(this.x, this.y + dn * 0.13, this.z); this.mesh.rotation.set(0, this.h, 0);
     if (body && (body.ragOn || body.snapW > 0)) this.mesh.updateMatrixWorld(true);
     if (body && body.ragOn) { body.ragApply(); this.person.updateFace(dt); this.footLift = 0; this.blobAt(); return; }
-    const out = this.out;
+    const out = this.out, under = body ? body.underW : 0;
     if (out) getOutPose(B, out.P);
-    else animate(B, { phase: this.phase, speed: this.speed, run: this.run, crouch: this.crouch, air: this.air, t: this.t, turn: this.turn, down: dn, look: this.look, weapon: armed ? this.arms : null, melee: this.melee, hands: this.hands, captor: this.captor, captive: this.captive });
+    else animate(B, { phase: this.phase, speed: this.speed, run: this.run, crouch: this.crouch, air: this.air * (1 - under), t: this.t, turn: this.turn, down: dn, look: this.look, weapon: armed ? this.arms : null, melee: this.melee, hands: this.hands, captor: this.captor, captive: this.captive });
     if (this.person) {
       const lnch = armed && this.arms.cfg.launcher;                                                  // (a pistol grip has a trigger finger lying along the guard; a launcher's grip is fully closed)
       const act = body && body.act, punching = !!(act && FISTS.test(act.name));
@@ -306,7 +362,7 @@ export class Walker {
       this.person.grip('R', Math.max(armed ? 1 : 0, fist), armed && !lnch ? 0.38 : 1); this.person.grip('L', Math.max(armed && !this.arms.cfg.one ? 1 : 0, fist));
       if (this.captor > 0.3) this.person.grip('L', 0.55); if (this.captive > 0.3) { this.person.grip('L', 0.1); this.person.grip('R', 0.1); }
       // Recorded walking, running and standing; the stick skeleton takes over the legs when crouching, in the air or knocked down, and the arms and spine with a gun up.
-      const air = Math.abs(this.air), wk = armed ? drawWeight(this.arms) * (1 - air * 0.85) * (1 - dn) : 0;
+      const air = Math.abs(this.air) * (1 - under), wk = armed ? drawWeight(this.arms) * (1 - air * 0.85) * (1 - dn) : 0;
       this.mw = damp(this.mw, this.melee ? 1 : 0, this.melee ? 22 : 12, dt || 1 / 60); const kick = this.melee && this.melee.kind === 'kick' ? this.mw : 0;
       if (this.ex) {                                                                               // on a machine, a bench, a bike, a seat: the whole figure set by the exercise
         exercisePose(B, this.ex); this.person.grip('L', this.ex.kind === 'sit' || this.ex.kind === 'sofa' ? 0.2 : 1); this.person.grip('R', this.ex.kind === 'sit' || this.ex.kind === 'sofa' ? 0.2 : 1);
@@ -325,6 +381,10 @@ export class Walker {
       let pLegs = clamp(this.crouch * 1.3 + air * 1.3 + dn * 3 + kick, 0, 1), pUpper = clamp(wk + air * 1.3 + dn * 3 + this.crouch * 0.9 + this.mw + this.hands * 1.5 + (this.captor + this.captive) * 1.5 + (this.lift != null ? 1 : 0), 0, 1);
       if (out) { pLegs = pUpper = out.w; this.person.grip('L', 0.25); this.person.grip('R', 0.25); }
       const o = { speed: this.vs || 0, phase: this.phase / (Math.PI * 2), t: this.t, pLegs, pUpper };
+      if (this.gunW > 0 && !out) {
+        const at = c => { const p = o.phase + c.tR - 0.25; return (p - Math.floor(p)) * c.dur; }, gw = Moves.get('gun_walk'), gr = Moves.get('gun_run');
+        o.under = [{ c: gw, t: at(gw), w: this.gunW }]; if (this.gunRun > 0) o.under.push({ c: gr, t: at(gr), w: this.gunW * this.gunRun }); o.legsYaw = this.legsYaw * this.gunW * (1 - Math.min(1, pLegs));
+      }
       if (body) body.pose(B, o, dt); else this.person.poseMocap(B, o);
       // Looking at someone (their head, within about 65 degrees either side of the way the body faces), turned to smoothly.
       let want = 0; const G = this.gazeAt;
@@ -333,7 +393,7 @@ export class Walker {
       this.person.updateFace(dt);
     }
     // Feet on a slope or a kerb: if either ankle would sink into the ground, the whole body is lifted by that much (smoothed).
-    const lying = body && body.act && /^getup/.test(body.act.name);
+    const lying = body && body.act && /^(getup|roll|dive)/.test(body.act.name);
     if (this.person && this.grounded && this.down < 0.1 && dt > 0 && !lying && !(out && out.w > 0.5)) {
       this.mesh.updateMatrixWorld(true); let lift = 0;
       for (const n of ['Bip01_L_Foot', 'Bip01_R_Foot']) { this.person.worldPos(n, _fp); lift = Math.max(lift, this.gnd(_fp.x, _fp.z).y + this.person.ankleH - 0.025 - _fp.y); }
@@ -344,7 +404,7 @@ export class Walker {
     this.blobAt();
   }
   blobAt() {
-    const lying = this.body && (this.body.ragOn || (this.body.act && /^getup/.test(this.body.act.name)));
+    const lying = this.body && (this.body.ragOn || (this.body.act && /^(getup|roll|dive)/.test(this.body.act.name)));
     let bx = this.x, bz = this.z;
     if (lying && this.person) { this.person.worldPos('Bip01_Spine2', _fp); bx = (bx + _fp.x) / 2; bz = (bz + _fp.z) / 2; }
     const sc = 1 + this.down * 1.2, op = this.grounded ? 1 : clamp(1 - (this.y - this.gnd(this.x, this.z).y) * 0.5, 0.3, 1), on = CONTACT.in || CONTACT.noMaps;
@@ -414,7 +474,8 @@ export class FootCamera {
     if (o.dyaw || o.dpitch) this.idle = 0; else this.idle += dt;
     this.yaw -= o.dyaw; this.pitch = clamp(this.pitch + o.dpitch, -0.5, 1.15);
     // Behind you when you run forward and are not looking about.
-    if (this.idle > 1.2 && move.my > 0.2 && w.speed > 1) this.yaw += wrapAngle(w.h - this.yaw) * Math.min(1, dt * 1.7 * move.my);
+    // (Not while aiming: then you face what the camera is on, and the two would chase each other round.)
+    if (this.idle > 1.2 && move.my > 0.2 && w.speed > 1 && !(o.aim > 0.1)) this.yaw += wrapAngle(w.h - this.yaw) * Math.min(1, dt * 1.7 * move.my);
     const crouchK = w.crouch * 0.45, zoom = clamp(o.zoom, 0.55, 2.2);
     const aim = this.aimK = damp(this.aimK || 0, o.aim || 0, 9, dt);                       // aiming: in close over the right shoulder, looking where the crosshair points
     const dist = (this.dist + w.run * 0.5) * zoom * (1 - 0.52 * aim), hy = (this.height - crouchK) + (w.down * -0.8);

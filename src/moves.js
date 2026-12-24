@@ -5,7 +5,9 @@
 // skeleton, so a rotation is the bone's local rotation), the hip bone's height, and the path the hips take over the ground (the game moves the person
 // along it, so the feet stay where they are planted).
 //   clip.hit: the moments (seconds) a blow lands;  clip.lie: [the way the head lies from the hips at the start (yaw, radians), how upright (-1..1)];
-//   clip.loop: a loop (the guard).
+//   clip.loop: a loop (the guard);  clip.stride, clip.tR: a walk or a run: metres in one time round, and when (0..1) the right foot is furthest forward.
+// More of them (more punches and kicks, jumping, a dive, a roll, walking and running with a gun up, a quick draw) are cut from motion-captured animation
+// clips by tools/mocap/clips.mjs.
 import * as THREE from 'three';
 
 const URL = 'assets/people/moves.json';
@@ -22,7 +24,7 @@ export const Moves = {
     this.bones = d.bones; this.hip = (d.rest && d.rest.hipLocal && d.rest.hipLocal[1]) || 89.52;
     for (const [name, c] of Object.entries(d.clips)) {
       const q16 = new Int16Array(dec(c.q)), q = new Float32Array(q16.length); for (let i = 0; i < q16.length; i++) q[i] = q16[i] / 32767;
-      this.clips[name] = { name, frames: c.frames, dur: c.dur, q, pos: new Float32Array(dec(c.pos)), root: new Float32Array(dec(c.root)), hit: c.hit || [], loop: !!c.loop, lie: c.lie || [0, 1], end: c.end || [0, 1], travel: c.travel || [0, 0] };
+      this.clips[name] = { name, frames: c.frames, dur: c.dur, q, pos: new Float32Array(dec(c.pos)), root: new Float32Array(dec(c.root)), hit: c.hit || [], loop: !!c.loop, stride: c.stride || 0, tR: c.tR || 0, lie: c.lie || [0, 1], end: c.end || [0, 1], travel: c.travel || [0, 0] };
     }
     this.ready = true;
   },

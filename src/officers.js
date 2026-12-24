@@ -16,16 +16,15 @@
 // and stands up to fire in short bursts; his shots, like yours, stop at the first car or wall in the way. A dead officer drops a box of
 // ammunition (now and then body armour) that you can pick up. An officer who is stuck behind something sidesteps it for a couple of seconds.
 import * as THREE from 'three';
-import { Walker } from './walker.js';
+import { Walker, climbable } from './walker.js';
 import { COPS, preload } from './people.js';
 import { makeGun, placeGun, WEAPONS } from './weapons.js';
 import { raycastStatic, wallBetween } from './police.js';
-import { queryColliders } from './city.js';
 import { clamp, damp, lerp, wrapAngle } from './util.js';
 
 const CAPS = { ultra: 8, high: 6, medium: 4, low: 3 };
 const NOINP = { mx: 0, my: 0, sprint: false, jump: false, crouch: false };
-const _v = new THREE.Vector3(), found = [];
+const _v = new THREE.Vector3();
 const KINDS = {
   pistol: { cfg: WEAPONS.pistol.cfg, dmg: 4.6, gap: 0.36, burst: 3, pause: [1.0, 1.9], mag: 12, reload: 1.5 },
   smg: { cfg: WEAPONS.smg.cfg, dmg: 3.2, gap: 0.11, burst: 6, pause: [0.9, 1.6], mag: 30, reload: 2.3 },
@@ -141,7 +140,7 @@ class Officer {
       if (this.probeT <= 0) {
         this.probeT = 0.1; if (this.vaultCd > 0) this.vaultCd -= 0.1;
         else if (m.climbableAhead(w.x, w.z, ax, az, env) && raycastStatic(w.x, w.z, ax, az, 4.2) >= 4.2) {          // (and nothing solid where he would land)
-          if (this.stuckT > 0.25 || Math.random() < 0.85) { this.vault = { t: 0, dx: ax, dz: az }; w.noClip = true; w.vx = ax * 3.8; w.vz = az * 3.8; w.vy = 6.0; w.grounded = false; w.faceYaw = null; w.h = Math.atan2(ax, az); this.vaultCd = 1.5; return; }
+          if (this.stuckT > 0.25 || Math.random() < 0.85) { this.vault = { t: 0, dx: ax, dz: az }; w.noClip = true; w.vx = ax * 3.8; w.vz = az * 3.8; w.vy = 6.0; w.grounded = false; w.faceYaw = null; w.h = Math.atan2(ax, az); this.vaultCd = 1.5; w.play('leap_run', { rate: 0.7, fade: 0.08, out: 0.2, lock: false, root: false }); return; }
           this.vaultCd = 1.5;
         }
       }
@@ -185,7 +184,7 @@ class Officer {
       return;
     }
     // Does it hit? Worse the further you are, the faster you run and the lower you crouch, and a little worse for the first moments.
-    let p = 0.5 - d / 85 - (P.crouching ? 0.12 : 0) - Math.min(0.2, (P.speed || 0) * 0.04) + (this.kind === KINDS.smg ? 0.05 : 0);
+    let p = 0.5 - d / 85 - (P.rolling ? 0.25 : P.crouching ? 0.12 : 0) - Math.min(0.2, (P.speed || 0) * 0.04) + (this.kind === KINDS.smg ? 0.05 : 0);
     p = clamp(p, 0.06, 0.62) * (this.t < 1.8 ? 0.5 : 1) * (env.police.careful ? 0.3 : 1);          // (shooting past a hostage: careful, and mostly missing)
     const hit = Math.random() < p;
     let ex = P.x, ey = tY, ez = P.z;
@@ -229,16 +228,7 @@ export class Officers {
   standDown() { for (const o of this.list) if (!o.dead) { o.retreat = true; o.retreatT = 0; o.radioT = 0; } }
 
   // Something low in front that an officer can get over: a car (or anything the walkers bump into that is as wide as one), a bin, a bench, a hydrant, a road barrier.
-  climbableAhead(x, z, ax, az, env) {
-    const px = x + ax * 0.9, pz = z + az * 0.9;
-    for (const o of env.obstacles(px, pz)) if (o.r >= 0.8 && Math.hypot(o.x - px, o.z - pz) < o.r + 0.6) return true;
-    queryColliders(px, pz, 0.8, found);
-    for (const c of found) {
-      if (c.type !== 'circ' || Math.hypot(c.x - px, c.z - pz) > c.r + 0.6) continue;
-      if (c.brk ? (c.brk.kind === 'bin' || c.brk.kind === 'bench' || c.brk.kind === 'hydrant') : (c.r >= 0.75 && c.r <= 1.05)) return true;
-    }
-    return false;
-  }
+  climbableAhead(x, z, ax, az, env) { return !!climbable(x, z, ax, az, env.obstacles); }
 
   // A spot behind a car, away from the player: the nearest one within about 14 m that is free of other cars and other officers.
   findCover(o, P, env) {

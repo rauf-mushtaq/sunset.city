@@ -3,7 +3,8 @@
 // on the pavements (peds.js). The owner keeps the position and the heading; this moves them along a move's path (so planted feet stay planted) and, in
 // a ragdoll, to where the body has gone.
 //
-//   play(name, { rate, fade, out, from, legs, onHit(i), onEnd() })  a move; the one before fades out under it
+//   play(name, { rate, fade, out, from, legs, under, onHit(i), onEnd() })  a move; the one before fades out under it (under: only its legs, under the arms
+//                                                                            and the gun as they are: a jump with a gun up)
 //   knock(v, kick, keep)   let the body go (v: world velocity; kick: { at, v } a push on one part); keep: it stays down (dead)
 //   tick(dt, owner)        before posing: advances the moves (the owner's x, z move along the move's path; h is its heading)
 //   pose(B, o)             the pose: o as Person.poseMocap's, the moves laid over it, the flinch on top
@@ -22,6 +23,8 @@ export class Body {
     this.acts = [null, null]; this.snapO = { pose: null, w: 0 };
   }
   get acting() { return !!this.act; }
+  // How much of a jump is under the gun held up now (0..1).
+  get underW() { return this.act && this.act.under ? this.act.w : this.old && this.old.under ? this.old.w * (1 - clamp(this.old.fadeT / this.old.fadeDur, 0, 1)) : 0; }
   get name() { return this.act ? this.act.name : null; }
   ready(name) { return Moves.ready && !!Moves.clips[name]; }
 
@@ -29,7 +32,7 @@ export class Body {
     const c = Moves.get(name); if (!c) return false;
     if (this.act) { this.old = this.act; this.old.fadeT = 0; this.old.fadeDur = o.fade ?? 0.12; }
     const t0 = o.from || 0;
-    this.act = { name, c, t: t0, rate: o.rate || 1, fade: o.fade ?? 0.12, out: o.out ?? 0.22, legs: o.legs !== false, w: 0, hits: c.hit.slice(), hitI: 0, onHit: o.onHit || null, onEnd: o.onEnd || null, lock: o.lock !== false, root: o.root !== false, xz: [0, 0], loop: c.loop, upright: o.upright, age: 0 };
+    this.act = { name, c, t: t0, rate: o.rate || 1, fade: o.fade ?? 0.12, out: o.out ?? 0.22, legs: o.legs !== false, w: 0, hits: c.hit.slice(), hitI: 0, onHit: o.onHit || null, onEnd: o.onEnd || null, under: !!o.under, lock: o.lock !== false, root: o.root !== false, xz: [0, 0], loop: c.loop, upright: o.upright, age: 0 };
     while (this.act.hitI < this.act.hits.length && this.act.hits[this.act.hitI] < t0) this.act.hitI++;
     sampleXZ(c, t0, XZ0); this.act.xz[0] = XZ0[0]; this.act.xz[1] = XZ0[1];
     return true;
@@ -108,6 +111,7 @@ export class Body {
     if (this.ragOn) { this.ragApply(); return; }
     const A = this.acts; A[0] = this.old ? { c: this.old.c, t: this.old.t, w: this.old.w * (1 - clamp(this.old.fadeT / this.old.fadeDur, 0, 1)), legs: this.old.legs } : null;
     A[1] = this.act ? { c: this.act.c, t: this.act.t, w: this.act.w, legs: this.act.legs } : null;
+    [this.old, this.act].forEach((m, i) => { if (m && m.under) { (o.under || (o.under = [])).push(A[i]); A[i] = null; } });
     o.acts = A; this.snapO.pose = this.snap; this.snapO.w = this.snapW > 0 ? this.snapW * this.snapW * (3 - 2 * this.snapW) : 0; o.snap = this.snapO;
     P.poseMocap(B, o);
     this.springs(dt || 1 / 60);

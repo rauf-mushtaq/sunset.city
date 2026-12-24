@@ -72,6 +72,22 @@ try {
   });
   const real = await P.evaluate(() => { const w = window.__game.walker; return !!(w.body && w.body.ready('hook')); });
   check(real ? 'punches go jab, cross, a right to the body (the recorded moves; then a hook and a haymaker)' : 'punches alternate jab, cross, jab', combo.join() === (real ? 'jab,cross,body' : 'jab,cross,jab'), combo.join());
+  // The whole chain, thrown one after another at nobody: every blow follows the one before it and lands when it should.
+  if (real) {
+    const chain = await P.evaluate(() => {
+      const g = window.__game, m = g.melee, out = {}, land = m.land.bind(m); let hits = 0; m.land = x => { hits++; };
+      for (const [style, first, n] of [['fist', 'leadjab', 5], ['kick', 'pushkick', 4]]) {
+        m.cool = 0; m.queued = null; m.next[style] = first; m.comboT = 9; const seq = [];
+        for (let i = 0; i < n; i++) { hits = 0; if (style === 'kick') m.kick(); else m.attack(style); const kind = m.kind; for (let k = 0; k < 150 && m.busy; k++) g.tick(1 / 60); seq.push(kind + ':' + hits); m.cool = 0; }
+        out[style] = seq.join();
+      }
+      m.land = land; return out;
+    });
+    check('then a jab stepping in, a left hook, an elbow, an uppercut, and a flurry that lands three times', chain.fist === 'leadjab:1,leadhook:1,elbow:1,uppercut:1,flurry:3', chain.fist);
+    check('and the kicks: the sole of the foot, a high kick, a knee, a spinning kick', chain.kick === 'pushkick:1,highkick:1,kneekick:1,spinkick:1', chain.kick);
+    const fresh = await P.evaluate(() => { const g = window.__game, m = g.melee, s = []; for (let i = 0; i < 4; i++) { m.cool = 0; m.queued = null; m.comboT = 0; m.attack('fist'); s.push(m.kind); for (let k = 0; k < 90 && m.busy; k++) g.tick(1 / 60); } return s; });
+    check('a fresh start opens with one chain, then the other', new Set(fresh).size === 2 && fresh.every(k => k === 'jab' || k === 'leadjab') && fresh[0] === fresh[2], fresh.join());
+  }
   // A press near the end of a blow is kept and thrown next.
   const queued = await P.evaluate(() => { const g = window.__game, m = g.melee; m.cool = 0; m.next.fist = 'jab'; m.attack('fist'); for (let i = 0; i < 12; i++) g.tick(1 / 60); const q = m.attack('fist'); const had = m.queued; for (let i = 0; i < 60; i++) g.tick(1 / 60); return { q, had, swung: m.swung }; });
   check('a press in the last half of a blow is queued and thrown next', queued.had === 'fist' && !queued.q, JSON.stringify(queued));
@@ -90,11 +106,11 @@ try {
   await P.keyboard.press('Digit0'); await step(P, 40);
   const n2 = await P.evaluate(() => { const m = window.__game.melee; m.cool = 0; m.queued = null; return m.swung; });
   await P.keyboard.press('KeyZ'); await step(P, 10);
-  check('Z kicks', await P.evaluate(n2 => window.__game.melee.swung > n2 && window.__game.melee.kind === 'kick', n2));
+  check('Z kicks', await P.evaluate(n2 => window.__game.melee.swung > n2 && /kick/.test(window.__game.melee.kind), n2));
   await step(P, 60);
   const n3 = await P.evaluate(() => { const m = window.__game.melee; m.cool = 0; m.queued = null; return m.swung; });
   await P.keyboard.down('KeyX'); await step(P, 6); await P.keyboard.up('KeyX');
-  check('X with nothing in hand throws a punch', await P.evaluate(n3 => window.__game.melee.swung > n3 && /jab|cross|hook|haymaker/.test(window.__game.melee.kind), n3));
+  check('X with nothing in hand throws a punch', await P.evaluate(n3 => window.__game.melee.swung > n3 && /jab|cross|hook|haymaker|elbow|uppercut|flurry/.test(window.__game.melee.kind), n3));
 
   console.log('the police');
   await step(P, 90);

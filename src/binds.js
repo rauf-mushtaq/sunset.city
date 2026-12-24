@@ -33,7 +33,7 @@ export const ACTIONS = [
   { id: 'wLeft', name: 'Walk left', ctx: 'foot', keys: ['KeyA', 'ArrowLeft'], pad: [] },
   { id: 'wRight', name: 'Walk right', ctx: 'foot', keys: ['KeyD', 'ArrowRight'], pad: [] },
   { id: 'sprint', name: 'Sprint', ctx: 'foot', keys: ['ShiftLeft', 'ShiftRight'], pad: [0] },
-  { id: 'jump', name: 'Jump', ctx: 'foot', keys: ['Space'], pad: [2] },
+  { id: 'jump', name: 'Jump, climb over (aiming: roll)', ctx: 'foot', keys: ['Space'], pad: [2] },
   { id: 'crouch', name: 'Crouch', ctx: 'foot', keys: ['KeyZ', 'ControlLeft'], pad: [11] },
   { id: 'fire', name: 'Fire', ctx: 'foot', keys: ['KeyX'], pad: [7] },
   { id: 'aimHold', name: 'Aim', ctx: 'foot', keys: ['KeyV'], pad: [6] },

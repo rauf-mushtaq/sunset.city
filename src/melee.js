@@ -22,35 +22,50 @@ export const MOVES = {
   frontkick:{ clip: 'frontkick', rate: 1.25, dur: 0.58, hit: 0.46, reach: 1.8, arc: 0.8, dmg: 26, knock: 1, hand: null, sound: 0.75, tired: 0.22, as: 'kick' },
   kick_l:   { clip: 'kick_l', rate: 1.25, dur: 0.58, hit: 0.46, reach: 1.75, arc: 0.85, dmg: 24, knock: 1, hand: null, sound: 0.7, tired: 0.2, as: 'kick' },
   sidekick: { clip: 'sidekick', rate: 1.2, dur: 0.6, hit: 0.46, reach: 1.9, arc: 0.8, dmg: 28, knock: 1, hand: null, sound: 0.8, tired: 0.3, as: 'kick' },
+  // (from motion-captured clips: tools/mocap/clips.mjs)
+  leadjab:  { clip: 'leadjab', rate: 1.6, dur: 0.30, hit: 0.40, reach: 1.45, arc: 0.95, dmg: 11, knock: 0, hand: 'left', sound: 0.36, tired: 0.06, as: 'jab' },
+  leadhook: { clip: 'leadhook', rate: 1.2, dur: 0.36, hit: 0.42, reach: 1.35, arc: 1.05, dmg: 16, knock: 0.3, hand: 'left', sound: 0.5, tired: 0.08, as: 'jab' },
+  elbow:    { clip: 'elbow', rate: 1.35, dur: 0.36, hit: 0.42, reach: 1.3, arc: 1.05, dmg: 20, knock: 0.5, hand: 'right', sound: 0.55, tired: 0.1, as: 'cross' },
+  uppercut: { clip: 'uppercut', rate: 1.6, dur: 0.4, hit: 0.45, reach: 1.35, arc: 0.95, dmg: 24, knock: 0.8, hand: 'right', sound: 0.6, tired: 0.14, as: 'cross' },
+  flurry:   { clip: 'flurry', rate: 1.5, dur: 0.5, hit: 0.5, reach: 1.45, arc: 1.05, dmg: 11, knock: 1, hand: 'right', sound: 0.5, tired: 0.25, as: 'cross', each: true },          // (each of its three punches lands; the last puts them down)
+  pushkick: { clip: 'pushkick', rate: 1.25, dur: 0.58, hit: 0.46, reach: 1.9, arc: 0.8, dmg: 26, knock: 1, hand: null, sound: 0.75, tired: 0.22, as: 'kick' },
+  highkick: { clip: 'highkick', rate: 1.3, dur: 0.6, hit: 0.46, reach: 1.8, arc: 0.95, dmg: 30, knock: 1, hand: null, sound: 0.8, tired: 0.28, as: 'kick' },
+  kneekick: { clip: 'kneekick', rate: 1.4, dur: 0.5, hit: 0.46, reach: 1.45, arc: 0.9, dmg: 24, knock: 0.7, hand: null, sound: 0.6, tired: 0.16, as: 'kick' },
+  spinkick: { clip: 'spinkick', rate: 1.15, dur: 0.6, hit: 0.46, reach: 2.0, arc: 1.2, dmg: 36, knock: 1, hand: null, sound: 0.9, tired: 0.35, as: 'kick' },
   slash:    { dur: 0.40, hit: 0.40, reach: 1.55, arc: 1.15, dmg: 26, knock: 0, hand: 'right', sound: 0.4, tired: 0.04, blade: true },
   stab:     { dur: 0.36, hit: 0.42, reach: 1.75, arc: 0.6, dmg: 42, knock: 0.2, hand: 'right', sound: 0.4, tired: 0.06, blade: true },
 };
-// (Fists: jab, cross, a right to the body, a hook, then the haymaker. Feet: a street kick, a roundhouse, a side kick, a front kick, the other foot.)
-const NEXT = { jab: 'cross', cross: 'body', body: 'hook', hook: 'haymaker', haymaker: 'jab', kick: 'roundhouse', roundhouse: 'sidekick', sidekick: 'frontkick', frontkick: 'kick_l', kick_l: 'kick', slash: 'stab', stab: 'slash' };
+// (Fists: jab, cross, a right to the body, a hook, then the haymaker; or a jab stepping in, a left hook, an elbow, an uppercut, then a flurry of three. Feet: a
+// street kick, a roundhouse, a side kick, a front kick, the other foot; or a kick with the sole, a high kick, a knee, a spinning kick in the air.)
+// (a fresh start opens with one of these, turn about, so all of them are seen)
+const OPEN = { fist: ['jab', 'leadjab'], kick: ['kick', 'pushkick'], knife: ['slash'] };
+const NEXT = { jab: 'cross', cross: 'body', body: 'hook', hook: 'haymaker', haymaker: 'leadjab', leadjab: 'leadhook', leadhook: 'elbow', elbow: 'uppercut', uppercut: 'flurry', flurry: 'jab',
+  kick: 'roundhouse', roundhouse: 'sidekick', sidekick: 'frontkick', frontkick: 'kick_l', kick_l: 'pushkick', pushkick: 'highkick', highkick: 'kneekick', kneekick: 'spinkick', spinkick: 'kick', slash: 'stab', stab: 'slash' };
 
 export class Melee {
   // env: { walker, camera yaw (yaw()), peds, officers (list + damage), audio, hud, fx, crime (kind), shake, targets (extra: () => array), active () }
   constructor(env) {
     this.env = env; this.move = null; this.t = 0; this.done = false; this.queued = null; this.next = { fist: 'jab', knife: 'slash', kick: 'kick' }; this.cool = 0; this.comboT = 0; this.hitT = 0; this.clip = false;
     this.pose = null;                                                                        // { kind, k (0..1 through the blow), hand } for the animation, or null
-    this.landed = 0; this.swung = 0;                                                         // (counted for the tests and the HUD)
+    this.turn = { fist: 0, kick: 0, knife: 0 }; this.landed = 0; this.swung = 0;                                                         // (counted for the tests and the HUD)
   }
   get busy() { return !!this.move; }
   // Ask for a blow. `style` is 'fist' (the arms, in turn) or 'knife'. A blow asked for in the last part of the one in progress is kept and thrown next.
   attack(style) {
-    const w = this.env.walker; if (!w.active || w.down > 0.3 || w.air || w.out) return false;
+    const w = this.env.walker; if (!w.active || w.down > 0.3 || w.air || w.out || w.rolling) return false;
     if (this.move) { if (this.t > (this.clip ? 0.12 : this.move.dur * 0.5)) this.queued = style; return false; }
     if (this.cool > 0) return false;
-    if (this.comboT <= 0) this.next[style] = style === 'knife' ? 'slash' : 'jab';                // (a fresh start after a pause)
+    if (this.comboT <= 0) this.next[style] = this.opener(style);                // (a fresh start after a pause)
     const kind = this.next[style]; this.begin(kind, style); return true;
   }
   kick() {
-    const w = this.env.walker; if (!w.active || w.down > 0.3 || w.air || w.out) return false;
+    const w = this.env.walker; if (!w.active || w.down > 0.3 || w.air || w.out || w.rolling) return false;
     if (this.move) { if (this.t > (this.clip ? 0.12 : this.move.dur * 0.5)) this.queued = 'kick'; return false; }
     if (this.cool > 0) return false;
-    if (this.comboT <= 0) this.next.kick = 'kick';
+    if (this.comboT <= 0) this.next.kick = this.opener('kick');
     this.begin(this.next.kick, 'kick'); return true;
   }
+  opener(style) { return OPEN[style][this.turn[style]++ % OPEN[style].length]; }
   begin(kind, style) {
     const w = this.env.walker;
     if (!MOVES[kind].clip || !(w.body && w.body.ready(MOVES[kind].clip))) kind = MOVES[kind].as || (kind === 'hook' || kind === 'haymaker' ? 'cross' : kind === 'roundhouse' || kind === 'sidekick' || kind === 'frontkick' || kind === 'kick_l' ? 'kick' : kind === 'body' ? 'cross' : kind);   // (the old swings: there is no hook or roundhouse among them)
@@ -59,7 +74,11 @@ export class Melee {
     this.next[style] = NEXT[kind] || kind;
     if (style === 'fist' && !(w.body && w.body.ready('hook')) && kind === 'cross') this.next.fist = 'jab';
     this.comboT = 1.1;
-    this.clip = !!(m.clip && w.play(m.clip, { rate: m.rate * (1 + 0.02 * this.power()), fade: 0.08, out: 0.25, onHit: () => { if (this.move === m && !this.done) { this.done = true; this.land(m); } } }));
+    this.clip = !!(m.clip && w.play(m.clip, { rate: m.rate * (1 + 0.02 * this.power()), fade: 0.08, out: 0.25, onHit: i => {
+      if (this.move !== m) return;
+      if (m.each) { const last = i >= w.body.act.hits.length - 1; this.done = last; if (i > 0 && this.env.audio.swish) this.env.audio.swish(m.sound); this.land(last ? m : { ...m, knock: 0 }); }
+      else if (!this.done) { this.done = true; this.land(m); }
+    } }));
     // Turn to face what is being hit: the nearest thing in front (within 70 degrees of where the camera looks), else the way the camera looks.
     const cam = this.env.yaw(), t = this.nearest(w.x, w.z, cam, 2.6, 1.25);
     w.meleeYaw = t ? Math.atan2(t.x - w.x, t.z - w.z) : cam;

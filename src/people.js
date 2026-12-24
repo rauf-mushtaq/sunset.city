@@ -49,7 +49,7 @@ export const PEDS = {
 export const DEFAULT_PERSON = 'agent';
 export const personKey = k => (PEOPLE[k] ? k : DEFAULT_PERSON);
 
-const _q = new THREE.Quaternion(), _v = new THREE.Vector3(), _v2 = new THREE.Vector3(), DOWN = new THREE.Vector3(0, -1, 0), _w = new THREE.Quaternion(), _qm = new THREE.Quaternion(), _I = new THREE.Quaternion();
+const _q = new THREE.Quaternion(), _v = new THREE.Vector3(), _v2 = new THREE.Vector3(), DOWN = new THREE.Vector3(0, -1, 0), _w = new THREE.Quaternion(), _qm = new THREE.Quaternion(), _I = new THREE.Quaternion(), _w0 = new THREE.Quaternion();
 const LEGS = new Set(['Bip01', 'Bip01_Pelvis', 'Bip01_L_Thigh', 'Bip01_L_Calf', 'Bip01_L_Foot', 'Bip01_L_Toe0', 'Bip01_R_Thigh', 'Bip01_R_Calf', 'Bip01_R_Foot', 'Bip01_R_Toe0']);
 const templates = new Map();         // key -> Promise of the loaded scene (cloned for each person)
 let aniso = 4;
@@ -212,12 +212,19 @@ export class Person {
     if (!Mocap.ready) { this.pose(B); return false; }
     const nB = Mocap.bones.length;
     if (!this.mq) { this.mq = new Float32Array(nB * 4); this.mroot = new Float32Array(3); this.mbones = Mocap.bones.map(n => this.bones[n] || null); this.driven = new Set(this.order.map(e => e.name)); this.mi = {}; Mocap.bones.forEach((n, i) => { this.mi[n] = i; }); }
-    Mocap.evaluate(this.mq, this.mroot, o.speed, o.phase, o.t); this.curlPose.L = this.curlPose.R = null;
+    Mocap.evaluate(this.mq, this.mroot, o.speed, o.phase, o.t);
+    // (These skeletons hang the thighs from the lowest spine bone, not from the pelvis: the legs keep the spine they were recorded with, whatever the one above
+    // them does; else a body held upright to aim would swing both legs forward.)
+    const ls = (this.legSpine || (this.legSpine = new THREE.Quaternion())).fromArray(this.mq, this.mi.Bip01_Spine * 4);
+    if (o.under) for (const g of o.under) this.underLegs(g);
+    if (o.legsYaw) { _qm.setFromAxisAngle(_v.set(0, 1, 0), o.legsYaw).multiply(_q.fromArray(this.mq, this.mi.Bip01 * 4)); _qm.toArray(this.mq, this.mi.Bip01 * 4); }          // (the hips and legs turned the way you go; the rest faces where the gun does)
+    this.curlPose.L = this.curlPose.R = null;
     const dOf = this.setupD(B), pL = o.pLegs, pU = o.pUpper;
     for (const e of this.order) {
       const n = e.name, k = this.mi[n], qm = k !== undefined ? _qm.fromArray(this.mq, k * 4) : _qm.copy(e.local0);
       const upper = !LEGS.has(n), pw = n === 'Bip01' ? pL : upper ? pU : pL;
       const Wp = e.parent ? this.rest[e.parent].W : _I;
+      if (e.parent === 'Bip01_Spine' && !upper) qm.premultiply(_q.copy(this.rest.Bip01_Pelvis.W).multiply(ls)).premultiply(_q.copy(Wp).invert());
       if (pw > 0.001) {
         const wp = this.proxyWorld(e, dOf);
         _q.copy(Wp).invert().multiply(wp);                                  // the stick skeleton's rotation, relative to the real parent
@@ -238,6 +245,17 @@ export class Person {
     this.curlFingers();
     return true;
   }
+  // A move's legs and hips put under the pose by w, before the stick skeleton's arms and spine are laid over it (a gun held up stays up): walking or running
+  // with a gun, a jump with one. g: { c, t, w }.
+  underLegs(g) {
+    if (!Moves.ready || !g.c || g.w < 0.001) return;
+    if (!this.aq) { this.aq = new Float32Array(Moves.bones.length * 4); this.apos = new Float32Array(3); this.abones = Moves.bones.map(n => this.bones[n] || null); this.alegs = Moves.bones.map(n => LEGS.has(n)); }
+    if (!this.under) this.under = Moves.bones.map((n, i) => [i, this.mi[n]]).filter(([i, k]) => this.alegs[i] && k !== undefined);
+    Moves.sample(g.c, g.t, this.aq, this.apos, null);
+    this.legSpine.slerp(_q.fromArray(this.aq, Moves.bones.indexOf('Bip01_Spine') * 4), g.w);
+    for (const [i, k] of this.under) THREE.Quaternion.slerpFlat(this.mq, k * 4, this.mq, k * 4, this.aq, i * 4, g.w);
+    this.mroot[0] *= 1 - g.w; this.mroot[2] *= 1 - g.w; this.mroot[1] += (this.apos[1] * 89.5 / Moves.hip - this.mroot[1]) * g.w;
+  }
   // A move (moves.js) laid over the pose by w (0..1): every body bone turned towards the move's, and the hips towards its height. The move's path over the
   // ground is not here: whoever plays it moves the person along it (see walker.js). legs false: the upper body only.
   layer(c, t, w, legs = true) {
@@ -245,10 +263,12 @@ export class Person {
     const nB = Moves.bones.length;
     if (!this.aq) { this.aq = new Float32Array(nB * 4); this.apos = new Float32Array(3); this.abones = Moves.bones.map(n => this.bones[n] || null); this.alegs = Moves.bones.map(n => LEGS.has(n)); }
     Moves.sample(c, t, this.aq, this.apos, null);
+    const sp = this.bones.Bip01_Spine; if (!legs) _w0.copy(sp.quaternion);
     for (let i = 0; i < nB; i++) {
       const b = this.abones[i]; if (!b || (!legs && this.alegs[i])) continue;
       _qm.fromArray(this.aq, i * 4); if (w >= 0.999) b.quaternion.copy(_qm); else b.quaternion.slerp(_qm, w);
     }
+    if (!legs) { _w0.premultiply(_q.copy(sp.quaternion).invert()); for (const n of ['Bip01_L_Thigh', 'Bip01_R_Thigh']) this.bones[n].quaternion.premultiply(_w0); }          // (the legs stay as they are under it)
     if (legs) { const P = this.bones.Bip01.position, y = this.apos[1] * this.hipY0 / Moves.hip; P.x += (0 - P.x) * w; P.z += (0 - P.z) * w; P.y += (y - P.y) * w; }
   }
   // The pose now, kept (the body bones' rotations, and the hip bone in the world), to blend away from: after a ragdoll, or to cut smoothly into a fall.
