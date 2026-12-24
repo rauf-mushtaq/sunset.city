@@ -10,9 +10,11 @@
 // these types and back (SunsetCityBodyAnim.cpp).
 #pragma once
 
+#include <algorithm>
 #include <cmath>
 #include <cstdlib>
 #include <string>
+#include <utility>
 #include <vector>
 
 namespace SunsetMoves
@@ -191,6 +193,8 @@ namespace SunsetMoves
 		FVec LeftSpot, LeftKnuckles, LeftSide;          // right, z up, from the right palm), its knuckles and index finger's side these ways
 		bool bLoop = false;               // it goes round and round (walking, breathing): the last frame is the first again
 		double Stride = 0.0;              // (walking, running) how far the body goes in one time round, as a share of the leg's length
+		std::vector<double> Blows;        // (a punch, a kick, the knife) when each blow lands, in seconds, if the file says (else Strikes works it out)
+		std::vector<double> Travel;       // (a roll) how far forward the body has gone at each frame, as a share of the leg's length
 		std::vector<FFrame> Frames;
 		double Length() const { return Frames.size() > 1 ? double(Frames.size() - 1) / Fps : 0.0; }
 	};
@@ -220,6 +224,17 @@ namespace SunsetMoves
 			else if (Key == "aim") { Out.Aim = std::fmin(1.0, std::fmax(0.0, std::atof(Rest.c_str()))); bAimSaid = true; }
 			else if (Key == "loop") Out.bLoop = std::atoi(Rest.c_str()) != 0;
 			else if (Key == "stride") Out.Stride = std::fmax(0.0, std::atof(Rest.c_str()));
+			else if (Key == "travel" || Key == "blows")
+			{
+				std::vector<double>& Into = Key == "blows" ? Out.Blows : Out.Travel;
+				const char* C = Rest.c_str();
+				for (char* Next = nullptr; ; C = Next)
+				{
+					const double V = std::strtod(C, &Next);
+					if (Next == C) break;
+					Into.push_back(V);
+				}
+			}
 			else if (Key == "ready") Out.Ready = Rest == "right" ? EReady::Right : Rest == "arms" ? EReady::Arms : Rest == "none" ? EReady::None : EReady::Turned;
 			else if (Key == "lefthand")
 			{
@@ -273,20 +288,18 @@ namespace SunsetMoves
 		if (Out.Fps <= 0.0) { Why = "its frame rate is not above 0"; return false; }
 		if (Out.Frames.empty()) { Why = "it has no frames"; return false; }
 		if (Expect >= 0 && Expect != int(Out.Frames.size())) { Why = "it says " + std::to_string(Expect) + " frames but has " + std::to_string(Out.Frames.size()); return false; }
+		if (!Out.Travel.empty() && Out.Travel.size() != Out.Frames.size())
+		{
+			Why = "its travel has " + std::to_string(Out.Travel.size()) + " numbers for " + std::to_string(Out.Frames.size()) + " frames";
+			return false;
+		}
 		if (!bAimSaid) Out.Aim = Out.Mode == EMode::Hold ? 1.0 : 0.0;          // (a hold aims, unless it says otherwise)
 		return true;
 	}
 
-	// The move at Time seconds (between two frames: in between them), held at its last frame after its end.
-	inline FFrame Sample(const FMove& M, double Time)
+	// A share (A, 0..1) of the way from one frame to another.
+	inline FFrame Mix(const FFrame& F0, const FFrame& F1, double A)
 	{
-		if (M.Frames.size() == 1 || Time <= 0.0) return M.Frames.front();
-		const double At = Time * M.Fps;
-		const size_t K = size_t(At);
-		if (K + 1 >= M.Frames.size()) return M.Frames.back();
-		const double A = At - double(K);
-		const FFrame& F0 = M.Frames[K];
-		const FFrame& F1 = M.Frames[K + 1];
 		FFrame O;
 		O.Lift = F0.Lift + (F1.Lift - F0.Lift) * A;
 		for (int P = 0; P < NumParts; ++P)
@@ -297,11 +310,82 @@ namespace SunsetMoves
 		return O;
 	}
 
+	// The move at Time seconds (between two frames: in between them), held at its last frame after its end.
+	inline FFrame Sample(const FMove& M, double Time)
+	{
+		if (M.Frames.size() == 1 || Time <= 0.0) return M.Frames.front();
+		const double At = Time * M.Fps;
+		const size_t K = size_t(At);
+		if (K + 1 >= M.Frames.size()) return M.Frames.back();
+		return Mix(M.Frames[K], M.Frames[K + 1], At - double(K));
+	}
+
 	// A move that goes round (bLoop) at Phase of the way round (any number: only what is after the point counts).
 	inline FFrame SampleRound(const FMove& M, double Phase)
 	{
 		const double P = Phase - std::floor(Phase);
 		return Sample(M, P * M.Length());
+	}
+
+	// How fast the body goes forward at Time in a move that travels (a roll), in leg lengths a second (never backwards; 0 for any other move).
+	inline double TravelRate(const FMove& M, double Time)
+	{
+		if (M.Travel.size() < 2 || Time < 0.0) return 0.0;
+		const size_t K = size_t(Time * M.Fps);
+		if (K + 1 >= M.Travel.size()) return 0.0;
+		return std::fmax(0.0, (M.Travel[K + 1] - M.Travel[K]) * M.Fps);
+	}
+
+	// When a blow lands (seconds into the move): each time a fist (or a foot or a knee, bFeet) is nearly as far forward as it gets, having
+	// come from well behind that. One for a punch, several for several punches; the furthest of all, if none stands out. At most four.
+	inline std::vector<double> Strikes(const FMove& M, bool bFeet)
+	{
+		if (!M.Blows.empty()) return M.Blows;
+		std::vector<double> Out;
+		const size_t N = M.Frames.size();
+		if (N < 2) return Out;
+		std::vector<double> Reach[2];
+		double Most = -1e30;
+		size_t MostAt = 0;
+		const size_t Soonest = std::min(N - 1, size_t(M.Fps * 0.1)), Latest = std::max(Soonest, (N - 1) * 4 / 5);          // (nothing lands in the first tenth of a second, or as it ends)
+		for (int Side = 0; Side < 2; ++Side)
+		{
+			const int Up = bFeet ? (Side ? ThighR : ThighL) : (Side ? UpperArmR : UpperArmL);
+			for (size_t K = 0; K < N; ++K)
+			{
+				const FFrame& F = M.Frames[K];
+				// (a leg to its foot, or to its knee if that is further forward; an arm, with the shoulder the chest's lean and turn give it)
+				double R = F.First[Up].X * 0.5 + F.First[Up + 1].X * 0.45;
+				if (bFeet) R = std::fmax(R, F.First[Up].X * 0.55);
+				else R += F.Second[Chest].X * 0.6 + F.First[Chest].Y * (Side ? -0.3 : 0.3);
+				Reach[Side].push_back(R);
+				if (K >= Soonest && K <= Latest && R > Most) { Most = R; MostAt = K; }
+			}
+		}
+		std::vector<std::pair<double, double>> Found;          // (when, how far)
+		for (int Side = 0; Side < 2; ++Side)
+		{
+			const std::vector<double>& R = Reach[Side];
+			double Behind = R[0];          // (the furthest back it has been since the last blow)
+			for (size_t K = 1; K + 1 < N; ++K)
+			{
+				Behind = std::fmin(Behind, R[K]);
+				if (K < Soonest || K > Latest || R[K] < R[K - 1] || R[K] < R[K + 1] || R[K] < Most * 0.85 || R[K] - Behind < 0.35) continue;
+				Found.push_back(std::make_pair(double(K) / M.Fps, R[K]));
+				Behind = R[K];
+			}
+		}
+		if (Found.empty()) Found.push_back(std::make_pair(double(MostAt) / M.Fps, Most));
+		std::sort(Found.begin(), Found.end());
+		// (two within a fifth of a second are one blow: the further of them)
+		std::vector<std::pair<double, double>> Apart;
+		for (const std::pair<double, double>& B : Found)
+		{
+			if (Apart.empty() || B.first - Apart.back().first > 0.2) Apart.push_back(B);
+			else if (B.second > Apart.back().second) Apart.back() = B;
+		}
+		for (const std::pair<double, double>& B : Apart) if (Out.size() < 4) Out.push_back(B.first);
+		return Out;
 	}
 
 	// ------------------------------------------------------------------------------------------------------------------------ the skeleton

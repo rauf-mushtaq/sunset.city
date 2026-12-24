@@ -88,9 +88,11 @@ void USunsetBodyAnim::NativeInitializeAnimation()
 	if (const USkeletalMeshComponent* Mesh = GetSkelMeshComponent()) TakeOver = Mesh->GetComponentSpaceTransforms();
 }
 
-void USunsetBodyAnim::PlayMove(const TSharedPtr<const SunsetMoves::FMove>& NewMove, float Speed)
+void USunsetBodyAnim::PlayMove(const TSharedPtr<const SunsetMoves::FMove>& NewMove, float Speed, bool bUnder)
 {
 	PendingMove = NewMove;
+	bPendingUnder = bUnder;
+	bUnderHold = bUnder && NewMove.IsValid();
 	PendingSpeed = FMath::Clamp(Speed, 0.25f, 4.f);
 	// (said at once: the proxy says so itself from the next frame)
 	bMoving = NewMove.IsValid();
@@ -133,8 +135,10 @@ void FSunsetBodyProxy::PreUpdate(UAnimInstance* InAnimInstance, float DeltaSecon
 			OldTime = MoveTime;
 			OldSpeed = MoveSpeed;
 			OldWeight = MoveWeight();
+			bFadingUnder = bPlayingUnder;
 		}
 		PlayingMove = A->PendingMove;
+		bPlayingUnder = A->bPendingUnder;
 		A->PendingMove.Reset();
 		MoveTime = 0.f;
 		MoveSpeed = A->PendingSpeed;
@@ -152,6 +156,7 @@ void FSunsetBodyProxy::PreUpdate(UAnimInstance* InAnimInstance, float DeltaSecon
 	}
 	A->bMoving = PlayingMove.IsValid();
 	A->bWholeBody = PlayingMove.IsValid() && PlayingMove->Mode == SunsetMoves::EMode::Full;
+	A->bUnderHold = PlayingMove.IsValid() && bPlayingUnder;
 	A->MoveLeft = PlayingMove.IsValid() ? (float(PlayingMove->Length()) - MoveTime) / FMath::Max(0.05f, MoveSpeed) : 0.f;
 
 	// the weapon: held ready, or aimed (another weapon's hold: the one before blended away as this one comes in)
@@ -172,15 +177,31 @@ void FSunsetBodyProxy::PreUpdate(UAnimInstance* InAnimInstance, float DeltaSecon
 	Yaw = A->AimYaw;
 	A->bHoldShown = HoldAlpha > 0.f || OldHold.IsValid();
 
-	// running flat out: round its cycle as far as the body has gone over the stride (never slower than a runner's legs go)
-	if (A->Sprint.IsValid()) SprintMove = A->Sprint;
+	// running flat out, or on the move with a gun aimed: round its cycle as far as the body has gone over the stride (never slower than such
+	// legs go)
+	if (A->Sprint.IsValid() && A->Sprint != SprintMove)
+	{
+		if (SprintMove.IsValid() && SprintAlpha > 0.f) { OldSprint = SprintMove; OldSprintShare = 1.f; }
+		SprintMove = A->Sprint;
+	}
+	if (OldSprint.IsValid())
+	{
+		OldSprintShare -= DeltaSeconds / 0.25f;
+		if (OldSprintShare <= 0.f || SprintAlpha <= 0.f) { OldSprint.Reset(); OldSprintShare = 0.f; }
+	}
+	// (which way the legs go: forward, or to a side by up to 70 degrees, or back, the cycle played backwards with the legs turned the other way)
+	float Way = A->GoingWay;
+	const bool bBackwards = FMath::Abs(Way) > 1.92f;
+	if (bBackwards) Way -= FMath::Sign(Way) * PI;
+	LegsYaw = FMath::FInterpTo(LegsYaw, FMath::Clamp(Way, -1.22f, 1.22f), FMath::Min(DeltaSeconds, 0.1f), 8.f);
 	const bool bRun = A->bSprinting && SprintMove.IsValid() && SprintMove->Stride > 0.0 && BodyRig.IsValid();
 	if (bRun && SprintAlpha <= 0.f) SprintPhase = 0.f;
 	SprintAlpha = FMath::FInterpConstantTo(SprintAlpha, bRun ? 1.f : 0.f, DeltaSeconds, 4.f);
 	if (SprintAlpha > 0.f && SprintMove.IsValid() && BodyRig.IsValid())
 	{
 		const float Around = FMath::Max(1.f, float(SprintMove->Stride * BodyRig->LegLength));
-		SprintPhase = FMath::Fmod(SprintPhase + FMath::Min(DeltaSeconds, 0.1f) * FMath::Clamp(A->GroundSpeed / Around, 1.45f, 2.4f), 1.f);
+		const float Rate = FMath::Clamp(A->GroundSpeed / Around, A->SlowestRound, A->FastestRound);
+		SprintPhase = FMath::Fmod(SprintPhase + (bBackwards ? -1.f : 1.f) * FMath::Min(DeltaSeconds, 0.1f) * Rate + 1.f, 1.f);
 	}
 	A->bSprintShown = SprintAlpha > 0.f;
 
@@ -239,9 +260,28 @@ bool FSunsetBodyProxy::Evaluate(FPoseContext& Output)
 			SunsetMoves::Blend(Base, Posed.Local, double(FMath::Min(Weight, 1.f)), Mask);
 		};
 
-		// running flat out, over City Sample's own run (a weapon's hold goes on over it)
+		// a move, turned where the camera looks as far as the move says (a shot, a throw)
+		const auto TurnedBy = [&](const SunsetMoves::FMove& M)
+		{
+			SunsetMoves::FHow How;
+			How.Pitch = double(Pitch) * M.Aim;
+			How.Yaw = double(Yaw) * M.Aim;
+			return How;
+		};
+
+		// running flat out, or on the move with a gun aimed, over City Sample's own legs (a weapon's hold goes on over it)
 		if (SprintMove.IsValid() && SprintAlpha > 0.f)
-			Layer(SunsetMoves::SampleRound(*SprintMove, double(SprintPhase)), SunsetMoves::EMode::Full, SunsetMoves::FHow(), FMath::SmoothStep(0.f, 1.f, SprintAlpha));
+		{
+			SunsetMoves::FHow Going;
+			Going.LegsYaw = double(LegsYaw);
+			SunsetMoves::FFrame Round = SunsetMoves::SampleRound(*SprintMove, double(SprintPhase));
+			if (OldSprint.IsValid()) Round = SunsetMoves::Mix(Round, SunsetMoves::SampleRound(*OldSprint, double(SprintPhase)), double(OldSprintShare));
+			Layer(Round, SunsetMoves::EMode::Full, Going, FMath::SmoothStep(0.f, 1.f, SprintAlpha));
+		}
+
+		// a jump, under the weapon's hold
+		if (FadingMove.IsValid() && bFadingUnder) Layer(SunsetMoves::Sample(*FadingMove, double(OldTime)), FadingMove->Mode, TurnedBy(*FadingMove), OldWeight);
+		if (PlayingMove.IsValid() && bPlayingUnder) Layer(SunsetMoves::Sample(*PlayingMove, double(MoveTime)), PlayingMove->Mode, TurnedBy(*PlayingMove), MoveWeight());
 
 		// the weapon: low and ready (the right arm, or both), or aimed with the arms, the chest and the head where the camera looks (as far
 		// as the hold says: a hostage's hold stays level)
@@ -293,7 +333,7 @@ bool FSunsetBodyProxy::Evaluate(FPoseContext& Output)
 		// the left hand on the gun (where the hold says), wherever the aim and the kick have put it: while aimed, and while ready too if both
 		// hands hold it then; not while a move has the arms (a reload, a throw: the move's own left hand)
 		const auto HasArms = [](const TSharedPtr<const SunsetMoves::FMove>& M) { return M.IsValid() && M->Mode != SunsetMoves::EMode::Torso; };
-		const float MoveBusy = FMath::Max(HasArms(PlayingMove) ? MoveWeight() : 0.f, HasArms(FadingMove) ? OldWeight : 0.f);
+		const float MoveBusy = FMath::Max(HasArms(PlayingMove) && !bPlayingUnder ? MoveWeight() : 0.f, HasArms(FadingMove) && !bFadingUnder ? OldWeight : 0.f);
 		if (HoldMove.IsValid() && HoldMove->bLeftHand)
 		{
 			const float HandsShare = HoldMove->Ready == SunsetMoves::EReady::Arms ? 1.f : AimAlpha;
@@ -310,16 +350,9 @@ bool FSunsetBodyProxy::Evaluate(FPoseContext& Output)
 			}
 		}
 
-		// a punch, a kick, the knife, a reload, a throw, a flinch (turned where the camera looks as far as the move says: a shot, a throw)
-		const auto TurnedBy = [&](const SunsetMoves::FMove& M)
-		{
-			SunsetMoves::FHow How;
-			How.Pitch = double(Pitch) * M.Aim;
-			How.Yaw = double(Yaw) * M.Aim;
-			return How;
-		};
-		if (FadingMove.IsValid()) Layer(SunsetMoves::Sample(*FadingMove, double(OldTime)), FadingMove->Mode, TurnedBy(*FadingMove), OldWeight);
-		if (PlayingMove.IsValid()) Layer(SunsetMoves::Sample(*PlayingMove, double(MoveTime)), PlayingMove->Mode, TurnedBy(*PlayingMove), MoveWeight());
+		// a punch, a kick, the knife, a reload, a throw, a flinch, a roll
+		if (FadingMove.IsValid() && !bFadingUnder) Layer(SunsetMoves::Sample(*FadingMove, double(OldTime)), FadingMove->Mode, TurnedBy(*FadingMove), OldWeight);
+		if (PlayingMove.IsValid() && !bPlayingUnder) Layer(SunsetMoves::Sample(*PlayingMove, double(MoveTime)), PlayingMove->Mode, TurnedBy(*PlayingMove), MoveWeight());
 	}
 
 	for (FCompactPoseBoneIndex I : OutPose.ForEachBoneIndex())

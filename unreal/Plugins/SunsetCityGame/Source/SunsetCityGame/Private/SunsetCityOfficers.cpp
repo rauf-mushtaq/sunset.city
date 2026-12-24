@@ -325,7 +325,7 @@ void ASunsetCityDirector::OfficerShoots(FSunsetOfficer& Off, float Dist)
 	float Chance = 0.16f + 0.34f * (1.f - FMath::Clamp(Dist / SunsetOfficers::ShootRange, 0.f, 1.f));
 	if (bInCar) Chance *= 0.6f;
 	if (PlayerVel.Size() > 400.f) Chance *= 0.65f;
-	if (bDucking) Chance *= 0.6f;
+	if (bDucking || bRolling) Chance *= 0.6f;
 	const bool bHits = FMath::FRand() < Chance;
 	FVector End = Aim;
 	if (!bHits)
@@ -340,7 +340,7 @@ void ASunsetCityDirector::OfficerShoots(FSunsetOfficer& Off, float Dist)
 	Tracer(From, End, false);
 	if (PlayerGun) PlayerGun->Bang(FMath::Clamp(0.8f - Dist / 6000.f, 0.2f, 0.8f));
 	if (USunsetPersonAnim* Anim = PersonAnim(B)) Anim->Shot();          // (the kick of the shot)
-	if (bHits) Hurt((bInCar ? 4.f : 7.f) * (bDucking ? 0.5f : 1.f));
+	if (bHits) Hurt((bInCar ? 4.f : 7.f) * (bDucking || bRolling ? 0.5f : 1.f));
 }
 
 // A hit on an officer (from HurtPerson: guns, the knife, fists, kicks, explosions). False when A is not one.

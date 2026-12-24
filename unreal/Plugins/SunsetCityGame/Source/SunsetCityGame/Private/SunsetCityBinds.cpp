@@ -37,6 +37,7 @@ namespace SunsetControls
 			{ TEXT("Jobs"), TEXT("Jobs and taxi (the phone)"), EKeys::J, FKey(), FKey() },
 			{ TEXT("Radio"), TEXT("Next radio station"), EKeys::N, FKey(), FKey() },
 			{ TEXT("People"), TEXT("PEOPLE: be anyone you have seen"), EKeys::P, FKey(), FKey() },
+			{ TEXT("Jump"), TEXT("Jump, climb over (aiming: roll)"), EKeys::SpaceBar, FKey(), EKeys::Gamepad_FaceButton_Bottom },
 		};
 		return D[i];
 	}

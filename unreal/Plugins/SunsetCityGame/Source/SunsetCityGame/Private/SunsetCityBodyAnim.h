@@ -46,8 +46,11 @@ struct FSunsetBodyProxy : public FAnimInstanceProxy
 	TSharedPtr<const SunsetMoves::FMove> PlayingMove, FadingMove, HoldMove, OldHold;          // (OldHold: the hold before, blended away)
 	float MoveTime = 0.f, MoveSpeed = 1.f, OldTime = 0.f, OldSpeed = 1.f, OldWeight = 0.f;
 	float HoldAlpha = 0.f, OldHoldAlpha = 0.f, AimAlpha = 0.f, Pitch = 0.f, Yaw = 0.f, Kick = 0.f;
-	TSharedPtr<const SunsetMoves::FMove> SprintMove;          // running flat out, round and round over City Sample's own run
-	float SprintAlpha = 0.f, SprintPhase = 0.f;
+	bool bPlayingUnder = false, bFadingUnder = false;          // (a jump: the weapon's hold goes on over it, so a gun stays up)
+	// going round and round over City Sample's own legs: running flat out, or walking or running with a gun aimed (and the one before it,
+	// blended away: they all start as the right foot comes down, so one phase does for both)
+	TSharedPtr<const SunsetMoves::FMove> SprintMove, OldSprint;
+	float SprintAlpha = 0.f, SprintPhase = 0.f, OldSprintShare = 0.f, LegsYaw = 0.f;
 };
 
 UCLASS(Transient, NotBlueprintable)
@@ -62,15 +65,19 @@ public:
 	TSharedPtr<const SunsetMoves::FMove> HoldPose;        // the weapon held (Hold_Pistol, ...): low and ready, or aimed
 	bool bHolding = false, bAimed = false;
 	float AimPitch = 0.f, AimYaw = 0.f;                   // (radians: up, and to the right of the way the body faces)
-	TSharedPtr<const SunsetMoves::FMove> Sprint;          // running flat out (Run_Sprint)
+	TSharedPtr<const SunsetMoves::FMove> Sprint;          // running flat out (Run_Sprint), or on the move with a gun aimed (Run_Shoot, Walk_Shoot)
 	bool bSprinting = false;
 	float GroundSpeed = 0.f;                              // (cm a second)
+	float GoingWay = 0.f;                                 // (radians to the right of the way the body faces: which way it goes, with a gun aimed)
+	float SlowestRound = 1.45f, FastestRound = 2.4f;      // (times round a second)
 
-	void PlayMove(const TSharedPtr<const SunsetMoves::FMove>& NewMove, float Speed);
+	// (bUnder: under the weapon's hold, which goes on over it: a jump)
+	void PlayMove(const TSharedPtr<const SunsetMoves::FMove>& NewMove, float Speed, bool bUnder = false);
 	void Recoil(float Strength);
 
 	// read by the director
 	bool bMoving = false, bWholeBody = false;            // a move is playing (with the whole body)
+	bool bUnderHold = false;                              // (and it is under the weapon's hold)
 	float MoveLeft = 0.f;                                 // (seconds)
 	bool bHoldShown = false;                              // the gun pose is not all blended away yet
 	bool bSprintShown = false;                            // (nor the sprint)
@@ -79,6 +86,7 @@ public:
 	// (handed to the proxy)
 	TSharedPtr<const SunsetMoves::FMove> PendingMove;
 	float PendingSpeed = 1.f, PendingRecoil = 0.f;
+	bool bPendingUnder = false;
 	TArray<FTransform> TakeOver;
 
 protected:

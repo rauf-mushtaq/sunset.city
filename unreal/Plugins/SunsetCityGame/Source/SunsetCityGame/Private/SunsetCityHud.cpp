@@ -307,7 +307,7 @@ int32 SSunsetCityHud::OnPaint(const FPaintArgs& Args, const FGeometry& G, const 
 			TEXT("Sunset City's controls (City Sample's own: WASD or the left stick to move, the mouse or the right stick to look, its car door and drone keys)"),
 			TEXT("1 pistol   2 submachine gun   3 shotgun   4 rocket launcher   5 knife   0 or ` fists        Next / previous weapon: ") + L(ESunsetAct::NextWeapon) + TEXT("  /  ") + L(ESunsetAct::PrevWeapon),
 			TEXT("Shoot: ") + L(ESunsetAct::Fire) + TEXT("        Aim: ") + L(ESunsetAct::Aim) + TEXT("        Reload: ") + L(ESunsetAct::Reload) + TEXT("        Kick: ") + L(ESunsetAct::Kick),
-			TEXT("Grenade: ") + L(ESunsetAct::Grenade) + TEXT("        Duck: ") + L(ESunsetAct::Duck) + TEXT("        Hostage: ") + L(ESunsetAct::Hostage),
+			TEXT("Grenade: ") + L(ESunsetAct::Grenade) + TEXT("        Duck: ") + L(ESunsetAct::Duck) + TEXT("        Hostage: ") + L(ESunsetAct::Hostage) + TEXT("        Jump, climb over, or aiming on the move, roll: ") + L(ESunsetAct::Jump),
 			TEXT("At a building: ") + L(ESunsetAct::HoldUp) + TEXT(" (fists: go in, or buy; a gun out: hold it up)        Graphics: ") + L(ESunsetAct::Graphics) + TEXT("        This: ") + L(ESunsetAct::Help),
 			TEXT("Jobs, and a taxi to the beach or the desert: ") + L(ESunsetAct::Jobs) + TEXT("        Mark a waypoint where you look: ") + L(ESunsetAct::Mark) + TEXT("        Radio (in a car): ") + L(ESunsetAct::Radio),
 			TEXT("People (be anyone you have seen in the street): ") + L(ESunsetAct::People),

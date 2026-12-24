@@ -211,6 +211,30 @@ static void Reading()
 	      std::fabs(SampleRound(M, 1.25).Lift - Sample(M, 0.25 * M.Length()).Lift) < 1e-9 &&
 	      std::fabs(SampleRound(M, -0.25).Lift - Sample(M, 0.75 * M.Length()).Lift) < 1e-9);
 	Check("any other move does not go round", ParseMove(MoveText(2), M, Why) && !M.bLoop && M.Stride == 0.0, Why);
+
+	// a roll: how far along at each frame, and so how fast
+	Check("a roll is read with how far it goes", ParseMove(MoveText(3, "travel 0 0.1 0.4\n"), M, Why) && M.Travel.size() == 3, Why);
+	Check("and goes as fast as from one frame to the next, not at all once over",
+	      std::fabs(TravelRate(M, 0.5 / 30.0) - 3.0) < 1e-9 && std::fabs(TravelRate(M, 1.5 / 30.0) - 9.0) < 1e-9 && TravelRate(M, 1.0) == 0.0 && TravelRate(M, -1.0) == 0.0);
+	Check("a roll with a frame's travel missing is not read", !ParseMove(MoveText(3, "travel 0 0.1\n"), M, Why) && Why.find("travel") != std::string::npos, Why);
+
+	// when a blow lands: as the file says, else as the fist gets furthest forward
+	Check("blows land when the file says", ParseMove(MoveText(3, "blows 0.2 0.55\n"), M, Why) && Strikes(M, false).size() == 2 && Strikes(M, false)[1] == 0.55, Why);
+	FMove Jab;
+	Jab.Frames.resize(31);
+	for (int K = 0; K <= 30; ++K)
+	{
+		FFrame& F = Jab.Frames[size_t(K)];
+		for (int P = 0; P < NumParts; ++P) { F.First[P] = Make(0, 0, -1); F.Second[P] = Make(1, 0, 0); }
+		F.First[Chest] = Make(1, 0, 0); F.Second[Chest] = Make(0, 0, 1);
+		const double Out = std::fmax(0.0, 1.0 - std::fabs(double(K) - 12.0) / 6.0);          // (the left arm out and back, straight at the 12th frame)
+		F.First[UpperArmL] = F.First[LowerArmL] = Unit(Make(Out, 0, Out - 1.0), Make(1, 0, 0));
+		F.First[ThighR] = F.First[CalfR] = K >= 20 && K <= 22 ? Make(1, 0, 0) : Make(0, 0, -1);
+	}
+	Check("else as the fist gets furthest forward, once", Strikes(Jab, false).size() == 1 && std::fabs(Strikes(Jab, false)[0] - 0.4) < 0.02, std::to_string(Strikes(Jab, false)[0]));
+	Check("and a kick as the foot does", Strikes(Jab, true).size() == 1 && std::fabs(Strikes(Jab, true)[0] - 21.0 / 30.0) < 0.05, std::to_string(Strikes(Jab, true)[0]));
+	const FFrame Between = Mix(Jab.Frames[0], Jab.Frames[12], 1.0);
+	Check("one frame mixed all the way into another is that other", Length(Between.First[UpperArmL] - Jab.Frames[12].First[UpperArmL]) < 1e-9);
 }
 
 static void Posing()
@@ -513,6 +537,19 @@ static void Shipped(const std::string& Dir, const std::vector<std::string>& File
 		}
 		Check((F + ": every frame poses (no joint lost, no bone stretched" + (M.Mode == EMode::Full ? ", a foot on the floor)" : ")")).c_str(),
 		      bFinite && bFloor && Stretch < 0.01, std::to_string(Stretch) + " cm");
+		// a punch, a kick, the knife: its blows land while it plays, not in its first moment or as it ends, and never two at once
+		if (F.rfind("Punch_", 0) == 0 || F.rfind("Kick_", 0) == 0 || F.rfind("Stab_", 0) == 0)
+		{
+			const std::vector<double> At = Strikes(M, F[0] == 'K');
+			bool bGood = !At.empty();
+			std::string Said;
+			for (size_t K = 0; K < At.size(); ++K)
+			{
+				bGood = bGood && At[K] > 0.08 && At[K] < M.Length() * 0.85 && (K == 0 || At[K] - At[K - 1] > 0.12);
+				Said += std::to_string(At[K]) + " ";
+			}
+			Check((F + ": its blows land while it plays").c_str(), bGood, Said + "of " + std::to_string(M.Length()));
+		}
 		// a cycle ends where it starts
 		if (M.bLoop)
 		{
@@ -528,7 +565,8 @@ static void Shipped(const std::string& Dir, const std::vector<std::string>& File
 			// (flat out, from a clip of someone really running: a foot is down for two or three frames and goes back faster and faster as it
 			// pushes off, so there it is how it goes back over all of them that must be about as fast as the floor)
 			const bool bFlatOut = Speed > 700.0;
-			const double Near = bFlatOut ? 6.0 : 0.4, Allowed = bFlatOut ? 0.4 * Speed / M.Fps : 1.0;
+			// (else: within a centimetre a frame, or a quarter of how far the floor goes in one, as the foot pushes off)
+			const double Near = bFlatOut ? 6.0 : 0.4, Allowed = bFlatOut ? 0.4 * Speed / M.Fps : std::fmax(1.0, 0.25 * Speed / M.Fps);
 			double Slide = 0.0, All = 0.0;
 			int Planted = 0;
 			std::vector<FPose> Poses(M.Frames.size());
@@ -540,13 +578,17 @@ static void Shipped(const std::string& Dir, const std::vector<std::string>& File
 			for (size_t K = 0; K + 1 < M.Frames.size(); ++K)
 			{
 				// (the ball of the foot, while it is on the floor: the foot flat, or rolling over it; not the heel, which is no bone)
+				auto Up = [&](int Side, size_t At) { return Dot(Poses[At].At(Rig.BallBone[Side]), Rig.Up) - Dot(Rig.At(Rig.BallBone[Side]), Rig.Up); };
+				auto Along = [&](int Side, size_t At) { return Dot(Poses[At].At(Rig.BallBone[Side]), Rig.Fwd) + Speed * double(At) / M.Fps; };
 				for (int S = 0; S < 2; ++S)
 				{
 					const int Ball = Rig.BallBone[S];
-					auto Up = [&](size_t At) { return Dot(Poses[At].At(Ball), Rig.Up) - Dot(Rig.At(Ball), Rig.Up); };
-					if (Ball < 0 || Up(K) > Near || Up(K + 1) > Near || M.Frames[K].Lift > 0.0 || M.Frames[K + 1].Lift > 0.0) continue;
-					const double Was = Dot(Poses[K].At(Ball), Rig.Fwd) + Speed * double(K) / M.Fps;
-					const double Now = Dot(Poses[K + 1].At(Ball), Rig.Fwd) + Speed * double(K + 1) / M.Fps;
+					if (Ball < 0 || Up(S, K) > Near || Up(S, K + 1) > Near || M.Frames[K].Lift > 0.0 || M.Frames[K + 1].Lift > 0.0) continue;
+					const double Was = Along(S, K), Now = Along(S, K + 1);
+					// (a foot on its way up, skimming the floor, once the other has come down in front of it and stands still)
+					const int O = 1 - S;
+					if (!bFlatOut && Now > Was && Rig.BallBone[O] >= 0 && Up(O, K) < 1.5 && Up(O, K + 1) < 1.5 && Along(O, K) > Was
+						&& std::fabs(Along(O, K + 1) - Along(O, K)) < 0.5) continue;
 					All += Now - Was;
 					Slide = std::fmax(Slide, std::fabs(Now - Was));
 					++Planted;

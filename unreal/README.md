@@ -147,7 +147,20 @@ Every move on you is a text file in the plugin's `Moves` folder: which way each 
 | `Idle_Stand`, `Walk_Street`, `Run_Jog` | How the police officers, the clerks and the teller stand, walk and run: cycles that go round (the last frame is the first), the walk and the run played at the speed they move so their feet do not slide, turned to a side or played backwards when they step sideways or back. |
 | `Idle_Counter`, `HandsUp_Scared` | A clerk or teller at the till, leaning on the counter now and then; hands up, trembling, while the till is emptied. |
 
-**From animation clips** (`tools/clip_to_move.py`): `Run_Sprint` is a motion-captured sprint, from the animation library of Higgsfield's 3D rigging, put on a plain figure made for it. You run like that when you run flat out (with a gun out too, but not while aiming), and so do the police when they are after you. The tool takes any rigged figure's `.glb` with an animation in it, keeps only which way each part of the body points, cuts the part wanted, and for a run works out the stride so that the feet do not slide.
+**From animation clips** (`tools/clip_to_move.py`): motion-captured clips from the animation library of Higgsfield's 3D rigging, put on a plain figure made for it. The tool takes any rigged figure's `.glb` with an animation in it, keeps only which way each part of the body points (nothing of the figure), and writes a move file that fits any character.
+
+| Moves | What they are |
+|---|---|
+| `Punch_JabGuard`, `Punch_LeadHook`, `Punch_Rising`, `Punch_Elbow`, `Punch_Combo` | A jab, a hook, an uppercut, an elbow, and several punches one after another, each of which lands. Picked among with the ones above. |
+| `Kick_High`, `Kick_Spin`, `Kick_Spartan`, `Kick_StepKnee` | A high kick, a jumping kick spinning right round, a front kick with the sole, a step in and a knee. |
+| `Leap_Up`, `Leap_Run` | Jumping: from standing, and on the run. A gun stays up while you do. |
+| `Vault_Over` | Over something low, a hand on it, or up onto it if it is wide: anything from knee to chest high with room to land beyond. |
+| `Roll_Front`, `Dive_Roll` | Away from trouble: jump while you aim (or duck) and move, and you roll; at a run, you dive into it. You are half as likely to be hit while it lasts. |
+| `Run_Shoot`, `Walk_Shoot` | The legs of someone running or walking with a gun up, turned whichever way you go: while you aim and move. |
+| `EquipPistol_QuickDraw` | The pistol snatched from the hip. |
+| `Run_Sprint` | Running flat out (with a gun out too, but not while aiming); the police run like that when they are after you. |
+
+A punch, a kick or the knife hurts when the fist, the foot or the blade gets there, not when the button is pressed: the game works out when from how far forward it reaches, or the file says (`blows`).
 
 **From videos** (`tools/video_to_move.py`): it finds the body in each frame with Google's MediaPipe pose tracker and keeps only which way each part points. Nothing of the picture is kept, and the frames it reads are deleted as it goes.
 
@@ -157,13 +170,13 @@ Every move on you is a text file in the plugin's `Moves` folder: which way each 
 | `Punch_Hook` | A punch, picked among with the ones above. |
 | `Stab_Lunge` | The knife: a step in and a lunge. |
 | `PistolAim` | A gun held by one hand, for a gun with no hold of its own. |
-| `Jump`, `SpinKick_1`, `SpinKick_2` | Kept but not used: City Sample has its own jump, and the spinning kicks lean over too far in places (the person was half out of the picture). |
+| `Jump`, `SpinKick_1`, `SpinKick_2` | Kept but not used: the jumps now come from the clips above, and the spinning kicks lean over too far in places (the person was half out of the picture). |
 
 The part of a name before `_` says what it is for: there is a choice of moves for `Kick`, `Punch` and `Stab` (not the same one twice running), so another kick only needs to be called `Kick_Something`. Names the game asks for: `Kick`, `Punch`, `Stab`, `Throw`, `Hit`, `EquipPistol`, `EquipRifle`, `EquipShotgun`, `EquipRocket`, `EquipKnife`, `ReloadPistol`, `ReloadRifle`, `ReloadShotgun`, `ReloadRocket`, `FireShotgun`, `FireRocket`, and the holds above by their full names (`RifleAim` and `PistolAim` stand in for a gun without one).
 
 How it plays: while a move plays or a weapon is out, your character's animation is Sunset City's own (`SunsetCityBodyAnim`). City Sample's animation keeps running underneath on a hidden copy of the body, so you still walk and run as before, and each move turns your character's own bones to point the way the move says. That is worked out from where the joints are, not from how the bones were set up, so the same move fits any of City Sample's people. A whole-body move (a punch, a kick, the knife) turns you to where the camera looks and keeps you standing until it is done; a draw, a reload, a shot or a throw moves only the upper body, so you can walk while it plays. The gun is put in your hand from the hand itself, the barrel along the knuckles, and the left hand is then reached onto the gun wherever the aim and the kick of the shot have put it (the arm bent to fit your character's own arm), except while a move has the arms. A new weapon's hold blends in over a quarter of a second. Lyra is no longer needed for any of this: its animations were made for Lyra's mannequin, and on City Sample's people they twisted the arms.
 
-A move file's lines: `move` (its name), `fps`, `mode` (`full` the whole body, `upper` the spine, head and arms over walking, `torso` the spine and head only, `hold` a weapon held: the first frame aimed, the second low and ready), `aim` (0 to 1: how far it turns to where the camera looks; a hold 1 unless it says), `ready` (a hold's ready frame: `right` the right arm only, `arms` both arms, `none` nothing, shown only while aiming), `lefthand` (where the left hand holds the gun: the palm's spot, then which way its knuckles and its index finger's side point, in the gun's own frame, x along the barrel, y right, z up, from the right palm), `frames`, `parts`, then one `f` line per frame.
+A move file's lines: `move` (its name), `fps`, `mode` (`full` the whole body, `upper` the spine, head and arms over walking, `torso` the spine and head only, `hold` a weapon held: the first frame aimed, the second low and ready), `aim` (0 to 1: how far it turns to where the camera looks; a hold 1 unless it says), `ready` (a hold's ready frame: `right` the right arm only, `arms` both arms, `none` nothing, shown only while aiming), `lefthand` (where the left hand holds the gun: the palm's spot, then which way its knuckles and its index finger's side point, in the gun's own frame, x along the barrel, y right, z up, from the right palm), `loop` and `stride` (a walk or a run: it goes round, and how far the body goes in one time round, in leg lengths), `travel` (a roll: how far forward it has gone at each frame, in leg lengths), `blows` (when each blow lands, in seconds), `frames`, `parts`, then one `f` line per frame.
 
 To change a made move or add one: edit `tools/make_moves_book.py` and run `python unreal/tools/make_moves.py` (it writes every move into the `Moves` folder; `--check` only says whether the files are up to date, as the tests do). `python unreal/tools/preview_moves.py some_folder Punch_Jab Hold_SMG` draws them as stick figures on a made-up body (needs g++ and `pip install matplotlib pillow`): a sheet of frames from the side (a hold from the front, the side and behind), and a GIF of each, the left hand's spot on the gun in green.
 
@@ -178,6 +191,7 @@ To film more: the whole body in the picture all the time, side-on or at an angle
 | Reload, kick, grenade | **R**, **Q**, **G** (Square, Circle, R1) |
 | Weapons | **1**-**5**, **0**; mouse wheel (d-pad left / right) |
 | Duck, hostage | **Left Ctrl**, **T** (R3, d-pad down) |
+| Jump, climb over something low; aiming on the move, roll | **Space** (Cross) |
 | At a building: go in (fists) or hold it up (a gun out); inside: use what you are standing at | **E** facing its door (d-pad up) |
 | Jobs and the taxi, waypoint, radio, PEOPLE | **J**, **B**, **N**, **P** (no controller buttons to start with: give them some in SETTINGS) |
 | Graphics preset | **F10** or **9** (or in SETTINGS) |

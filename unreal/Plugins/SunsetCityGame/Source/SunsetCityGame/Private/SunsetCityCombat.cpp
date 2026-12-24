@@ -3,8 +3,7 @@
 //
 // City Sample's crowd are drawn as cheap copies far away and become real actors (characters) near the camera: those are the people who can be hit.
 // Someone killed or knocked out falls as a ragdoll (their own physics body); a few people far off are not actors and cannot be hit.
-// There are no animations for punching or holding a gun yet (they come from the Lyra and Game Animation samples, later): the hits, tracers,
-// flashes, explosions and ragdolls are all there, the character does not swing.
+// How the player moves while doing it: SunsetCityBody.cpp (the moves) and SunsetCityJump.cpp (jumping, going over things, rolling).
 #include "SunsetCityDirector.h"
 #include "SunsetCitySynth.h"
 
@@ -110,6 +109,7 @@ void ASunsetCityDirector::CombatKeys(APlayerController* PC, float Real)
 
 	Cooldown = FMath::Max(0.f, Cooldown - Real);
 	MeleeCooldown = FMath::Max(0.f, MeleeCooldown - Real);
+	UpdateBlows(Real);
 	UpdateReload(Real);
 
 	// choosing a weapon: 1 to 5, 0 or ` for the fists, the mouse wheel or the d-pad to go through them
@@ -126,6 +126,7 @@ void ASunsetCityDirector::CombatKeys(APlayerController* PC, float Real)
 	if (bPress) PullTrigger(PC, false);
 	else if (bHeld) PullTrigger(PC, true);
 
+	if (Controls.Pressed(PC, ESunsetAct::Jump)) JumpKey(PC);
 	if (Controls.Pressed(PC, ESunsetAct::Kick)) Melee(true);
 	if (Controls.Pressed(PC, ESunsetAct::Reload)) StartReload();
 	if (Controls.Pressed(PC, ESunsetAct::Grenade)) ThrowGrenade();
@@ -292,16 +293,42 @@ void ASunsetCityDirector::Melee(bool bKick)
 	if (MeleeCooldown > 0.f || !bOnFoot || !PlayerPawn.Get()) return;
 	const bool bKnife = !bKick && Weapon == 5;
 	MeleeCooldown = bKick ? 0.7f : bKnife ? 0.45f : 0.35f;
-	PlayAction(bKick ? TEXT("Kick") : bKnife ? TEXT("Stab") : TEXT("Punch"), TEXT("Melee"));
+	const TCHAR* Which = bKick ? TEXT("Kick") : bKnife ? TEXT("Stab") : TEXT("Punch");
+	BlowIn.Reset();
+	if (PlayMove(Which)) BlowTimes(bKick, BlowIn);          // (each blow lands when the fist or the foot gets there)
+	else { PlayAction(Which, TEXT("Melee")); BlowIn.Add(0.f); }
+	bBlowKick = bKick;
+	bBlowKnife = bKnife;
+	BlowShare = BlowIn.Num() > 1 ? 0.6f : 1.f;
 
 	// the knife on a hostage
 	if (bKnife && Hostage.IsValid())
 	{
 		AActor* H = Hostage.Get();
 		HurtPerson(H, 200.f, PlayerPawn->GetActorForwardVector() * 150.f, H->GetActorLocation(), false);
+		BlowIn.Reset();
 		return;
 	}
+	UpdateBlows(0.f);
+}
 
+void ASunsetCityDirector::UpdateBlows(float Real)
+{
+	if (BlowIn.Num() == 0) return;
+	if (!bOnFoot || !PlayerPawn.Get() || CustodyKind != 0) { BlowIn.Reset(); return; }
+	int32 Landed = 0;
+	for (int32 i = BlowIn.Num() - 1; i >= 0; --i)
+	{
+		BlowIn[i] -= Real;
+		if (BlowIn[i] <= 0.f) { BlowIn.RemoveAt(i); ++Landed; }
+	}
+	for (int32 i = 0; i < Landed; ++i) Blow();
+}
+
+// A fist, a foot or the blade gets there: whoever is in front of it is hurt.
+void ASunsetCityDirector::Blow()
+{
+	const bool bKick = bBlowKick, bKnife = bBlowKnife;
 	FVector F = CamRot.Vector();
 	F.Z = 0.f;
 	F = F.GetSafeNormal();
@@ -322,7 +349,7 @@ void ASunsetCityDirector::Melee(bool bKick)
 		AActor* Who = H.GetActor();
 		if (IsPerson(Who))
 		{
-			const float Dmg = bKnife ? 70.f : (bKick ? 40.f : 26.f) * (1.f + 0.08f * float(GymStrength));          // (stronger from the gym)
+			const float Dmg = bKnife ? 70.f : (bKick ? 40.f : 26.f) * BlowShare * (1.f + 0.08f * float(GymStrength));          // (stronger from the gym)
 			const FVector Push = F * (bKick ? 420.f : 220.f) + FVector(0, 0, bKick ? 120.f : 40.f);
 			HurtPerson(Who, Dmg, Push, H.ImpactPoint, !bKnife);
 			if (PlayerGun) PlayerGun->Bang(0.15f);
@@ -474,7 +501,7 @@ void ASunsetCityDirector::UpdatePeople(float Dt)
 		const FVector From = HandOf(A, L + FVector(0, 0, 50)) + (PlayerEye - L).GetSafeNormal() * 30.f;
 		if (!Clear(From, PlayerEye, A, PlayerPawn.Get())) continue;          // (never through a wall)
 		float Chance = 0.32f * (1.f - FMath::Clamp(Dist / 4500.f, 0.f, 0.8f));
-		if (bDucking) Chance *= 0.5f;
+		if (bDucking || bRolling) Chance *= 0.5f;
 		if (PlayerVel.Size() > 400.f) Chance *= 0.7f;
 		const bool bHits = FMath::FRand() < Chance;
 		FVector End = PlayerEye - FVector(0, 0, 30);

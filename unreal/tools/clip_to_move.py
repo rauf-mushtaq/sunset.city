@@ -10,7 +10,13 @@ City move file (Plugins/SunsetCityGame/Moves/<Name>.txt), the same kind video_to
         --speed 1.2               that many times as fast
         --loop                    it goes round (a run): the last frame leads into the first, it starts as the right foot comes down (so that
                                   a walk, a run and a sprint can be mixed), and the stride is worked out
+        --even                    with --loop: the ground goes by at one speed all the way round (a careful walk, that speeds up and slows down
+                                  with each step, slides otherwise: the game moves the body evenly)
         --air                     the feet leave the floor (a jump): keep how high
+        --hop 0.5 1.1             the game itself takes the body up between these times of the clip (a real jump): the clip's own rise is taken
+                                  out, and only how high the feet are drawn up is kept
+        --travel                  the game moves the body along as the clip did (a roll): keep how far forward it has gone at each frame
+        --blows 0.2 0.6           when each blow lands, in seconds of the move (else the game works it out from how far the fist or foot reaches)
         --blend 4                 the first and last frames ease in from and out to a standing pose, over that many frames
         --note "..."              a few words for the file's first line
 
@@ -237,6 +243,35 @@ def measure(clip, t):
     return out
 
 
+def even(clip, t0, t1, n):
+    """n times from t0 to t1 between which the ground goes by equally far each, as the feet on it say; and how far it goes by in all."""
+    fine = max(120, 8 * n)
+    at = [measure(clip, t0 + (t1 - t0) * k / fine)['at'] for k in range(fine)]
+    floor = {q: min(min(m['foot_' + q][1], m['toe_' + q][1]) for m in at) for q in 'lr'}
+    rate = []
+    for k in range(fine):
+        now, after = at[k], at[(k + 1) % fine]
+        gone, whole = 0.0, 1e-9
+        for q in 'lr':
+            up = min(now['foot_' + q][1], now['toe_' + q][1]) - floor[q]
+            w = math.exp(-(up / 0.012) ** 2) + 1e-6          # (the foot that is on the floor says; both, while both are)
+            gone += w * (sub(now['toe_' + q], now['hips'])[2] - sub(after['toe_' + q], after['hips'])[2])
+            whole += w
+        rate.append(gone / whole)
+    middle = sorted(rate)[fine // 2]
+    rate = [min(2.5 * middle, max(0.35 * middle, r)) for r in rate]
+    span = max(1, fine // 40)
+    rate = [sum(rate[(k + j) % fine] for j in range(-span, span + 1)) / (2 * span + 1) for k in range(fine)]
+    total, times, gone, k = sum(rate), [], 0.0, 0
+    for i in range(n):
+        want = total * i / n
+        while gone + rate[k] <= want:
+            gone += rate[k]
+            k += 1
+        times.append(t0 + (t1 - t0) * (k + (want - gone) / rate[k]) / fine)
+    return times, total
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument('clip')
@@ -248,7 +283,11 @@ def main():
     ap.add_argument('--turn', type=float, default=0.0)
     ap.add_argument('--speed', type=float, default=1.0)
     ap.add_argument('--loop', action='store_true')
+    ap.add_argument('--even', action='store_true')
     ap.add_argument('--air', action='store_true')
+    ap.add_argument('--hop', type=float, nargs=2)
+    ap.add_argument('--travel', action='store_true')
+    ap.add_argument('--blows', type=float, nargs='+')
     ap.add_argument('--blend', type=int, default=0)
     ap.add_argument('--note', default='')
     ap.add_argument('--out', default=OUT)
@@ -273,7 +312,8 @@ def main():
         return 0
     t0, t1 = clip.start + a.start, clip.start + (a.end if a.end > 0 else long)
     n = max(1, int(round((t1 - t0) / a.speed * FPS)))
-    frames = [measure(clip, t0 + (t1 - t0) * k / n) for k in range(n if a.loop else n + 1)]
+    times, paced = even(clip, t0, t1, n) if a.loop and a.even else ([t0 + (t1 - t0) * k / n for k in range(n if a.loop else n + 1)], 0.0)
+    frames = [measure(clip, t) for t in times]
     stride = 1.0
     if a.loop:
         # when each foot is on the floor: near its own lowest (a clip put on another body floats a little, or sinks, so its floor is not ours)
@@ -290,7 +330,7 @@ def main():
                       - sub(frames[(k + 1) % n]['at']['toe_' + q], frames[(k + 1) % n]['at']['hips'])[2]
                       for q in 'lr' for k in range(n) if down[q][k] and down[q][(k + 1) % n])
         if back:
-            stride = back[len(back) // 2] * n
+            stride = paced or back[len(back) // 2] * n
         # off the floor only between one foot and the other: as far as the clip has it over a line from the one to the other
         held = [k for k in range(n) if down['l'][k] or down['r'][k]] or [0]
         raised = [m['low'] for m in frames]
@@ -310,6 +350,14 @@ def main():
     rows = [[(put(m[q][0]), put(m[q][1]) if m[q][1] else None) for q in PARTS] for m in frames]
     floor = 0.0 if a.loop else sorted(m['low'] for m in frames)[len(frames) // 10]          # (a jump: the floor is where the feet are lowest, but for a frame or two)
     lifts = [m['low'] - floor if m['low'] - floor > (0.0 if a.loop else 0.04) and (a.air or a.loop) else 0.0 for m in frames]
+    if a.hop:
+        # the game itself takes the body up and down between these two times (the clip's own): the hips' rise over the line from the one to the
+        # other is taken out, and what is left is how high the feet are drawn up
+        hips = [m['at']['hips'][1] for m in frames]
+        i0, i1 = [min(len(frames) - 1, max(0, int(round((clip.start + t - t0) / (t1 - t0) * n)))) for t in a.hop]
+        for k in range(i0, i1 + 1):
+            line = hips[i0] + (hips[i1] - hips[i0]) * (k - i0) / float(max(1, i1 - i0))
+            lifts[k] = frames[k]['low'] - floor - (hips[k] - line)
     if a.blend:
         stand = [((1, 0, 0), (0, 0, 1)), ((1, 0, 0), (0, 0, 1)), ((1, 0, 0), (0, 0, 1))]
         for sign in (-1, 1):
@@ -332,6 +380,11 @@ def main():
     if a.loop:
         lines.append('loop 1')
         lines.append('stride %.4f' % stride)
+    if a.blows:
+        lines.append('blows ' + ' '.join('%.2f' % t for t in a.blows))
+    if a.travel:
+        gone = [put(m['at']['hips'])[0] for m in frames]
+        lines.append('travel ' + ' '.join('%.3f' % (x - gone[0]) for x in gone))
     lines.append('frames %d' % len(rows))
     lines.append('parts ' + ' '.join(PARTS))
     for up, row in zip(lifts, rows):

@@ -1246,7 +1246,7 @@ void ASunsetCityDirector::CopShoots(FSunsetCop& Cop)
 	}
 	Tracer(From, End, false);
 	if (Cop.Gun) Cop.Gun->Bang(0.9f);
-	if (bHits) Hurt((bInCar ? 4.f : 7.f) * (bDucking ? 0.5f : 1.f));
+	if (bHits) Hurt((bInCar ? 4.f : 7.f) * (bDucking || bRolling ? 0.5f : 1.f));
 }
 
 void ASunsetCityDirector::WreckCop(FSunsetCop& Cop)

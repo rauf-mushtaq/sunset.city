@@ -309,6 +309,8 @@ private:
 	void PullTrigger(APlayerController* PC, bool bHeld);
 	void FireGun(APlayerController* PC);
 	void Melee(bool bKick);
+	void Blow();
+	void UpdateBlows(float Real);
 	void StartReload();
 	void UpdateReload(float Real);
 	void ThrowGrenade();
@@ -353,6 +355,7 @@ private:
 	// kicks, the knife, each weapon held, aimed, drawn, fired and reloaded, grenades thrown, hits taken
 	void LoadMoves();
 	bool PlayMove(const TCHAR* Group, float Seconds = 0.f);
+	void BlowTimes(bool bFeet, TArray<float>& Out) const;          // (when the move just played lands its blows)
 	void UpdateBody(float Dt);
 	USunsetBodyAnim* BodyAnim() const;
 	USunsetBodyAnim* StartBody();
@@ -361,6 +364,12 @@ private:
 	void BodyShot(float Strength);
 	bool PlayerCanUse(const UAnimSequenceBase* Anim) const;
 	bool GunGrip(USkeletalMeshComponent* Hand, const USkeletalMesh* Gun, float Ahead, FTransform& Out) const;
+
+	// jumping, over things, rolling and diving (SunsetCityJump.cpp)
+	void JumpKey(APlayerController* PC);
+	bool StartVault(APlayerController* PC, ACharacter* C, const FVector& Way);
+	bool PlayByName(const TCHAR* MoveName, float Rate, bool bUnder);
+	void UpdateGoing(float Dt);
 
 	// police on foot (SunsetCityOfficers.cpp): out of a car that has stopped near you; at one star they come to arrest you, from two they shoot
 	void UpdateOfficers(float Dt);
@@ -595,6 +604,17 @@ private:
 	int32 Spare[6] = { 0, -1, 180, 36, 4, 0 };
 	int32 Grenades = 4;
 	float MeleeCooldown = 0.f;
+	TArray<float> BlowIn;                        // (a punch or a kick under way: how long until each of its blows lands)
+	bool bBlowKick = false, bBlowKnife = false;
+	float BlowShare = 1.f;
+	// a roll or a dive under way (its move's name, how far into it, which way, and how fast it left the floor), and going over something
+	FString GoingName;
+	float GoingTime = 0.f, GoingKeep = 0.f;
+	FVector GoingWay = FVector(1.0, 0.0, 0.0);
+	bool bRolling = false;                       // (harder to hit)
+	float VaultTime = -1.f, VaultLong = 0.55f, VaultRise = 0.f;
+	FVector VaultFrom = FVector::ZeroVector, VaultTo = FVector::ZeroVector;
+	TWeakObjectPtr<ACharacter> VaultWho;
 	// what is kept between games (ammunition and grenades; the money and the gun in hand are saved as they change): SaveProgress, every few seconds if it changed
 	void LoadProgress();
 	void SaveProgress();

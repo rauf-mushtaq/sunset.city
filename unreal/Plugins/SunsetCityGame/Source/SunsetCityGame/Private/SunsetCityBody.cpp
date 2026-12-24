@@ -6,7 +6,7 @@
 // knife, EquipShotgun_Back the shotgun drawn, ReloadPistol_Mag the pistol reloaded, FireShotgun_Pump the shotgun fired, Throw_Lob a
 // grenade, Hit_Gut a hit taken. Hold_Pistol, Hold_SMG, Hold_Shotgun, Hold_Rocket, Hold_Knife and Hold_Fists are each weapon held: low and
 // ready, and raised where the camera looks while aiming or shooting, the left hand kept on the gun; Run_Sprint goes round and round while
-// you run flat out; Hold_HostagePistol and the others,
+// you run flat out, Run_Shoot and Walk_Shoot while you move with a gun aimed (the legs; the hold goes on over them); Hold_HostagePistol and the others,
 // someone held in front as a shield. (PistolAim and RifleAim, a single pose, are used for a gun with no hold of its own.)
 //
 // While one plays, or a gun is in hand, the player's animation is Sunset City's body animation: City Sample's own animation goes on
@@ -206,6 +206,15 @@ bool ASunsetCityDirector::PlayMove(const TCHAR* Group, float Seconds)
 	return true;
 }
 
+// When the blows of the move just played land, in seconds from its start.
+void ASunsetCityDirector::BlowTimes(bool bFeet, TArray<float>& Out) const
+{
+	Out.Reset();
+	const TSharedPtr<const SunsetMoves::FMove> Playing = MoveBook.IsValid() ? MoveBook->Find(LastMove) : TSharedPtr<const SunsetMoves::FMove>();
+	if (Playing.IsValid()) for (const double Lands : SunsetMoves::Strikes(*Playing, bFeet)) Out.Add(float(Lands));
+	if (Out.Num() == 0) Out.Add(0.f);
+}
+
 // A shot: the gun comes up where the camera looks for a moment, and kicks.
 void ASunsetCityDirector::BodyShot(float Strength)
 {
@@ -216,6 +225,7 @@ void ASunsetCityDirector::BodyShot(float Strength)
 void ASunsetCityDirector::UpdateBody(float Dt)
 {
 	AimLinger = FMath::Max(0.f, AimLinger - Dt);
+	UpdateGoing(Dt);          // (over something, or along with a roll: SunsetCityJump.cpp)
 	ACharacter* C = Cast<ACharacter>(PlayerPawn.Get());
 	USunsetBodyAnim* A = BodyAnim();
 	if (BodyChar.IsValid() && (BodyChar.Get() != C || !A)) { EndBody(); A = nullptr; }          // (another character, or its animation changed)
@@ -241,11 +251,20 @@ void ASunsetCityDirector::UpdateBody(float Dt)
 	const TSharedPtr<const SunsetMoves::FMove> Flat = MoveBook->Find(TEXT("Run_Sprint"));
 	const bool bSprint = Flat.IsValid() && !bAim && !Hostage.IsValid() && Moving && Moving->IsMovingOnGround()
 		&& Fast > (A && A->bSprinting ? 400.f : 460.f) && FVector::DotProduct(Going.GetSafeNormal2D(), C->GetActorForwardVector()) > 0.6;
+	// on the move with a gun aimed, which way you like: the legs of someone walking or running with a gun up, turned the way you go
+	const TSharedPtr<const SunsetMoves::FMove> RunAimed = MoveBook->Find(TEXT("Run_Shoot")), WalkAimed = MoveBook->Find(TEXT("Walk_Shoot"));
+	const bool bAimGoing = bAim && W >= 1 && W <= 4 && Hold.IsValid() && RunAimed.IsValid() && WalkAimed.IsValid() && !Hostage.IsValid() && !bDucking
+		&& Moving && Moving->IsMovingOnGround() && Fast > (A && A->bSprinting ? 50.f : 80.f);
 	if (!A && (bShow || bSprint)) A = StartBody();
 	if (!A) return;
-	A->Sprint = Flat;
-	A->bSprinting = bSprint;
+	const bool bAimRun = bAimGoing && Fast > (A->Sprint == RunAimed ? 180.f : 215.f);
+	if (bSprint) A->Sprint = Flat;
+	else if (bAimGoing) A->Sprint = bAimRun ? RunAimed : WalkAimed;
+	A->bSprinting = bSprint || bAimGoing;
 	A->GroundSpeed = Fast;
+	A->GoingWay = bAimGoing ? float(FMath::DegreesToRadians(FRotator::NormalizeAxis(Going.Rotation().Yaw - C->GetActorRotation().Yaw))) : 0.f;
+	A->SlowestRound = bAimGoing ? 0.3f : 1.45f;
+	A->FastestRound = bAimRun ? 2.8f : 2.4f;
 
 	if (Hold.IsValid()) A->HoldPose = Hold;
 	A->bHolding = bShow;
@@ -255,7 +274,7 @@ void ASunsetCityDirector::UpdateBody(float Dt)
 	const float Across = FMath::Clamp(float(FRotator::NormalizeAxis(CamRot.Yaw - C->GetActorRotation().Yaw)), -75.f, 75.f);
 	A->AimPitch = FMath::DegreesToRadians(Up);
 	A->AimYaw = FMath::DegreesToRadians(Across);
-	FaceCamera(C, bAim && !A->bWholeBody);
+	FaceCamera(C, bAim && (!A->bWholeBody || A->bUnderHold));
 
 	// the feet free again when a whole-body move is over
 	if (bBodyStill && !A->bWholeBody)
@@ -264,7 +283,7 @@ void ASunsetCityDirector::UpdateBody(float Dt)
 		if (APlayerController* PC = GetWorld()->GetFirstPlayerController()) PC->SetIgnoreMoveInput(false);
 	}
 	// nothing held and nothing playing: City Sample's own animation back
-	if (!bShow && !bSprint && !A->IsBusy()) EndBody();
+	if (!bShow && !A->bSprinting && !A->IsBusy()) EndBody();
 }
 
 // Where this character's right hand holds a gun, worked out from the hand itself (its knuckles): the gun's barrel along the hand, its top
