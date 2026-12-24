@@ -51,7 +51,7 @@ try {
   await P.evaluate(() => { const g = window.__game; g.game.noWanted = 0; g.car.vx = g.car.vz = 0; g.crime(0.3, 'break'); });
   r = await until(P, "g.stop.state === 'signal'", 90);
   const gn = await P.evaluate(() => { const g = window.__game; g.stop.t = 16; for (let i = 0; i < 10; i++) g.tick(1 / 30); const before = { solo: g.police.solo, cops: g.police.cops.length }; g.crime(1, 'gun'); for (let i = 0; i < 30; i++) g.tick(1 / 30); return { before, solo: g.police.solo, cops: g.police.cops.filter(c => !c.wreck).length, chase: !!g.game.chaseOn }; });
-  check('one patrol car after you, then shots fired: every unit comes', r.ok && gn.before.solo && gn.before.cops === 1 && !gn.solo && gn.chase && gn.cops >= 4, JSON.stringify(gn));
+  check('one patrol car after you, then shots fired: every unit comes', r.ok && gn.before.solo && gn.before.cops === 1 && !gn.solo && gn.chase && gn.cops >= 4, JSON.stringify({ r, ...gn }));
   await P.evaluate(() => { const g = window.__game; g.endChase(); g.game.noWanted = 0; g.tick(1 / 60); });
 
   console.log('police cars outside the stations');
