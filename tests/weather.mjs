@@ -4,7 +4,7 @@
 import { check, open, step, finish } from './lib.mjs';
 
 try {
-  const { page: P, logs } = await open({ init: () => { try { localStorage.setItem('sunsetcity.v1', JSON.stringify({ quality: 'low', renderScale: 0.75 })); } catch (e) { /* private mode */ } } });
+  const { page: P, logs } = await open({ init: () => { try { localStorage.setItem('sunsetcity.v1', JSON.stringify({ quality: 'low', renderScale: 0.75, streets: 'dry' })); } catch (e) { /* private mode */ } } });
   await P.click('button[data-m="free"]');
   await P.waitForFunction(() => window.__game.game.state === 'free', null, { timeout: 60000 });
   await step(P, 30);
@@ -20,6 +20,11 @@ try {
   await tick(30 * 200); const r3 = await state();
   check('rain wets the streets within half a minute (the tarmac glossy) and washes the dust off the cars', d0.wet === 0 && r1.wet > 0.95 && r1.rough < 0.5 && r1.dust < d0.dust, JSON.stringify({ d0, r1 }));
   check('after the rain the streets dry slowly: still wet a minute later, dry a few minutes after that', r2.wet > 0.6 && r2.wet < 0.95 && r3.wet < 0.05 && r3.rough > 0.75, JSON.stringify({ r2, r3 }));
+
+  // Settings > Roads: wet (how the game comes) keeps them wet without any rain.
+  await P.evaluate(() => { const g = window.__game; g.settings.streets = 'wet'; g.applyWeather(); }); await tick(30 * 60); const r4 = await state();
+  await P.evaluate(() => { const g = window.__game; g.settings.streets = 'dry'; g.applyWeather(); }); await tick(30 * 200); const r5 = await state();
+  check('with Roads set to Wet the streets stay wet without rain, and Dry dries them again', r4.wet > 0.8 && r5.wet < 0.05, JSON.stringify({ r4, r5 }));
 
   console.log('mud and tyre tracks');
   const m0 = await P.evaluate(async () => {

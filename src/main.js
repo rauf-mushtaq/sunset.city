@@ -552,7 +552,8 @@ function applyWeather() {
   const on = !!settings.rain;
   if (rain) rain.visible = on;
   if (city && city.mat) {
-    if (weather.wet < 0 || !on) applyWetness(wetWanted());
+    if (weather.wet < 0 || (!on && weather.roads !== settings.streets)) applyWetness(wetWanted());          // (at once when the setting is changed; when it stops raining they dry slowly: weatherStep)
+    weather.roads = settings.streets;
     WETNESS.damp.value = !TOD.wet && wetWanted() ? 1 : 0; WETNESS.rip.value = on ? 1 : 0;
   }
   if (scene.fog) scene.fog.density = TOD.fogDensity * (Q.haze ?? 1) * (on ? 1.7 : 1);
