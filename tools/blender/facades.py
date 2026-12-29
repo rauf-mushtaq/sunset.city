@@ -63,7 +63,7 @@ def bake(name):
     n = np.stack([nor[..., 0], nor[..., 2], np.maximum(-nor[..., 1], .05)], -1); n /= np.linalg.norm(n, axis=-1, keepdims=True)
     if neutral:
         l = col.mean(-1); mean = l[wal > .9].mean(); col = col * (1 - wal[..., None]) + (np.minimum(l / mean * .68, .96) * wal)[..., None]
-    else: col = col * (.2 / col[gls < .1].mean())
+    else: col = col * (.27 / col[gls < .1].mean())
     d = np.clip(1 - (pos[..., 1] + .03) / .3, 0, 1)
     s = lambda a: (np.clip(a, 0, 1) * 255 + .5).astype('uint8'); g = lambda a: s(np.clip(a, 0, 1) ** (1 / 2.2))
     print(name, 'normal means', n.reshape(-1, 3).mean(0), 'depth', d.min(), d.mean(), d.max(), 'rough', rgh.mean(), 'glass', gls.mean(), 'colour', col.reshape(-1, 3).mean(0))

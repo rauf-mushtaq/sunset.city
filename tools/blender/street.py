@@ -11,14 +11,14 @@ from mathutils import Vector, Matrix
 SRC, OUT = sys.argv[1], sys.argv[2]
 # name: (scan, the parts it is made of, triangles, texture size, how it is turned about the vertical in degrees, its height in metres or None)
 PIECES = {
-    'bin':      ('metal_trash_can', ['metal_trash_can', 'metal_trash_can_handle_left', 'metal_trash_can_handle_right', 'metal_trash_can_lid'], 1500, 512, 0, 1.0),
-    'binrust':  ('metal_trash_can', ['metal_trash_can_rust', 'metal_trash_can_rust_handle_left', 'metal_trash_can_rust_handle_right', 'metal_trash_can_rust_lid'], 1500, 512, 0, 1.0),
-    'trashbag': ('trashbag', None, 700, 512, 0, 0.62),
-    'cabinet':  ('utility_box_01', None, 700, 512, 0, 1.35),
-    'cabinet2': ('utility_box_02', None, 900, 512, 0, 1.3),
+    'bin':      ('metal_trash_can', ['metal_trash_can', 'metal_trash_can_handle_left', 'metal_trash_can_handle_right', 'metal_trash_can_lid'], 1100, 512, 0, 1.0),
+    'binrust':  ('metal_trash_can', ['metal_trash_can_rust', 'metal_trash_can_rust_handle_left', 'metal_trash_can_rust_handle_right', 'metal_trash_can_rust_lid'], 1100, 512, 0, 1.0),
+    'trashbag': ('trashbag', None, 420, 512, 0, 0.62),
+    'cabinet':  ('utility_box_01', None, 420, 512, 0, 1.35),
+    'cabinet2': ('utility_box_02', None, 520, 512, 0, 1.3),
     'planter':  ('planter_box_01', None, 700, 512, 0, 0.55),
-    'cafe':     ('outdoor_table_chair_set_01', None, 3200, 512, 0, None),
-    'manhole':  ('water_manhole_cover', None, 260, 512, 0, None),
+    'cafe':     ('outdoor_table_chair_set_01', None, 1800, 512, 0, None),
+    'manhole':  ('water_manhole_cover', None, 480, 512, 0, None),
 }
 want = sys.argv[3:] or [*PIECES, 'lamp', 'signal']
 
@@ -89,7 +89,7 @@ def build(name):
 def mesh(name, fn, *a, **k):
     getattr(bpy.ops.mesh, 'primitive_' + fn)(*a, **k); o = bpy.context.active_object; o.name = name; return o
 def tube(points, radii, sides=14):
-    c = bpy.data.curves.new('t', 'CURVE'); c.dimensions = '3D'; c.bevel_depth = 1; c.bevel_resolution = sides // 4 - 1; c.use_fill_caps = True; c.resolution_u = 7
+    c = bpy.data.curves.new('t', 'CURVE'); c.dimensions = '3D'; c.bevel_depth = 1; c.bevel_resolution = sides // 4 - 1; c.use_fill_caps = True; c.resolution_u = 3
     s = c.splines.new('NURBS'); s.points.add(len(points) - 1); s.use_endpoint_u = True; s.order_u = 3
     for p, q, r in zip(s.points, points, radii): p.co = (*q, 1); p.radius = r
     o = bpy.data.objects.new('t', c); bpy.context.scene.collection.objects.link(o); only(o); bpy.ops.object.convert(target='MESH'); return bpy.context.active_object
@@ -110,16 +110,16 @@ def finish(name, obs):
 STEEL, DARK, CAST = ((.34, .35, .36), .42, .85), ((.05, .052, .055), .5, .3), ((.42, .43, .44), .38, .7)
 def lamp():
     bpy.ops.wm.read_factory_settings(use_empty=True); obs = []
-    obs.append(paint(tube([(0, 0, .02), (0, 0, 3), (0, 0, 6), (0, 0, 8.2)], [.135, .115, .092, .075], 16), *STEEL))
+    obs.append(paint(tube([(0, 0, .02), (0, 0, 3), (0, 0, 6), (0, 0, 8.2)], [.135, .115, .092, .075], 12), *STEEL))
     obs.append(paint(soften(mesh('flange', 'cylinder_add', vertices=8, radius=.27, depth=.045, location=(0, 0, .0225), rotation=(0, 0, math.pi / 8)), .008), *STEEL))
     obs.append(paint(mesh('collar', 'cone_add', vertices=16, radius1=.19, radius2=.135, depth=.16, location=(0, 0, .12)), *STEEL))
     for k in range(4):
         a = math.pi / 4 + k * math.pi / 2; x, y = .2 * math.cos(a), .2 * math.sin(a)
         obs.append(paint(mesh('nut', 'cylinder_add', vertices=6, radius=.032, depth=.03, location=(x, y, .06)), *CAST)); obs.append(paint(mesh('bolt', 'cylinder_add', vertices=8, radius=.016, depth=.09, location=(x, y, .08)), *CAST))
     obs.append(paint(soften(mesh('hatch', 'cube_add', size=1, location=(0, -.128, .75), scale=(.1, .02, .26)), .006), *CAST))
-    obs.append(paint(tube([(0, 0, 7.55), (0, -.06, 8.35), (0, -.9, 8.62), (0, -2.45, 8.52)], [.055, .052, .046, .034], 12), *STEEL))                    # the arm, and the clamp it is held by
+    obs.append(paint(tube([(0, 0, 7.55), (0, -.06, 8.35), (0, -.9, 8.62), (0, -2.45, 8.52)], [.055, .052, .046, .034], 8), *STEEL))                    # the arm, and the clamp it is held by
     obs.append(paint(mesh('clamp', 'cylinder_add', vertices=14, radius=.1, depth=.3, location=(0, 0, 7.75)), *CAST))
-    h = mesh('lantern', 'uv_sphere_add', segments=20, ring_count=12, radius=1, location=(0, -2.86, 8.44), scale=(.17, .44, .13)); only(h); bpy.ops.object.transform_apply(location=False, rotation=False, scale=True)
+    h = mesh('lantern', 'uv_sphere_add', segments=16, ring_count=8, radius=1, location=(0, -2.86, 8.44), scale=(.17, .44, .13)); only(h); bpy.ops.object.transform_apply(location=False, rotation=False, scale=True)
     for v in h.data.vertices:                                                                 # (flat underneath, and narrower towards the arm)
         if v.co.z < -.05: v.co.z = -.05
         if v.co.y > 0: v.co.x *= 1 - .45 * min(1, v.co.y / .44)
@@ -130,9 +130,9 @@ def signal():
     bpy.ops.wm.read_factory_settings(use_empty=True); obs = []                                # (the lamps face +X, 0.17 m out from the middle, 0.31 m apart: city.js)
     for k in (-1, 0, 1):
         z = k * .31
-        obs.append(paint(soften(mesh('section', 'cube_add', size=1, location=(0, 0, z), scale=(.24, .34, .3)), .02), *DARK))
-        obs.append(paint(mesh('ring', 'torus_add', major_radius=.135, minor_radius=.014, major_segments=20, minor_segments=6, location=(.125, 0, z), rotation=(0, math.pi / 2, 0)), *DARK))
-        v = mesh('visor', 'cylinder_add', vertices=24, radius=.142, depth=.24, end_fill_type='NOTHING', location=(.24, 0, z), rotation=(0, math.pi / 2, 0)); only(v); bpy.ops.object.transform_apply(location=False)
+        obs.append(paint(soften(mesh('section', 'cube_add', size=1, location=(0, 0, z), scale=(.24, .34, .3)), .02, 1), *DARK))
+        obs.append(paint(mesh('ring', 'torus_add', major_radius=.135, minor_radius=.014, major_segments=14, minor_segments=4, location=(.125, 0, z), rotation=(0, math.pi / 2, 0)), *DARK))
+        v = mesh('visor', 'cylinder_add', vertices=14, radius=.142, depth=.24, end_fill_type='NOTHING', location=(.24, 0, z), rotation=(0, math.pi / 2, 0)); only(v); bpy.ops.object.transform_apply(location=False)
         import bmesh
         b = bmesh.new(); b.from_mesh(v.data); bmesh.ops.delete(b, geom=[f for f in b.faces if f.calc_center_median().z < -.075], context='FACES')
         for q in b.verts:

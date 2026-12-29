@@ -9,22 +9,22 @@ import { settings } from './store.js';
 
 const PRESETS = {
   golden: {
-    sun: [-0.2685, 0.1599, -0.9499], light: [-0.2331, 0.5150, -0.8249], photo: { sky: 0.6, env: 0.6 },
+    sun: [-0.2685, 0.1599, -0.9499], light: [-0.2331, 0.5150, -0.8249], photo: { sky: 0.6, env: 0.8 },
     sky: { turbidity: 4, rayleigh: 1.7, mie: 0.0035, mieG: 0.88 },
     exposure: 0.5,
     fog: 0xbfc0c2, fogDensity: 0.0010,
-    hemiSky: 0xaec4ea, hemiGround: 0x80603e, hemiI: 0.25,
+    hemiSky: 0xaec4ea, hemiGround: 0x80603e, hemiI: 0.42,
     sunColor: 0xffc590, sunI: 10.5,
     windows: 0.35, signs: 1.1, lampsOn: false,
     ridges: [['#9a9fb2', '#e8bc9c'], ['#7f8a96', '#dca98a'], ['#6f7f6a', '#d09a7a']], ridgeScale: 0.5,
     plume: false, envGround: 0x5a4a3a,
-    grade: { sat: 1.07, contrast: 1.17, warm: 0.035, tone: 0.8, vib: 0.35, streak: 0.0 }, road: 0xe8e0dc,
+    grade: { sat: 1.07, contrast: 1.12, warm: 0.035, tone: 0.8, vib: 0.35, streak: 0.0 }, road: 0xe8e0dc,
     split: 0.55, rays: 0.22, grain: 0.02, flare: [2.6, 2.0, 1.4], cloudTint: [3.2, 2.35, 1.6],
     haze: { height: 0.0026, k2: 0.00028, forward: 1.8, focus: 5, glow: 0.8, sunFog: [1.25, 0.86, 0.55], cool: [0.94, 1.0, 1.08] },
     clouds: { cover: 0.55, sunCol: [3.6, 2.0, 0.95], amb: [0.5, 0.52, 0.78], haze: [1.1, 0.78, 0.52] },
   },
   day: {
-    sun: [0.3599, 0.7420, 0.5656], light: [0.3599, 0.7420, 0.5656], photo: { sky: 0.62, env: 0.6 },
+    sun: [0.3599, 0.7420, 0.5656], light: [0.3599, 0.7420, 0.5656], photo: { sky: 0.62, env: 0.72 },
     sky: { turbidity: 2.4, rayleigh: 0.9, mie: 0.004, mieG: 0.82 },
     exposure: 0.6,
     fog: 0xb1b8c8, fogDensity: 0.00085,
@@ -39,7 +39,7 @@ const PRESETS = {
     clouds: { cover: 0.45, sunCol: [3.2, 2.9, 2.5], amb: [0.62, 0.74, 1.0], haze: [0.72, 0.82, 0.95] },
   },
   sunset: {
-    sun: [-0.3010, 0.0314, -0.9531], light: [-0.2729, 0.4226, -0.8642], photo: { sky: 0.5, env: 0.55 },
+    sun: [-0.3010, 0.0314, -0.9531], light: [-0.2729, 0.4226, -0.8642], photo: { sky: 0.5, env: 0.66 },
     sky: { turbidity: 9, rayleigh: 3.4, mie: 0.008, mieG: 0.86 },
     exposure: 0.6,
     fog: 0xad979b, fogDensity: 0.0011,

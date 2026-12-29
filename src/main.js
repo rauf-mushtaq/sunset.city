@@ -1749,7 +1749,8 @@ function updateCarMesh(dt, alpha) {
   const braking = car.brakeIn > 0.05 && car.gear !== -1;
   ud.tail.emissiveIntensity = braking ? 9 : 3.2;
   // (with the bloom on, the lamps glow by themselves: the painted glow is only a touch on top of it)
-  const gk = composer ? (TOD.lampsOn ? 0.55 : 0.25) : 1; for (const g of ud.tailGlow) { g.material.opacity = (braking ? 0.95 : 0.5) * gk; const w = (braking ? 1.4 : 0.9) * (composer ? 0.7 : 1); g.scale.set(w, w * 0.52, 1); }
+  const gk = composer ? (TOD.lampsOn ? 0.55 : 0.25) : 1; for (const g of ud.headGlow || []) { if (g.userData.o === undefined) g.userData.o = g.material.opacity; g.material.opacity = g.userData.o * gk; }
+  for (const g of ud.tailGlow) { g.material.opacity = (braking ? 0.95 : 0.5) * gk; const w = (braking ? 1.4 : 0.9) * (composer ? 0.7 : 1); g.scale.set(w, w * 0.52, 1); }
   ud.flame.material.opacity = car.nitroOn ? 0.7 + Math.random() * 0.3 : 0;
   ud.flame.scale.set(0.5 + Math.random() * 0.3, 0.35 + Math.random() * 0.15, 1);
   return { x, z, h };

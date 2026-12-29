@@ -5,6 +5,7 @@
 import * as THREE from 'three';
 import { attachSSR } from './ssr.js';
 import { AIRLAMPS } from './air.js';
+import { TOD } from './tod.js';
 import { SP, N, hw, EDGE, SIDEWALK, isPark } from './city.js';
 import { groundAt, heightAt, ROADS, coastX } from './world.js';
 import { pushFromWater, inWater } from './rivercourse.js';
@@ -21,6 +22,7 @@ import { netSolid, netPushOut, netRaycast, netIsland, netNavTarget, netSpawnSpot
 import { clamp, wrapAngle } from './util.js';
 
 const SET = SIDEWALK + 1.2;           // buildings start a little inside the pavement
+const GLOW = TOD.night ? 0.8 : TOD.lampsOn ? 0.55 : 0.3, AIR = TOD.night ? 0.13 : TOD.lampsOn ? 0.09 : 0.045;          // how strong the glow round their lights is, and the light in the air: less by day
 const CAP = 32;                      // how many police vehicles can be out at once
 const inCity = (x, z, m = 60) => Math.abs(x) < EDGE + m && Math.abs(z) < EDGE + m;
 
@@ -694,11 +696,11 @@ export class PoliceChase {
         v.set(wx, c.y + by, wz); e.set(-c.pitch, c.h, c.roll, 'YXZ'); q.setFromEuler(e); m4.compose(v, q, one); mesh.setMatrixAt(i, m4);
         const base = s < 0 ? [1, 0.06, 0.04] : [0.1, 0.25, 1], br = on ? 7 : 0.25; col.setRGB(base[0] * br, base[1] * br, base[2] * br);
         mesh.setColorAt(i, col);
-        if (on) this.fx.glow(wx, c.y + by + 0.25, wz, c.kind ? 1.3 : 1.1, base[0] * 3, base[1] * 3, base[2] * 3, 0.9);
-        if (on) AIRLAMPS.add(wx, c.y + by + 0.2, wz, base[0] * 0.13, base[1] * 0.13, base[2] * 0.13, 13);          // (the air round it flashes too)
+        if (on) this.fx.glow(wx, c.y + by + 0.25, wz, c.kind ? 1.3 : 1.1, base[0] * 3 * GLOW, base[1] * 3 * GLOW, base[2] * 3 * GLOW, 0.9);
+        if (on) AIRLAMPS.add(wx, c.y + by + 0.2, wz, base[0] * AIR, base[1] * AIR, base[2] * AIR, 13);          // (the air round it flashes too)
       }
       if (!c.wreck && this.beams) this.beams.add(c.x + Math.sin(c.h) * (c.len / 2 + 0.2), c.y + 0.05, c.z + Math.cos(c.h) * (c.len / 2 + 0.2), c.h, 16, 6);
-      if (!c.wreck) { const hs = (c.kind ? 1.0 : 0.72); for (const s of [-1, 1]) this.fx.glow(c.x + Math.sin(c.h) * (c.len / 2 + 0.3) + Math.cos(c.h) * s * 0.55, c.y + hs, c.z + Math.cos(c.h) * (c.len / 2 + 0.3) - Math.sin(c.h) * s * 0.55, 0.45, 2.2, 2.0, 1.7, 0.55); }
+      if (!c.wreck) { const hs = (c.kind ? 1.0 : 0.72); for (const s of [-1, 1]) this.fx.glow(c.x + Math.sin(c.h) * (c.len / 2 + 0.3) + Math.cos(c.h) * s * 0.55, c.y + hs, c.z + Math.cos(c.h) * (c.len / 2 + 0.3) - Math.sin(c.h) * s * 0.55, 0.36, 2.2 * GLOW, 2.0 * GLOW, 1.7 * GLOW, 0.55); }
     }
     for (let ki = 0; ki < 2; ki++) {
       const k = this.kinds[ki], n = Math.min(CAP, counts[ki]);
