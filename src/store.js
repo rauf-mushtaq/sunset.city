@@ -3,7 +3,7 @@
 const KEY = 'sunsetcity.v1';
 const defaults = {
   tod: 'golden',        // 'golden' | 'day' | 'sunset'
-  quality: 'low',       // 'ultra' | 'high' | 'medium' | 'low': always Low when the game is opened (see below)
+  quality: 'auto',      // 'auto' (what suits the device: quality.js) | 'ultra' | 'high' | 'medium' | 'low': the one chosen in SETTINGS is kept
   renderScale: 1,       // 0.75 | 1 | 1.25 | 1.5 times the screen's pixel density
   fps: false,
   fpsTarget: 60,        // the frame rate the game aims for (Settings): 60 | 120 | 144 | 200 | 240, never above what the screen refreshes at
@@ -20,6 +20,7 @@ const defaults = {
   music: true,          // the player's own song during the police chase (see chasemusic.js)
   crowd: 1,             // how many pedestrians (0 none, 0.5 few, 1 normal)
   rain: false,          // rain and wet roads (live; works at any time of day)
+  streets: 'wet',       // 'wet': as if it has just rained, the roads mirror the street | 'dry'
   traffic: 'normal',    // off | light | normal | heavy
   camera: 0,
   touchSteer: 'buttons', // buttons | tilt
@@ -49,11 +50,12 @@ if (data.cityV !== 2) { data.city = 'new'; data.cityV = 2; }
 if (data.lifeV !== 1) { if (!(data.cash > 0) && !data.heists && !data.garage) data.cash = 4200; if (data.outfit === 'agent') data.outfit = 'tee'; data.lifeV = 1; }
 // (and a white T-shirt and blue jeans in the wardrobe to change into: life.js)
 if (data.clothesV !== 1) { data.owned = Object.assign({ tee_white: true, jeans_blue: true }, data.owned || {}); data.clothesV = 1; }
-// Every time the game is opened it starts on Low graphics, whatever was chosen before. A setting chosen in SETTINGS (the page reloads to apply it) is
-// kept for as long as the game stays open (sessionStorage: this tab, or the home-screen app until it is closed); opened again, it is Low.
+// The graphics level. For a while the game opened on Low every time, which has no shadows, glow, reflections or light in the air; everyone starts on what suits
+// their device once more, and from then on the level chosen in SETTINGS is kept. (sessionStorage: a level for this visit only, which the tests use.)
+if (data.qualityV !== 2) { data.quality = 'auto'; data.qualityV = 2; }
 let chosenQuality = null; try { chosenQuality = sessionStorage.getItem(KEY + '.quality'); } catch (e) { /* storage blocked */ }
-data.quality = ['ultra', 'high', 'medium', 'low'].includes(chosenQuality) ? chosenQuality : 'low';
-export function chooseQualityForSession(q) { try { sessionStorage.setItem(KEY + '.quality', q); } catch (e) { /* storage blocked */ } }
+if (['ultra', 'high', 'medium', 'low'].includes(chosenQuality)) data.quality = chosenQuality;
+export function chooseQualityForSession(q) { try { if (q === 'auto') sessionStorage.removeItem(KEY + '.quality'); else sessionStorage.setItem(KEY + '.quality', q); } catch (e) { /* storage blocked */ } }
 export const settings = data;
 // Starting again from scratch (SETTINGS on the main menu): everything you have done and own goes: your money (back to what you start with), the cars
 // you bought, your houses, what you bought to wear, the gym, the story, your record with the police, the robberies, the places found, the best times and

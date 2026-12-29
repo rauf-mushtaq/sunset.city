@@ -1,6 +1,7 @@
 // Graphics tiers. The default is picked from the device: tablets and phones get
-// Medium, a PC with a decent graphics card gets Ultra. Settings can override
-// it, and the render scale (75% to 150%) multiplies the pixel density.
+// Medium, a PC with a graphics card of its own gets High (Ultra is there to choose:
+// it costs about twice as much), a laptop's built-in graphics Medium. Settings can
+// override it, and the render scale (75% to 150%) multiplies the pixel density.
 import { settings } from './store.js';
 import { LOW_POWER, IOS } from './util.js';
 
@@ -26,14 +27,14 @@ const TIERS = {
 
 // A lighter tier the performance guard saved is kept only for the build it was saved on: after an update (the game may be lighter, the guard
 // smarter) the device's own default is tried again. Bump this when that is worth doing.
-export const PERF_BUILD = 2;
+export const PERF_BUILD = 3;
 function autoTier() {
   if (TIERS[settings.qualityAuto] && settings.qualityAutoBuild === PERF_BUILD) return settings.qualityAuto;            // a lighter default the performance guard saved (see main.js)
   if (LOW_POWER) return 'medium';
   const r = GPU.renderer;
   if (/swiftshader|llvmpipe|software|basic render/i.test(r)) return 'low';
-  if (/intel/i.test(r) && !/arc/i.test(r)) return 'high';
-  return 'ultra';
+  if (/intel/i.test(r) && !/arc/i.test(r)) return 'medium';
+  return 'high';
 }
 
 export const QNAME = TIERS[settings.quality] ? settings.quality : autoTier();

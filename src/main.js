@@ -16,7 +16,7 @@ import { settings, save } from './store.js';
 import { setAnisotropy, setTexScale, glowTex, carShadowTex } from './textures.js';
 import { Q, GPU, PERF_BUILD } from './quality.js';
 import { WIND } from './props.js';
-import { buildSky, placeSun, SUN_DIR, LIGHT_DIR, applyHDRI } from './sky.js';
+import { buildSky, placeSun, SUN_DIR, LIGHT_DIR, loadPhoto, WIND_T } from './sky.js';
 import { Motes } from './motes.js';
 import { Birds } from './birds.js';
 import { DOFPass } from './dof.js';
@@ -307,8 +307,8 @@ async function build() {
   // Make sure the web fonts are in before any text is drawn onto a texture.
   try { await Promise.race([Promise.all([document.fonts.load('900 52px "Barlow Condensed"'), document.fonts.load('700 40px "Barlow"')]), new Promise(r => setTimeout(r, 2500))]); } catch (e) { /* fallback fonts are fine */ }
   loadMsg('Painting the sky…'); await nextFrame();
-  sky = buildSky(scene, renderer, quality);
-  try { await applyHDRI(renderer, scene, TOD_NAME); } catch (e) { console.warn('HDR sky not loaded, using the built-in one', e); }
+  let photo = null; try { photo = await loadPhoto(); } catch (e) { console.warn('The photographic sky did not load, using the drawn one', e); }
+  sky = buildSky(scene, renderer, quality, photo);
   city = new City(scene);
   await city.init(loadMsg);
   loadMsg('Raising the hills…'); await nextFrame();
@@ -2086,7 +2086,7 @@ function tickBody(dt) {
   if (st !== 'paused' && st !== 'map') debris.update(dt);
   worldFx.update(st === 'paused' || st === 'map' ? 0 : dt, camera, renderer);
   sky.dome.position.set(camera.position.x, 0, camera.position.z);
-  if (st !== 'paused') sky.clouds.rotation.y += dt * 0.0035;                          // the clouds drift (they all face the middle, so turning them round it is exact)
+  if (st !== 'paused') { sky.clouds.rotation.y += dt * 0.0035; WIND_T.value = (WIND_T.value + dt) % 9000; }                          // the clouds drift (they all face the middle, so turning them round it is exact)
   placeSun(sky.sun, tmpV.set(foot ? walker.x : pose.x, 0, foot ? walker.z : pose.z));
   if (csm) csm.update();
   if (game.flare) game.flare.position.copy(SUN_DIR).multiplyScalar(3800).add(camera.position);

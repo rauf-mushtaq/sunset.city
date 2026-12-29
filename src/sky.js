@@ -2,11 +2,10 @@
 // of day picked in Settings (see tod.js). Sunset adds the pink smoke plume.
 import * as THREE from 'three';
 import { Sky } from 'three/addons/objects/Sky.js';
-import { RGBELoader } from 'three/addons/loaders/RGBELoader.js';
 import { fbm, mulberry32, lerp, clamp } from './util.js';
 import { puffTex } from './textures.js';
 import { buildCloudLayer } from './clouds.js';
-import { TOD } from './tod.js';
+import { TOD, TOD_NAME } from './tod.js';
 import { Q } from './quality.js';
 
 export const SUN_DIR = new THREE.Vector3(...TOD.sun).normalize();
@@ -22,31 +21,47 @@ function setSky(sky) {
   u.sunPosition.value.copy(SUN_DIR).multiplyScalar(1000);
 }
 
-// Real light: a photographic HDR sky (Poly Haven, CC0) lights and reflects in everything. It is turned so its sun sits where ours does, and
-// the sun itself is clamped (our own sun lamp does the sunlight and the shadows; the picture supplies the sky, the horizon and the ground).
-const HDRI = {
-  golden: { url: 'assets/hdr/venice_sunset_1k.hdr', az: 36, clamp: 14, gain: 1.0 },
-  day: { url: 'assets/hdr/royal_esplanade_1k.hdr', az: -147.5, clamp: 9, gain: 0.9 },
-  sunset: { url: 'assets/hdr/venice_sunset_1k.hdr', az: 36, clamp: 14, gain: 0.9 },
-  night: { url: 'assets/hdr/moonless_golf_1k.hdr', az: -78.2, clamp: 5, gain: 0.85 },
-};
-export async function applyHDRI(renderer, scene, name) {
-  const H = HDRI[name] || HDRI.golden, sunDir = name === 'night' ? LIGHT_DIR : SUN_DIR;
-  const tex = await new Promise((res, rej) => new RGBELoader().load(H.url, res, undefined, rej));
-  const rot = Math.atan2(sunDir.z, sunDir.x) - H.az * Math.PI / 180;
-  const sphere = new THREE.Mesh(new THREE.SphereGeometry(50, 64, 32), new THREE.ShaderMaterial({
-    side: THREE.BackSide, depthWrite: false, toneMapped: false, uniforms: { map: { value: tex }, uRot: { value: rot }, uClamp: { value: H.clamp }, uGain: { value: H.gain } },
-    vertexShader: 'varying vec3 vD; void main(){ vD = position; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
-    fragmentShader: `uniform sampler2D map; uniform float uRot, uClamp, uGain; varying vec3 vD;
-      void main(){ vec3 d = normalize(vD); vec2 uv = vec2(fract((atan(d.z, d.x) - uRot) * 0.15915494 + 0.5), asin(clamp(d.y, -1.0, 1.0)) * 0.31830989 + 0.5);
-        vec3 c = texture2D(map, uv).rgb; float m = max(max(c.r, c.g), c.b); if (m > uClamp) c *= uClamp / m; gl_FragColor = vec4(c * uGain, 1.0); }`,
-  }));
-  const envScene = new THREE.Scene(); envScene.add(sphere);
-  const pm = new THREE.PMREMGenerator(renderer); const env = pm.fromScene(envScene, 0.0, 1, 200).texture; pm.dispose(); tex.dispose();
-  const old = scene.environment; scene.environment = env; if (old) old.dispose();
+// The sky is a photograph (Poly Haven, CC0; packed by tools/sky/make.py as a picture and a map of how much its bright parts were pulled down). It is what
+// you see overhead and what lights and is reflected in everything, turned so its sun sits where ours does. az: where the sun is in the picture (degrees).
+const PHOTO_AZ = { golden: 38.9, day: 34.2, sunset: 39.7, night: 36.1 };
+const GLSL_PHOTO = `
+  uniform sampler2D tSky, tGain; uniform float uRot;
+  vec3 photo(vec3 d) {
+    float el = asin(clamp(d.y, -1.0, 1.0)) * 57.29578;
+    vec2 uv = vec2(fract((atan(d.z, d.x) - uRot) * 0.15915494 + 0.5), clamp((el + 6.0) / 96.0, 0.004, 0.999));
+    return textureLod(tSky, uv, 0.0).rgb * exp2(textureLod(tGain, uv, 0.0).r * 7.0);
+  }`;
+export async function loadPhoto() {
+  const get = (f, srgb) => new Promise((res, rej) => new THREE.TextureLoader().load(f, t => {
+    t.colorSpace = srgb ? THREE.SRGBColorSpace : THREE.NoColorSpace; t.minFilter = t.magFilter = THREE.LinearFilter; t.generateMipmaps = false; t.wrapS = THREE.RepeatWrapping; res(t);
+  }, undefined, rej));
+  const [sky, gain] = await Promise.all([get(`assets/sky/${TOD_NAME}.webp`, true), get(`assets/sky/${TOD_NAME}_gain.webp`, false)]);
+  return { tSky: { value: sky }, tGain: { value: gain }, uRot: { value: Math.atan2(TOD.sun[2], TOD.sun[0]) - PHOTO_AZ[TOD_NAME] * Math.PI / 180 } };
 }
+// The dome you see. The clouds drift: the picture is read twice, a little way along the wind, each reading fading out before it starts again (so they flow
+// without the picture ever sliding away from its sun; next to the sun they keep still).
+function photoDome(photo) {
+  const m = new THREE.Mesh(new THREE.SphereGeometry(8900, 48, 24), new THREE.ShaderMaterial({
+    side: THREE.BackSide, depthWrite: false, fog: false, uniforms: { ...photo, uGain: { value: TOD.photo.sky }, uTime: WIND_T, uSun: { value: SUN_DIR } },
+    vertexShader: 'varying vec3 vD; void main(){ vD = position; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
+    fragmentShader: GLSL_PHOTO + `
+      uniform float uGain, uTime; uniform vec3 uSun; varying vec3 vD;
+      void main() {
+        vec3 d = normalize(vD); float k = 0.05 * smoothstep(0.0, 0.25, d.y) * (1.0 - smoothstep(0.93, 0.985, dot(d, uSun)));
+        vec3 w = vec3(0.8, 0.0, 0.6) * k; float a = fract(uTime / 90.0), b = fract(uTime / 90.0 + 0.5);
+        vec3 c = mix(photo(normalize(d + w * (a - 0.5))), photo(normalize(d + w * (b - 0.5))), abs(a * 2.0 - 1.0));
+        ${TOD.night ? `// (a city's own light on the haze along the horizon)
+        c = min(c, vec3(9.0)); c += vec3(1.5, 0.95, 0.75) * exp(-max(d.y, 0.0) * 9.0) * (0.75 + 0.25 * sin(atan(d.x, d.z) * 3.0 + 1.0));` : ''}
+        gl_FragColor = vec4(c * uGain, 1.0);
+        #include <tonemapping_fragment>
+        #include <colorspace_fragment>
+      }`,
+  }));
+  m.renderOrder = -10; m.frustumCulled = false; return m;
+}
+export const WIND_T = { value: 0 };          // (seconds: main.js moves it on)
 
-export function buildSky(scene, renderer, quality) {
+export function buildSky(scene, renderer, quality, photo = null) {
   const sky = new Sky();
   sky.scale.setScalar(9000);
   sky.renderOrder = -10;
@@ -55,13 +70,18 @@ export function buildSky(scene, renderer, quality) {
   // The sky, far ridges and clouds move with the camera, so they're always round you
   // wherever in the world you are.
   const dome = new THREE.Group(); scene.add(dome);
-  dome.add(sky);
+  dome.add(photo ? photoDome(photo) : sky);
 
   // Reflections and image-based light come from the same sky, over the ground.
   const pm = new THREE.PMREMGenerator(renderer);
   const envScene = new THREE.Scene();
-  const sky2 = new Sky(); sky2.scale.setScalar(100); setSky(sky2); envScene.add(sky2);
-  const gnd = new THREE.Mesh(new THREE.CircleGeometry(95, 48).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: TOD.envGround }));
+  const E = photo ? TOD.photo.env : 1;
+  if (photo) envScene.add(new THREE.Mesh(new THREE.SphereGeometry(98, 48, 24), new THREE.ShaderMaterial({          // (without the sun itself: the game's own sun lamp does the sunlight and the shadows)
+    side: THREE.BackSide, depthWrite: false, uniforms: { ...photo, uGain: { value: E } }, vertexShader: 'varying vec3 vD; void main(){ vD = position; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
+    fragmentShader: GLSL_PHOTO + 'uniform float uGain; varying vec3 vD; void main(){ gl_FragColor = vec4(min(photo(normalize(vD)), vec3(7.0)) * uGain, 1.0); }',
+  })));
+  else { const sky2 = new Sky(); sky2.scale.setScalar(100); setSky(sky2); envScene.add(sky2); }
+  const gnd = new THREE.Mesh(new THREE.CircleGeometry(95, 48).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: new THREE.Color(TOD.envGround).multiplyScalar(photo ? 1.4 : 1) }));
   gnd.position.y = -1.5; envScene.add(gnd);
   const rnd = mulberry32(4);
   if (TOD.lampsOn) {
@@ -80,7 +100,7 @@ export function buildSky(scene, renderer, quality) {
     for (let i = 0; i < 70; i++) {
       const a = rnd() * Math.PI * 2, d = 55 + rnd() * 30, h = 3 + rnd() * 16, w = 4 + rnd() * 8;
       const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, w), bm);
-      m.material = new THREE.MeshBasicMaterial({ color: new THREE.Color().setHSL(0.08 + rnd() * 0.5, 0.08, 0.45 + rnd() * 0.3) });
+      m.material = new THREE.MeshBasicMaterial({ color: new THREE.Color().setHSL(0.08 + rnd() * 0.5, 0.08, 0.45 + rnd() * 0.3).multiplyScalar(photo ? 0.75 : 1) });
       m.position.set(Math.sin(a) * d, h / 2 - 1.5, Math.cos(a) * d); m.lookAt(0, h / 2, 0); envScene.add(m);
     }
   }
@@ -103,6 +123,8 @@ export function buildSky(scene, renderer, quality) {
   scene.add(sun); scene.add(sun.target);
 
   buildMountains(dome);
+  if (photo) { const none = new THREE.Group(); dome.add(none); return { sky, sun, hemi, dome, clouds: none, layer: none, photo: true }; }
+  // (The picture could not be loaded: the drawn sky, with the drawn clouds, stands in.)
   if (TOD.night) buildNight(dome);
   const clouds = buildClouds(dome);
   const C = TOD.clouds, layer = buildCloudLayer({ sun: TOD.night ? LIGHT_DIR : SUN_DIR, sunCol: C.sunCol, amb: C.amb, haze: C.haze, cover: C.cover, taps: Q.cloudTaps ?? 2 });

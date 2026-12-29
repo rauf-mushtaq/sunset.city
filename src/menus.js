@@ -122,7 +122,7 @@ export function initMenus(C) {
 
   const SETTINGS = [
     { key: 'tod', label: 'Time of day', opts: [['golden', 'Golden hour'], ['day', 'Midday'], ['sunset', 'Sunset'], ['night', 'Night']], reload: true },
-    { key: 'quality', label: 'Graphics', opts: [['ultra', 'Ultra'], ['high', 'High'], ['medium', 'Medium'], ['low', 'Low']], reload: true },
+    { key: 'quality', label: 'Graphics', opts: [['auto', 'Auto'], ['ultra', 'Ultra'], ['high', 'High'], ['medium', 'Medium'], ['low', 'Low']], reload: true },
     { key: 'renderScale', label: 'Render scale', opts: [[0.75, '75%'], [1, '100%'], [1.25, '125%'], [1.5, '150%']], reload: true },
     { key: 'rt2', label: 'Ray tracing (reflections, bounced light)', opts: [['auto', 'Auto'], ['full', 'Full'], ['refl', 'Reflections'], ['off', 'Off']], reload: true },
     { key: 'fpsTarget', label: 'Frame rate target<br><span class="hint">Above 60 the game lowers the resolution and effects to get there; capped at your screen\'s refresh rate</span>', opts: [[60, '60'], [120, '120'], [144, '144'], [200, '200'], [240, '240']] },
@@ -145,7 +145,7 @@ export function initMenus(C) {
     { key: 'volume', label: 'Volume', opts: [[0.3, '30%'], [0.55, '55%'], [0.8, '80%'], [1, '100%']] },
   ];
   function settingsPanel(el) {
-    const cur = k => (k === 'quality' ? quality : k === 'tod' ? TOD_NAME : k === 'renderScale' ? Q.renderScale : k === 'rt2' ? (settings.rt2 || 'auto') : settings[k]);
+    const cur = k => (k === 'quality' ? (['ultra', 'high', 'medium', 'low'].includes(settings.quality) ? settings.quality : 'auto') : k === 'tod' ? TOD_NAME : k === 'renderScale' ? Q.renderScale : k === 'rt2' ? (settings.rt2 || 'auto') : settings[k]);
     const rows = SETTINGS.map(s => `<div class="row"><label>${s.label}</label><div class="seg">${s.opts.map(([v, t]) =>
       `<button data-s="${s.key}" data-v='${JSON.stringify(v)}' class="${cur(s.key) === v ? 'on' : ''}">${t}</button>`).join('')}</div></div>`).join('');
     const w = settings.wheel || {};
@@ -161,7 +161,7 @@ export function initMenus(C) {
     el.querySelectorAll('[data-s]').forEach(b => b.addEventListener('click', async () => {
       const key = b.dataset.s, v = JSON.parse(b.dataset.v), spec = SETTINGS.find(s => s.key === key);
       if (key === 'touchSteer' && v === 'tilt') { const ok = await input.enableTilt(); if (!ok) { C.hud.toast('Tilt is not available', 2); return; } }
-      settings[key] = v; save(); if (key === 'quality') chooseQualityForSession(v);          // (kept while the game is open; opened again it starts on Low: store.js)
+      settings[key] = v; save(); if (key === 'quality') chooseQualityForSession(v);
       el.querySelectorAll(`[data-s="${key}"]`).forEach(x => x.classList.toggle('on', x === b));
       if (spec.reload) { location.reload(); return; }
       applyAids(); applyVolume(); applyWeather(); if (key === 'crowd') C.peds.setCount(C.crowdCount()); $('fps').classList.toggle('hidden', !settings.fps);
