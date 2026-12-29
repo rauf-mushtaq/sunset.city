@@ -20,7 +20,7 @@ try {
     };
   });
   check('the High tier is the one under test', s.tier === 'high', JSON.stringify(s));
-  check('the shader cloud layer is in the sky (and the sprite puffs are gone)', s.cloud && s.cloudTaps >= 3, JSON.stringify(s));
+  check('the drawn clouds are gone: the sky is a photograph (checked below)', !s.cloud, JSON.stringify(s));
   check('dust in the air, birds and depth of field are on', s.motes && s.birds && s.dof && s.depth, JSON.stringify(s));
   check('the colour grade has the split-toning, vibrance and streak controls', s.grade, JSON.stringify(s));
   // The photographic sky, the light in the air, motion blur, the wet road's mirror, bloom, soft cascaded shadows.

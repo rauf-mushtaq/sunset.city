@@ -136,7 +136,7 @@ try {
   await P.waitForSelector('button[data-m="free"]', { state: 'visible', timeout: 240000 });
   const fresh = await P.evaluate(() => JSON.parse(sessionStorage.getItem('afterReset') || '{}'));
   check('RESET GAME (pressed twice: the first asks) starts again: $4,200, no houses, no cars bought, no gym, no record, only the starting clothes', /again/i.test(asked) && fresh.cash === 4200 && !fresh.homes && !fresh.garage && !fresh.gymStr && !fresh.record && !fresh.owned.fedora && fresh.owned.tee_white && !fresh.wear.head, JSON.stringify({ asked, fresh: { cash: fresh.cash, homes: fresh.homes, garage: fresh.garage, gym: fresh.gymStr, record: fresh.record, owned: fresh.owned, wear: fresh.wear } }));
-  check('and your settings stay as they were', fresh.quality === 'auto' && fresh.volume === 0.42, JSON.stringify({ q: fresh.quality, v: fresh.volume }));
+  check('and your settings stay as they were', fresh.quality === 'low' && fresh.volume === 0.42, JSON.stringify({ q: fresh.quality, v: fresh.volume }));
   check('no script errors', logs.length === 0, logs.slice(0, 3).join(' | '));
 } catch (e) { console.error(e); const { check: c } = await import('./lib.mjs'); c('test ran to the end', false, String(e && e.message)); }
 await finish();
