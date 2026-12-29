@@ -54,7 +54,7 @@ try {
     g.city.loadNow(x, z, 1); const gr = W.groundAt(x, z);
     return { river: RC.riverSdf(x, z) < 0, y: +gr.y.toFixed(2), water: !!gr.water, inWater: RC.inWater(x, z) };
   });
-  check('over the river a road is on its bridge (the ground there is the deck, not the water)', b0.river && Math.abs(b0.y) < 0.2 && !b0.water && !b0.inWater, JSON.stringify(b0));
+  check('over the river a road is up on its bridge (the ground there is the deck, not the water)', b0.river && b0.y > 1 && b0.y < 9 && !b0.water && !b0.inWater, JSON.stringify(b0));
 
   console.log('traffic');
   const t0 = await P.evaluate(async () => {
