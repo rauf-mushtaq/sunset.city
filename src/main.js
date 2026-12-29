@@ -221,7 +221,7 @@ const GradeShader = {
       gl_FragColor = vec4(col, 1.0);
     }`,
 };
-let composer = null, bloom = null, grade = null, aoPass = null, giPass = null, histPass = null, dofPass = null, airPass = null, motionPass = null, mirror = null, cascades = null, dofGuard = true, motionGuard = true, bloomBase = 0;
+let composer = null, bloom = null, grade = null, aoPass = null, giPass = null, histPass = null, dofPass = null, airPass = null, motionPass = null, mirror = null, cascades = null, dofGuard = true, motionGuard = true, bloomAt = 1.6, bloomBase = 0;
 if (quality !== 'low') {
   const rt = new THREE.WebGLRenderTarget(4, 4, { type: THREE.HalfFloatType, samples: Q.msaa, depthTexture: new THREE.DepthTexture(4, 4, THREE.UnsignedIntType) });
   composer = new EffectComposer(renderer, rt);
@@ -234,7 +234,7 @@ if (quality !== 'low') {
   motionPass = new MotionPass(camera); composer.addPass(motionPass);
   if (HAS_MIRROR) mirror = new RoadMirror(renderer, scene, camera);
   bloom = new UnrealBloomPass(new THREE.Vector2(256, 256), (TOD.night ? 0.62 : TOD.lampsOn ? 0.42 : 0.22) * Q.bloom, 0.55, TOD.night ? 0.8 : TOD.lampsOn ? 0.92 : 1.6);
-  composer.addPass(bloom); bloomBase = bloom.strength;
+  composer.addPass(bloom); bloomBase = bloom.strength; bloomAt = bloom.threshold;
   grade = new ShaderPass(GradeShader); composer.addPass(grade);
   if (aoPass) { grade.uniforms.tAO.value = aoPass.texture; grade.uniforms.uAO.value = 0.9; }
   if (giPass) { grade.uniforms.tGI.value = giPass.texture; grade.uniforms.uGI.value = 0.75; }
@@ -2182,8 +2182,10 @@ function tickBody(dt) {
     camera.getWorldDirection(tmpFwd);
     tmpV.copy(SUN_DIR).multiplyScalar(5000).add(camera.position).project(camera);
     grade.uniforms.uSun.value.set(tmpV.x * 0.5 + 0.5, tmpV.y * 0.5 + 0.5);
-    grade.uniforms.uSunVis.value = clamp((tmpFwd.dot(SUN_DIR) - 0.15) / 0.5, 0, 1);
-    if (!TOD.night) bloom.strength = bloomBase * (1 + 0.35 * grade.uniforms.uSunVis.value ** 2);          // (looking into the sun, everything glows: the eye and the lens bloom)
+    grade.uniforms.uSunVis.value = walker.interior ? 0 : clamp((tmpFwd.dot(SUN_DIR) - 0.15) / 0.5, 0, 1);
+    // (a room is lit the same at any hour, and far brighter than a street at night: the night's glow would fill it with fog)
+    bloom.threshold = walker.interior ? 1.6 : bloomAt;
+    if (walker.interior) bloom.strength = 0.22 * Q.bloom; else if (TOD.night) bloom.strength = bloomBase; else bloom.strength = bloomBase * (1 + 0.35 * grade.uniforms.uSunVis.value ** 2);          // (looking into the sun, everything glows: the eye and the lens bloom)
     grade.uniforms.uTime.value = (performance.now() / 1000) % 100;
   }
   prof.mark('effects');

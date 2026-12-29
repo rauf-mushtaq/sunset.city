@@ -596,12 +596,13 @@ export class Interior {
     if (this.env.view) this.env.view(this.venue);                                             // (the street as it is now, for the windows)
     scene.environment = roomEnv(this.env.renderer, this.venue.kind, t => { if (this.active) scene.environment = t; }) || this.makeEnv(); camera.layers.set(1); this.group.visible = true; for (const L of this.lights) L.visible = true; if (this.key) this.key.visible = true; if (this.sun) this.sun.light.visible = this.sun.on;
     for (let i = R.lights.length; i < this.lights.length; i++) this.lights[i].intensity = 0;
+    this.env.renderer.toneMappingExposure = 0.6 * 1.24;          // (the lamps are as bright at any hour: the eye settles on the room, not on the time of day)
     walker.interior = this; this.active = true; this.t = 0; CONTACT.in = true;
     walker.place(R.exit.x, R.exit.z + 1.0, 0); walker.y = STAGE_Y; this.floorY = STAGE_Y;
   }
   exit() {
     const { scene, camera, walker } = this.env;
-    scene.environment = this.saved.env; camera.layers.mask = this.saved.layers; this.group.visible = false; for (const L of this.lights) L.visible = false; if (this.key) this.key.visible = false; if (this.sun) this.sun.light.visible = false;
+    this.env.renderer.toneMappingExposure = this.saved.exposure; scene.environment = this.saved.env; camera.layers.mask = this.saved.layers; this.group.visible = false; for (const L of this.lights) L.visible = false; if (this.key) this.key.visible = false; if (this.sun) this.sun.light.visible = false;
     walker.interior = null; this.active = false; CONTACT.in = false;
   }
   // The air round the lamps (air.js), this frame.
