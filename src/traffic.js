@@ -11,6 +11,7 @@ import { AVENUES } from './avenues.js';
 import { NET, EDGES as NE, NODES as NN } from './roadnet.js';
 import { trafficModels } from './carModel.js';
 import { CarSet } from './fleet.js';
+import { DRAW, gateAhead } from './drawbridges.js';
 import { carShadowTex } from './textures.js';
 import { carMaterials } from './cardetail.js';
 import { mulberry32, clamp, wrapAngle } from './util.js';
@@ -376,6 +377,7 @@ export class Traffic {
         const sg = signals[c.axis];
         if (sg === 'R' || (sg === 'A' && toTurn > 6)) target = Math.min(target, Math.max(0, toTurn - 1) * 0.55);
       }
+      if (DRAW.n && c.net) { const g = gateAhead(c.x, c.z, f[0], f[1]); if (g < 80) target = Math.min(target, g * 0.6); }          // (a drawbridge going up: wait at its barrier)
       if (blocked && c.wait < 4) { target = Math.min(target, Math.max(0, toTurn - 2) * 0.6); c.wait += dt; }
       else if (!approaching) c.wait = 0;
       c.speed += clamp(target - c.speed, -8 * dt, 3 * dt);

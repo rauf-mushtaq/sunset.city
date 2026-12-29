@@ -14,6 +14,7 @@ import { AVENUES, nearestAvenue } from './avenues.js';
 import { WORLD, ROADS, coastX, climate, BUNKERS, AIRFIELD } from './world.js';
 import { SITES } from './settlements.js';
 import { waterPath } from './hud.js';
+import { DRAWS } from './drawbridges.js';
 
 const COL = {
   out: '#24364a', sea: '#3d7ea6', city: '#ddd8cc', park: '#bfd6a4', tree: '#98bb7d', water: '#8cc3e6', waterEdge: '#5f9fc7', plaza: '#ece6d6', sig: '#aab0bd',
@@ -225,6 +226,7 @@ export class BigMap {
           if (q > 0.03) { c.fillStyle = '#fff'; c.font = `800 ${r + 3}px Barlow, sans-serif`; c.textAlign = 'center'; c.textBaseline = 'middle'; c.fillText(ic, 0, 1); }
           if (q > 0.5) this.label(c, T.name, fs - 3, '#1f2a3f', -16); });
       } }
+    if (NET.on) for (const d of DRAWS) { icon(d.x, d.z, '#1d6fa5', '▲'); if (q > 0.06) this.at(c, s, d.x, d.z, () => this.label(c, 'DRAWBRIDGE', fs - 2, '#1f2a3f', -22)); }          // (the bridges to jump)
     for (const v of VENUES.values()) if (v.kind === 'dealer') { icon(v.x, v.z, '#e8a317', '$'); if (q > 0.05) this.at(c, s, v.x, v.z, () => this.label(c, 'SUNSET MOTORS', fs - 1, '#1f2a3f', -22)); }       // (the car dealership)
   }
   drawMarks(c, s) {

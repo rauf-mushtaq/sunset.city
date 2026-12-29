@@ -1,5 +1,8 @@
 {
  "files": [
+  "assets/bridge/basin.glb",
+  "assets/bridge/drawbridge.glb",
+  "assets/bridge/palmetto.glb",
   "assets/cars/chiron.glb",
   "assets/cars/cullinan.glb",
   "assets/cars/ferrari.glb",
@@ -195,7 +198,9 @@
   "src/cockpit.js",
   "src/collide.js",
   "src/dealer.js",
+  "src/deck.js",
   "src/dof.js",
+  "src/drawbridges.js",
   "src/driver.js",
   "src/events.js",
   "src/ferrari.js",

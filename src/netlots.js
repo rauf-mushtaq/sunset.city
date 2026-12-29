@@ -4,6 +4,7 @@
 // Worked out once, the first time the new city is built, the same every time (it depends only on the roads).
 import { EDGES, NODES, roadSdf, KEEP_OUT } from './roadnet.js';
 import { riverSdf, inRiverBox } from './rivercourse.js';
+import { deckAt } from './deck.js';
 import { hash3 } from './util.js';
 
 const PAVE = 4.5;
@@ -37,7 +38,9 @@ function sample(P, st = 3) {                                          // points 
 }
 function rim(P, st = 4.5) { const out = []; for (let k = 0; k < 4; k++) { const a = P[k], b = P[(k + 1) % 4], n = Math.max(1, Math.ceil(Math.hypot(b[0] - a[0], b[1] - a[1]) / st)); for (let j = 0; j < n; j++) out.push([a[0] + (b[0] - a[0]) * j / n, a[1] + (b[1] - a[1]) * j / n]); } out.push([(P[0][0] + P[2][0]) / 2, (P[0][1] + P[2][1]) / 2]); return out; }
 // (a convex plot is clear of the roads if its edge and its middle are: a road cannot pass through without crossing the edge)
-const clear = poly => rim(poly).every(([x, z]) => roadSdf(x, z) > PAVE - 0.3 && !(inRiverBox(x, z, 20) && riverSdf(x, z) < 5) && !KEEP_OUT.some(([cx, cz, r]) => Math.hypot(x - cx, z - cz) < r + 10) && Math.abs(x) < 2140 && Math.abs(z) < 2140);
+// (not up against the slope of a bridge: its front door would be behind the wall of it)
+const byRamp = (x, z) => { const k = deckAt(x, z, 5); return !!k && k.y > 0.3; };
+const clear = poly => rim(poly).every(([x, z]) => !byRamp(x, z) && roadSdf(x, z) > PAVE - 0.3 && !(inRiverBox(x, z, 20) && riverSdf(x, z) < 5) && !KEEP_OUT.some(([cx, cz, r]) => Math.hypot(x - cx, z - cz) < r + 10) && Math.abs(x) < 2140 && Math.abs(z) < 2140);
 export function netLots() {
   if (LOTS) return LOTS; LOTS = [];
   const order = EDGES.slice().sort((p, q) => (q.hw - p.hw) || (q.length - p.length));                      // (the main roads get their plots first)

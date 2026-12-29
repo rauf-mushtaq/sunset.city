@@ -148,7 +148,7 @@ export function deckY(b, u) {
 }
 // The bridge whose deck is under a point (axis-aligned rectangles), or null.
 // (the new city's bridges are on its own roads: roadnet.js answers for them through this hook, newcity.js sets it)
-export const BRIDGE_HOOK = { fn: null };
+export const BRIDGE_HOOK = { fn: null, rail: null };
 export function bridgeAt(x, z) {
   if (BRIDGE_HOOK.fn) return BRIDGE_HOOK.fn(x, z);
   for (const b of BRIDGES) {
@@ -178,8 +178,10 @@ export function inWater(x, z, pad = 0) { return riverSdf(x, z) < pad && !bridgeA
 // bridge) it is pushed back to `r` away. Returns the push's direction [nx, nz] if it moved, else null.
 const _push = [0, 0];
 export function pushFromWater(o, r = 0.5, px = o.x, pz = o.z) {
-  if (!inRiverBox(px, pz, r + 2)) return null;
-  const d = riverSdf(px, pz); if (d >= r) return null;
+  if (!inRiverBox(px, pz, BRIDGE_HOOK.rail ? 60 : r + 2)) return null;
+  const d = riverSdf(px, pz); if (d >= (BRIDGE_HOOK.rail ? 45 : r)) return null;
+  // (on one of the new city's bridges, or just over its side: its parapet keeps you on it)
+  if (BRIDGE_HOOK.rail) { const q = BRIDGE_HOOK.rail(px, pz, r, d); if (q) { if (!q[2]) return null; o.x += q[0] * q[2]; o.z += q[1] * q[2]; _push[0] = q[0]; _push[1] = q[1]; return _push; } if (d >= r) return null; }
   if (bridgeAt(px, pz)) return null;
   let gx = riverSdf(px + 1, pz) - riverSdf(px - 1, pz), gz = riverSdf(px, pz + 1) - riverSdf(px, pz - 1); const l = Math.hypot(gx, gz);
   if (l < 1e-4) return null; gx /= l; gz /= l;

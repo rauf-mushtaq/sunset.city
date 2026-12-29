@@ -8,6 +8,7 @@ import { figureMaterials } from './figure.js';
 import { N, SP, blockRect } from './city.js';
 import { NET, EDGES as NE, NODES as NN, nearestRoad } from './roadnet.js';
 import { groundAt } from './world.js';
+import { DRAW, drawAt } from './drawbridges.js';
 import { inWater } from './rivercourse.js';
 import { carCircles } from './collide.js';
 import { mulberry32, clamp, damp, wrapAngle } from './util.js';
@@ -311,7 +312,9 @@ export class Peds {
         p.speed = damp(p.speed, spd, 5, dt);
         if (p.ring && p.speed > 0.01) p.s += p.dir * p.speed * dt;
         if (p.ring) {
-          const [x, z, tx, tz] = ringAt(p.ring, p.s); p.x = x; p.z = z; const th = Math.atan2(tx * p.dir, tz * p.dir);
+          let [x, z, tx, tz] = ringAt(p.ring, p.s);
+          if (DRAW.n) { const w = drawAt(x, z); if (w && (w.gap || !drawAt(p.x, p.z))) { p.s -= p.dir * 0.3; p.dir *= -1; [x, z, tx, tz] = ringAt(p.ring, p.s); } }          // (a drawbridge that is up: turn back)
+          p.x = x; p.z = z; const th = Math.atan2(tx * p.dir, tz * p.dir);
           p.h += wrapAngle(th - p.h) * Math.min(1, dt * (p.speed > 0.1 ? 7 : 2)); p.y = groundAt(p.x, p.z).y;       // (on a bridge, the deck)
         }
         p.lie = damp(p.lie, 0, 8, dt);

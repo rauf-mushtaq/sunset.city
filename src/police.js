@@ -9,6 +9,7 @@ import { TOD } from './tod.js';
 import { SP, N, hw, EDGE, SIDEWALK, isPark } from './city.js';
 import { groundAt, heightAt, ROADS, coastX } from './world.js';
 import { pushFromWater, inWater } from './rivercourse.js';
+import { DRAW, drawAt, leafEnd } from './drawbridges.js';
 import { pushFromIsland } from './junctions.js';
 import { wideSdf } from './avenues.js';
 import { policeModels } from './carModel.js';
@@ -338,11 +339,23 @@ export class PoliceChase {
       if (c.burn < 22) this.fx.burn(c.x, c.y, c.z, dt);
       return;
     }
+    if (c.air && c.hop) {                                                                           // off the end of a drawbridge after you: over the gap and down on the other leaf, or into the river
+      c.vy -= 15 * dt; c.y += c.vy * dt; c.x += Math.sin(c.h) * c.speed * dt; c.z += Math.cos(c.h) * c.speed * dt; c.pitch += (clamp(-Math.atan2(c.vy, Math.max(6, c.speed)) * 0.6, -0.4, 0.4) - c.pitch) * Math.min(1, dt * 3);
+      const e = leafEnd(c.x + Math.sin(c.h) * 2, c.z + Math.cos(c.h) * 2, c.y); if (e) { c.x += e.nx * e.pen; c.z += e.nz * e.pen; if (c.speed > 3) { this.damageCop(c, c.speed * 1.5, false); if (this.onHop) this.onHop('end', c); } c.speed = 0; }
+      const w = drawAt(c.x, c.z);
+      if (w && c.y < -1.4 && (w.gap || w.y > c.y + 1)) { c.air = c.hop = false; this.cops.splice(this.cops.indexOf(c), 1); if (this.onHop) this.onHop('splash', c); return; }
+      if (c.y <= gy && gy - c.y < 1.2) { c.y = gy; c.air = c.hop = false; if (c.vy < -9) this.damageCop(c, -c.vy * 1.5, false); if (this.onHop) this.onHop('land', c); c.vy = 0; c.speed *= 0.86; }
+      return;
+    }
     if (c.air) {                                                                                    // thrown by an explosion
       c.vy -= 18 * dt; c.y += c.vy * dt; c.x += c.vx * dt; c.z += c.vz * dt; c.h += c.spin * dt; c.roll += c.rollRate * dt;
       if (c.y <= gy) { c.y = gy; c.air = false; if (c.vy < -6) this.damageCop(c, -c.vy * 3.5, false); c.vy = 0; c.roll *= 0.2; c.speed *= 0.4; }
       return;
     }
+    if (DRAW.n && !c.block && c.speed > 2) {
+      if (c.y - gy > 0.45 && drawAt(c.x - Math.sin(c.h) * 3, c.z - Math.cos(c.h) * 3)) { c.air = c.hop = true; c.vy = clamp(c.rise || 0, 0, 16); c.vx = c.vz = 0; return; }
+      const r = (gy - c.y) / Math.max(dt, 1e-3); if (Math.abs(r) < 30) c.rise = (c.rise || 0) + (r - (c.rise || 0)) * Math.min(1, dt * 14);
+    } else c.rise = 0;
     c.y = gy; c.roll *= Math.exp(-4 * dt); this.groundTilt(c, dt);
     if (c.block) {                                                                                  // part of a roadblock: parked across the street until the player is through (or it is shoved or wrecked)
       c.speed = 0; c.x += c.vx * dt; c.z += c.vz * dt; const kb = Math.exp(-3 * dt); c.vx *= kb; c.vz *= kb; c.blockT -= dt;
@@ -457,6 +470,7 @@ export class PoliceChase {
     const pv = this.mode === 'stop' || this.solo ? car.worldVel() : null;
     for (const c of this.cops) {
       const dx0 = c.x - car.x, dz0 = c.z - car.z; if (dx0 * dx0 + dz0 * dz0 > 100) continue; const cf = [Math.sin(c.h), Math.cos(c.h)];
+      if (car.airT > 0.08 && car.baseY + car.hv - c.y > 1.35) continue;                               // (you, flying over it)
       if (c.air && c.y - groundAt(c.x, c.z).y > AIR_CLEAR) continue;                                  // (up in the air over you: you drive under it, untouched)
       // (pulled over, or one patrol car after you: whose fault is a knock? Whoever was closing on the other faster, before it.)
       let yours = false; if (pv) { const dl = Math.hypot(dx0, dz0) || 1, mine = (pv[0] * dx0 + pv[1] * dz0) / dl, its = -(cf[0] * dx0 + cf[1] * dz0) * c.speed / dl; yours = mine > 4 && mine > its + 2; }

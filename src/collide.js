@@ -131,6 +131,7 @@ export function collideTraffic(car, traffic, onHit, onCar) {
     if (!t.active || t.lift > 1.05) continue;                                                       // (blown up into the air: you drive under it)
     const dx0 = t.x - car.x, dz0 = t.z - car.z;
     if (dx0 * dx0 + dz0 * dz0 > reach) continue;
+    if (car.airT > 0.08 && car.baseY + car.hv - (t.y ?? groundAt(t.x, t.z).y) > 1.35) continue;          // (you, up in the air over it)
     const tf = [Math.sin(t.h), Math.cos(t.h)];
     for (const off of offs) {
       const cx = car.x + f[0] * off, cz = car.z + f[1] * off;

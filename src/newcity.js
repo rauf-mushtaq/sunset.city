@@ -14,6 +14,8 @@ import { heightBL } from './hills.js';
 import { ROOF_HOOK, rekeyRoof } from './roofs.js';
 import { KINDS as SCAN } from './scanlife.js';
 import { hash3 } from './util.js';
+import { DRAW, DRAWS, drawAt, leafSpan, LEAF, GATE } from './drawbridges.js';
+import { DECKS, deckH, deckAt, pointAt } from './deck.js';
 
 export const CURB = 0.15, MEDIAN_H = 0.18, PAVE = 4.5;
 const WHITE = new THREE.Color(1, 1, 1), LINE_W = new THREE.Color(0.9, 0.9, 0.86), LINE_Y = new THREE.Color(0.92, 0.7, 0.2), DECK = new THREE.Color(0.62, 0.6, 0.57), RAIL = new THREE.Color(0.35, 0.37, 0.4);
@@ -21,16 +23,31 @@ const GRASS = new THREE.Color(0.95, 1, 0.9), PLAZA = new THREE.Color(0.84, 0.82,
 const UV4 = [[0, 0], [1, 0], [1, 1], [0, 1]];
 
 // ---- The bridges answer for the river (rivercourse.js asks) ------------------------------------------------------------------------------------------------
-const _b = { net: true, y: 0 };
+const _b = { net: true, y: 0 }, _rail = [0, 0, 0];
 export function hookBridges() {
-  BRIDGE_HOOK.fn = (x, z) => { if (!inRiverBox(x, z, 40)) return null; const e = onBridge(x, z, 0); if (!e) return null; const r = nearestRoad(x, z); _b.y = r && r.d > e.hw ? CURB : 0; return _b; };
+  BRIDGE_HOOK.fn = (x, z) => { if (!inRiverBox(x, z, 40)) return null; const e = onBridge(x, z, 0); if (!e) return null; const r = nearestRoad(x, z); const k = deckAt(x, z); _b.y = (r && r.d > e.hw ? CURB : 0) + (k ? k.y : 0); return _b; };
+  // The parapets: [inwards x, z, how far to push] for something of radius r (0 to push: it is on the deck), or null (not at a bridge).
+  BRIDGE_HOOK.rail = (x, z, r, wet) => {
+    const k = deckAt(x, z, 6);
+    if (k && (k.y > 0.3 || wet < 0)) {
+      // (inside: the parapet; outside, on the bank beside the slope: the slope's wall; outside over the water: back onto the bridge)
+      const W = k.W - 0.25, out = k.d > k.W; if (out && wet >= 0) { _rail[0] = -k.nx; _rail[1] = -k.nz; _rail[2] = Math.max(0, k.W + r - k.d); return _rail[2] ? _rail : null; }
+      _rail[0] = k.nx; _rail[1] = k.nz; _rail[2] = Math.max(0, k.d - (W - r)); return _rail;
+    }
+    if (wet >= r) return null;
+    const q = nearestRoad(x, z); if (!q || !q.e.bridges.length || q.d > q.e.hw + PAVE + 6) return null; const e = q.e, W = e.hw + PAVE - 0.25, s = e.s[q.i] + (e.s[q.i + 1] - e.s[q.i]) * q.t;
+    if (!e.bridges.some(b => s > b[0] && s < b[1]) || (q.d > W && wet >= 0)) return null; const px = e.x[q.i] + (e.x[q.i + 1] - e.x[q.i]) * q.t, pz = e.z[q.i] + (e.z[q.i + 1] - e.z[q.i]) * q.t, l = q.d || 1;
+    _rail[0] = (px - x) / l; _rail[1] = (pz - z) / l; _rail[2] = Math.max(0, q.d - (W - r)); return _rail;
+  };
 }
 // ---- The ground: road, median, pavement, lawn, water --------------------------------------------------------------------------------------------------
 const _g = { y: 0, grass: false, water: false };
 const set = (y, grass, water = false) => { _g.y = y; _g.grass = grass; _g.water = water; return _g; };
 export function netSurface(x, z) {
-  if (inRiverBox(x, z, 30)) {
+  if (inRiverBox(x, z, 60)) {
     const rs = riverSdf(x, z);
+    if (DRAW.n) { const w = drawAt(x, z); if (w) return set(w.y, false, w.gap); }
+    const k = deckAt(x, z, 0.5); if (k) return set(k.y + (k.d > k.e.hw ? CURB : 0), false);          // (up on a bridge, and on the slopes to it)
     if (rs < 1.5) { const e = onBridge(x, z, 0.5); if (e) { const r = nearestRoad(x, z); return set(r && r.d > e.hw ? CURB : 0, false); } if (rs < 0) return set(WATER_Y, false, true); }
   }
   const f = roadSdf(x, z);
@@ -66,14 +83,16 @@ export function* netRegion(city, ctx, x0, z0, x1, z1, addCollider, brkKey) {
   for (const e of EDGES) {
     if (!e.n) continue;
     let any = false; for (let i = 0; i < e.n; i += 4) if (inside(e.x[i], e.z[i])) { any = true; break; } if (!any && !inside(e.x[e.n - 1], e.z[e.n - 1])) continue;
-    const A = NODES[e.a], B = NODES[e.b], sA = A.r + 4, sB = e.length - B.r - 4;
+    const A = NODES[e.a], B = NODES[e.b], sA = A.r + 4, sB = e.length - B.r - 4, hole = leafSpan(e);          // (hole: the opening leaves of a drawbridge, which are drawn on their own: drawbridges.js)
     for (let i = 0; i < e.n - 1; i++) {
       const ax = e.x[i], az = e.z[i], bx = e.x[i + 1], bz = e.z[i + 1], mx = (ax + bx) / 2, mz = (az + bz) / 2; if (!inside(mx, mz)) continue;
       const s0 = e.s[i], s1 = e.s[i + 1], len = s1 - s0, tx0 = e.tx[i], tz0 = e.tz[i], tx1 = e.tx[i + 1], tz1 = e.tz[i + 1];
-      const P = (o, f, y) => { const tx = tx0 + (tx1 - tx0) * f, tz = tz0 + (tz1 - tz0) * f, l = Math.hypot(tx, tz) || 1; return [ax + (bx - ax) * f - tz / l * o, y, az + (bz - az) * f + tx / l * o]; };
+      const deck = e.deck && s1 > e.deck.s0 && s0 < e.deck.s1 ? e.deck : null;          // (on a bridge that rises: everything on the road goes up with it, in pieces of 2 m)
+      const P = (o, f, y) => { if (deck) y += deckH(e, s0 + f * len); const tx = tx0 + (tx1 - tx0) * f, tz = tz0 + (tz1 - tz0) * f, l = Math.hypot(tx, tz) || 1; return [ax + (bx - ax) * f - tz / l * o, y, az + (bz - az) * f + tx / l * o]; };
       // (the bit of this piece clear of the junctions, as fractions of it)
       const f0 = Math.max(0, (sA - s0) / len), f1 = Math.min(1, (sB - s0) / len); const clear = f1 > f0;
-      const strip = (o0, o1, col, g0 = f0, g1 = f1) => { if (g1 > g0) quadToward(G.amark, P(o0, g0, 0.012), P(o0, g1, 0.012), P(o1, g1, 0.012), P(o1, g0, 0.012), UV4, col, [0, 1, 0]); };
+      const h0 = hole ? (hole[0] - s0) / len : 2, h1 = hole ? (hole[1] - s0) / len : 2;
+      const strip = (o0, o1, col, g0 = f0, g1 = f1) => { if (h1 > g0 && h0 < g1) { strip(o0, o1, col, g0, Math.min(g1, h0)); strip(o0, o1, col, Math.max(g0, h1), g1); return; } if (deck && g1 - g0 > 2.4 / len) { const n = Math.ceil((g1 - g0) * len / 2); for (let k = 0; k < n; k++) strip(o0, o1, col, g0 + (g1 - g0) * k / n, g0 + (g1 - g0) * (k + 1) / n); return; } if (g1 > g0) quadToward(G.amark, P(o0, g0, 0.012), P(o0, g1, 0.012), P(o1, g1, 0.012), P(o1, g0, 0.012), UV4, col, [0, 1, 0]); };
       const dashes = (o, w, col, on = 3, period = 9) => { for (let d = Math.floor(s0 / period) * period; d < s1; d += period) { const g0 = Math.max(f0, (d - s0) / len), g1 = Math.min(f1, (d + on - s0) / len); if (g1 > g0) strip(o - w, o + w, col, g0, g1); } };
       const bridge = e.bridges.find(b => s1 > b[0] && s0 < b[1]);
       if (clear) {
@@ -132,22 +151,41 @@ export function* netRegion(city, ctx, x0, z0, x1, z1, addCollider, brkKey) {
       }
       // A bridge: the deck (road and pavements), its edge and parapet, and piers down into the water.
       if (bridge) {
-        const W = e.hw + PAVE, d0 = Math.max(0, (bridge[0] - s0) / len), d1 = Math.min(1, (bridge[1] - s0) / len); if (d1 <= d0) continue;
-        quadToward(G.nroad, P(-e.hw, d0, 0), P(-e.hw, d1, 0), P(e.hw, d1, 0), P(e.hw, d0, 0), UV4.map(([u, v]) => [u * len / 10, v * e.hw / 5]), WHITE, [0, 1, 0]);
+        const W = e.hw + PAVE, D0 = Math.max(0, (bridge[0] - s0) / len), D1 = Math.min(1, (bridge[1] - s0) / len);
+        const parts = []; for (const [a, b] of h1 > D0 && h0 < D1 ? [[D0, Math.min(D1, h0)], [Math.max(D0, h1), D1]] : [[D0, D1]]) { if (b <= a) continue; const n = deck ? Math.ceil((b - a) * len / 2) : 1; for (let k = 0; k < n; k++) parts.push([a + (b - a) * k / n, a + (b - a) * (k + 1) / n]); }
+        for (const [d0, d1] of parts) {
+          // (on the bank the slope is solid down to the ground; over the water the deck is a slab, on its girders)
+          const bank = g => { const q = P(0, g, 0); return !!deck && riverSdf(q[0], q[2]) > -1.2; }, land = bank((d0 + d1) / 2), LO = land ? -deckH(e, s0 + (d0 + d1) / 2 * len) - 0.3 : deck && !deck.draw ? -1.05 : -1.3;
+          const run = (d1 - d0) * len, v0 = (s0 + d0 * len) / 10; if (deck && land !== bank((d0 + d1) / 2 - (d1 - d0))) { const at = P(0, d0, 0)[1]; if (at > 0.3) quadToward(G.props, P(-W, d0, LO), P(W, d0, LO), [P(W, d0, 0)[0], -0.3, P(W, d0, 0)[2]], [P(-W, d0, 0)[0], -0.3, P(-W, d0, 0)[2]], UV4, DECK, [land ? -tx0 : tx0, 0, land ? -tz0 : tz0]); }          // (the abutment's face)
+        quadToward(G.nroad, P(-e.hw, d0, 0), P(-e.hw, d1, 0), P(e.hw, d1, 0), P(e.hw, d0, 0), UV4.map(([u, v]) => [v0 + u * run / 10, v * e.hw / 5]), WHITE, [0, 1, 0]);
         for (const sd of [-1, 1]) {
-          const a = P(sd * e.hw, d0, 0), b = P(sd * e.hw, d1, 0), c = P(sd * W, d1, 0), d = P(sd * W, d0, 0);
-          quadToward(G.walk, [a[0], CURB, a[2]], [b[0], CURB, b[2]], [c[0], CURB, c[2]], [d[0], CURB, d[2]], UV4, WHITE, [0, 1, 0]);
-          quadToward(G.curb, a, b, [b[0], CURB, b[2]], [a[0], CURB, a[2]], UV4, WHITE, [tz0 * sd, 0, -tx0 * sd]);
-          quadToward(G.props, [d[0], -1.3, d[2]], [c[0], -1.3, c[2]], [c[0], CURB, c[2]], [d[0], CURB, d[2]], UV4, DECK, [-tz0 * sd, 0, tx0 * sd]);          // (the deck's edge)
-          quadToward(G.props, [d[0], CURB, d[2]], [c[0], CURB, c[2]], [c[0], 1.15, c[2]], [d[0], 1.15, d[2]], UV4, RAIL, [tz0 * sd, 0, -tx0 * sd]);           // (the parapet, both faces)
-          quadToward(G.props, [d[0], CURB, d[2]], [c[0], CURB, c[2]], [c[0], 1.15, c[2]], [d[0], 1.15, d[2]], UV4, RAIL, [-tz0 * sd, 0, tx0 * sd]);
-          quadToward(G.props, [d[0], 1.15, d[2]], [c[0], 1.15, c[2]], P(sd * (W - 0.3), d1, 1.15), P(sd * (W - 0.3), d0, 1.15), UV4, RAIL, [0, 1, 0]);
+          const a = P(sd * e.hw, d0, 0), b = P(sd * e.hw, d1, 0), c = P(sd * W, d1, 0), d = P(sd * W, d0, 0), up = (p, y) => [p[0], p[1] + y, p[2]];
+          quadToward(G.nwalk, up(a, CURB), up(b, CURB), up(c, CURB), up(d, CURB), [a, b, c, d].map(p => [p[0] / 6, p[2] / 6]), WHITE, [0, 1, 0]);          // (its own paving: the streets' is cut away over the river)
+          quadToward(G.acurb, a, b, up(b, CURB), up(a, CURB), UV4, WHITE, [tz0 * sd, 0, -tx0 * sd]);
+          quadToward(G.props, up(d, LO), up(c, LO), up(c, CURB), up(d, CURB), UV4, DECK, [-tz0 * sd, 0, tx0 * sd]);          // (the deck's edge)
+          if (deck && !deck.draw) continue;                                                                                                                 // (its railing is part of the arch's model)
+          quadToward(G.props, up(d, CURB), up(c, CURB), up(c, 1.15), up(d, 1.15), UV4, RAIL, [tz0 * sd, 0, -tx0 * sd]);           // (the parapet, both faces)
+          quadToward(G.props, up(d, CURB), up(c, CURB), up(c, 1.15), up(d, 1.15), UV4, RAIL, [-tz0 * sd, 0, tx0 * sd]);
+          quadToward(G.props, up(d, 1.15), up(c, 1.15), P(sd * (W - 0.3), d1, 1.15), P(sd * (W - 0.3), d0, 1.15), UV4, RAIL, [0, 1, 0]);
         }
-        quadToward(G.props, P(-W, d0, -1.3), P(-W, d1, -1.3), P(W, d1, -1.3), P(W, d0, -1.3), UV4, DECK, [0, -1, 0]);                                         // (the underside)
-        if (Math.floor(s1 / 30) > Math.floor(s0 / 30) && riverSdf(mx, mz) < 0) for (const sd of [-0.6, 0.6]) { const p = P(sd * e.hw, 0.5, 0); G.props.box(p[0] - 0.8, p[2] - 0.8, p[0] + 0.8, p[2] + 0.8, WATER_Y - 3, -1.3, 4, DECK); }
+        if (!land) quadToward(G.props, P(-W, d0, LO), P(-W, d1, LO), P(W, d1, LO), P(W, d0, LO), UV4, DECK, [0, -1, 0]);                                         // (the underside)
+        }
+        if (Math.floor(s1 / 30) > Math.floor(s0 / 30) && riverSdf(mx, mz) < 0 && !deck) for (const sd of [-0.6, 0.6]) { const p = P(sd * e.hw, 0.5, 0); G.props.box(p[0] - 0.8, p[2] - 0.8, p[0] + 0.8, p[2] + 0.8, WATER_Y - 3, -1.3, 4, DECK); }
       }
     }
     if (over()) yield;
+  }
+  // Lamps along both sides of the arch bridges, and the blocks the arches spring from.
+  for (const k of DECKS) if (!k.draw) {
+    for (let s = k.s0 + 12, n = 0; s < k.s1 - 8; s += 21, n++) for (const sd of [-1, 1]) {
+      const q = pointAt(k.e, s), x = q[0] - q[3] * sd * (k.e.hw + PAVE - 0.7), z = q[1] + q[2] * sd * (k.e.hw + PAVE - 0.7), yaw = Math.atan2(q[3] * sd, -q[2] * sd); if (!inside(x, z)) continue;
+      L.lamps.push([x, z, yaw, CURB + deckH(k.e, s)]); addCollider({ type: 'circ', x, z, r: 0.25, brk: { kind: 'lamp', i: L.lamps.length - 1, yaw, key: brkKey(x, z) } }, ctx.colliders);
+    }
+    for (const s of [k.w0 - 2.5, k.w1 + 2.5]) for (const sd of [-1, 1]) { const q = pointAt(k.e, s), o = sd * (k.e.hw + PAVE + 1.1), x = q[0] - q[3] * o, z = q[1] + q[2] * o; if (inside(x, z)) addCollider({ type: 'circ', x, z, r: 1.7 }, ctx.colliders); }
+  }
+  // The drawbridges' towers and barrier posts stand in the way of whatever hits them.
+  for (const d of DRAWS) for (const sg of [-1, 1]) for (const [u, o, r] of [[LEAF + 3.6, 18.4, 2.3], [LEAF + 3.6, -18.4, 2.3], [LEAF + GATE, -sg * 11.8, 0.42]]) {
+    const x = d.x + d.tx * u * sg - d.tz * o, z = d.z + d.tz * u * sg + d.tx * o; if (inside(x, z)) addCollider({ type: 'circ', x, z, r }, ctx.colliders);
   }
   // -- The buildings: on each plot whose middle is in this region (netlots.js), the old city's own buildings, places and houses (the same detail: the
   // shop fronts, the doors you walk in at, the balconies and the roofs), each built square-on and turned to face its street (rotBuild).
@@ -208,6 +246,7 @@ function kerbs(G, poly) {
   for (let k = 0; k < poly.length; k++) {
     const a = poly[k], b = poly[(k + 1) % poly.length]; if (!(a[3] && b[3])) continue;
     const mx = (a[0] + b[0]) / 2 - cx, mz = (a[1] + b[1]) / 2 - cz, len = Math.hypot(b[0] - a[0], b[1] - a[1]); if (len < 0.01) continue;
+    if (inRiverBox(a[0], a[1], 4) && riverSdf((a[0] + b[0]) / 2, (a[1] + b[1]) / 2) < 0.5) continue;          // (over the river beside a bridge there is no pavement for it to edge)
     quadToward(G.acurb, [a[0], 0, a[1]], [b[0], 0, b[1]], [b[0], CURB, b[1]], [a[0], CURB, a[1]], [[0, 0], [len / 4, 0], [len / 4, 0.04], [0, 0.04]], WHITE, [mx, 0, mz]);
   }
 }
@@ -218,7 +257,7 @@ export { NET, nodeNear };
 // any angle, its front to the road. So: build on the same rectangle turned square (centred where the plot is, its front facing -z), then turn everything
 // that was made (the vertices and normals of every mesh, the colliders, the hedges, signs and bushes, the places' doors and what they know of their front)
 // about the plot's middle to the plot's own angle. A box collider at an angle is cut into strips 1.5 m wide that line up with the axes (as polyBuilding's).
-const GROUND_KEYS = new Set(['nroad', 'walk', 'curb', 'park', 'mark', 'amark', 'acurb', 'lot']);
+const GROUND_KEYS = new Set(['nroad', 'nwalk', 'walk', 'curb', 'park', 'mark', 'amark', 'acurb', 'lot']);
 function rotBuild(city, ctx, P, e, fn) {
   const fx = Math.sin(P.h), fz = Math.cos(P.h), c = -fz, s = fx, cx = P.cx, cz = P.cz, phi = Math.atan2(s, c);
   const R = (x, z) => [cx + (x - cx) * c - (z - cz) * s, cz + (x - cx) * s + (z - cz) * c];

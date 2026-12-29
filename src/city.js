@@ -156,15 +156,15 @@ const WHITE = new THREE.Color(1, 1, 1), STONE = new THREE.Color(0.2, 0.2, 0.22),
 const GRASS_TINT = new THREE.Color(0.95, 1, 0.9);
 
 const COLORED = new Set(['park', 'mark', 'amark', 'glass', 'apt', 'shop', 'brick', 'modern', 'house', 'civic', 'roof', 'tile', 'plain', 'props', 'pool', 'vglass', 'vmetal']);
-const KEYS = ['nroad', 'walk', 'curb', 'park', 'mark', 'amark', 'acurb', 'glass', 'apt', 'shop', 'brick', 'modern', 'house', 'civic', 'roof', 'tile', 'plain', 'lot', 'props', 'sign', 'rail', 'gantry', 'pool', 'water', 'vglass', 'vmetal'];
-const FAR_KEYS = ['nroad', 'walk', 'curb', 'park', 'mark', 'amark', 'acurb', 'glass', 'apt', 'shop', 'brick', 'modern', 'house', 'civic', 'roof', 'tile', 'plain', 'lot'];          // (plain: smooth painted or stone surfaces seen from afar, gable walls, chimneys, columns)
+const KEYS = ['nroad', 'nwalk', 'walk', 'curb', 'park', 'mark', 'amark', 'acurb', 'glass', 'apt', 'shop', 'brick', 'modern', 'house', 'civic', 'roof', 'tile', 'plain', 'lot', 'props', 'sign', 'rail', 'gantry', 'pool', 'water', 'vglass', 'vmetal'];
+const FAR_KEYS = ['nroad', 'nwalk', 'walk', 'curb', 'park', 'mark', 'amark', 'acurb', 'glass', 'apt', 'shop', 'brick', 'modern', 'house', 'civic', 'roof', 'tile', 'plain', 'lot'];          // (plain: smooth painted or stone surfaces seen from afar, gable walls, chimneys, columns)
 const DETAIL_KEYS = ['props', 'sign', 'rail', 'gantry', 'pool', 'water', 'vglass', 'vmetal'];          // (vglass, vmetal: the glazing and the metalwork of the fronts of the places you can walk into, venues.js)
 const CASTS = new Set(['glass', 'apt', 'shop', 'brick', 'modern', 'house', 'civic', 'roof', 'tile', 'plain', 'props', 'pool', 'vmetal']);
 const SIGN_POOL = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 13];                              // (the ordinary shops' signs: the other cells are the places' own)
 const UPV = new THREE.Vector3(0, 1, 0);                                   // (a hedge turned to face a street of the new city: newcity.js)
 const snap = h => Math.max(3.5, Math.round(h / 3.5) * 3.5);
 
-const GROUND = new Set(['nroad', 'walk', 'curb', 'park', 'mark', 'amark', 'acurb', 'lot']);            // (surfaces that follow the ground; everything else stands level on a base)
+const GROUND = new Set(['nroad', 'nwalk', 'walk', 'curb', 'park', 'mark', 'amark', 'acurb', 'lot']);            // (surfaces that follow the ground; everything else stands level on a base)
 class Ctx {
   // On hilly ground every vertex of a ground surface is lifted to the height of the ground under it, and everything that stands on the ground
   // (a building, a sign, a crane) is lifted by one amount, the highest ground under its lot, with its walls carried down to the lowest.
@@ -502,7 +502,7 @@ export class City {
     for (const k of ['glass', 'modern', 'shop']) attachSSR(m[k], { range: 110, rough: 0.45, view: 160, strength: 0.85 });
     attachSSR(m.water, { range: 60, rough: 0.3, view: 90 });
     m.asphalt = makeAsphalt();
-    m.nroad = makeAsphalt();                                                     // (the new city's bridge decks: asphalt over the river, where the big plane is cut away)
+    m.nwalk = makeWalk(); m.nroad = makeAsphalt();                                                     // (the new city's bridge decks: asphalt over the river, where the big plane is cut away)
     m.amark = std({ vertexColors: true, color: 0xd4d2cc, roughness: 0.82, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 }); m.acurb = std({ color: 0xc8c0bc, map: con.map, roughness: 0.9 });      // (the markings and kerb of the roads cut across the grid: never cut away themselves)
     m.hillAsphalt = makeAsphalt();
     for (const a of [m.asphalt, m.hillAsphalt]) if (a === m.asphalt) { a.polygonOffset = true; a.polygonOffsetFactor = 1; a.polygonOffsetUnits = 1; }          // (the flat plane is pushed back a little, so the ground of a hilly region, which is at the true height, always wins over it)
@@ -707,7 +707,7 @@ export class City {
     const keep = (k, im) => { if (im) ims[k].push(im); return im; };
     keep('lamp', inst(P.geo.lamp, P.mat.lamp, L.lamps, placeYaw, true, region.detail));
     keep('lamp', inst(P.geo.bulb, P.mat.bulb, L.lamps, placeYaw, false, region.detail));
-    if (TOD.lampsOn) { const pm = keep('lamp', inst(P.geo.pool, P.mat.pool, L.lamps, it => at(it[0], 0.03, it[1], it[2], 1), false, region.detail)); if (pm) pm.renderOrder = 1; }
+    if (TOD.lampsOn) { const pm = keep('lamp', inst(P.geo.pool, P.mat.pool, L.lamps, it => at(it[0], (it[3] ?? CURB) - CURB + 0.03, it[1], it[2], 1), false, region.detail)); if (pm) pm.renderOrder = 1; }
     keep('pole', inst(P.geo.pole, P.mat.pole, L.poles, placeYaw, true, region.detail));
     inst(P.geo.hedge, P.mat.hedge, L.hedges, it => { if (it[4]) q.setFromAxisAngle(UPV, it[4]); else q.identity(); s.set(it[2], 0.95, it[3]); v.set(it[0], CURB + Hh(it[0], it[1]), it[1]); m4.compose(v, q, s); }, true, region.detail);
     keep('hydrant', inst(P.geo.hydrant, P.mat.hydrant, L.hydrants, placeYaw, false, region.detail));

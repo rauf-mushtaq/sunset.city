@@ -79,3 +79,15 @@ export async function loadScanModels(names = ['rock', 'hydrant', 'bench', 'quive
   }).catch(e => console.warn('scan model ' + n + ' did not load', e))));
   return SCAN_MODELS;
 }
+
+// The named parts of one model, each as its materials' merged meshes: { name: [{ geo, mat }] }.
+export async function loadNamed(url) {
+  const [{ GLTFLoader }, { DRACOLoader }, { mergeGeometries }] = await Promise.all([import('three/addons/loaders/GLTFLoader.js'), import('three/addons/loaders/DRACOLoader.js'), import('three/addons/utils/BufferGeometryUtils.js')]);
+  const L = new GLTFLoader(), d = new DRACOLoader(); d.setDecoderPath(new URL('../assets/draco/', import.meta.url).href); L.setDRACOLoader(d);
+  const g = await L.loadAsync(url), out = {}; g.scene.updateMatrixWorld(true);
+  for (const top of g.scene.children) {
+    const by = new Map(); top.traverse(o => { if (o.isMesh) (by.get(o.material) || by.set(o.material, []).get(o.material)).push(o.geometry.clone().applyMatrix4(o.matrixWorld)); });
+    out[top.name] = [...by].map(([mat, list]) => ({ mat, geo: list.length > 1 ? mergeGeometries(list, false) : list[0] }));
+  }
+  return out;
+}

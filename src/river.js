@@ -89,15 +89,19 @@ export function initRiver(scene, city) {
   }
 
   // --- Quay walls, coping and railings along both banks and round the lakes --------------------------------------------
-  const lamps = [], wall = (p, q, toward, wallBottom = WATER_Y - 0.8) => {
+  const lamps = [], wall = (p, q, toward, wallBottom = WATER_Y - 0.8, T = QUAY_Y) => {
     const len = Math.hypot(q[0] - p[0], q[1] - p[1]), u0 = (p[0] + p[1]) / 3, u1 = u0 + len / 3;
-    quadToward(quay, [p[0], QUAY_Y, p[1]], [q[0], QUAY_Y, q[1]], [q[0], wallBottom, q[1]], [p[0], wallBottom, p[1]], [[u0, 0], [u1, 0], [u1, (QUAY_Y - wallBottom) / 2.4], [u0, (QUAY_Y - wallBottom) / 2.4]], STONE, [toward[0], 0, toward[1]]);
+    quadToward(quay, [p[0], T, p[1]], [q[0], T, q[1]], [q[0], wallBottom, q[1]], [p[0], wallBottom, p[1]], [[u0, 0], [u1, 0], [u1, (T - wallBottom) / 2.4], [u0, (T - wallBottom) / 2.4]], STONE, [toward[0], 0, toward[1]]);
   };
   const onBridge = (x, z, m) => NET.on ? !!(bridgeNear(x, z, m)) : BRIDGES.some(b => { const u = b.axis === 'z' ? z : x, v = (b.axis === 'z' ? x : z) - b.c; return u > b.u0 - m && u < b.u1 + m && Math.abs(v) < b.W + m; });
   let lampAt = 0;
   // A stretch of bank from p to q (water on the side `inward` points to): the wall, its coping, a railing, sometimes a lamp.
-  const bank = (p, q, inward, walls = true, gapEvery = 0) => {
+  const bank = (p, q, inward, walls = true, cut = false) => {
+    if (NET.on && !cut && (onBridge(p[0], p[1], 8) || onBridge(q[0], q[1], 8) || onBridge((p[0] + q[0]) / 2, (p[1] + q[1]) / 2, 8))) {          // (by a bridge: in short pieces, so that the edge stops where the deck begins)
+      const n = Math.max(1, Math.ceil(Math.hypot(q[0] - p[0], q[1] - p[1]) / 0.8)), at = k => [p[0] + (q[0] - p[0]) * k / n, p[1] + (q[1] - p[1]) * k / n]; for (let k = 0; k < n; k++) bank(at(k), at(k + 1), inward, walls, true); return;
+    }
     const mx = (p[0] + q[0]) / 2, mz = (p[1] + q[1]) / 2, out = [-inward[0], -inward[1]];
+    if (cut && onBridge(mx, mz, 0)) { if (walls) wall(p, q, inward, WATER_Y - 0.8, -0.06); return; }          // (under the deck: just the wall, below the road)
     if (walls) wall(p, q, inward);
     const o = 0.95, p2 = [p[0] + out[0] * o, p[1] + out[1] * o], q2 = [q[0] + out[0] * o, q[1] + out[1] * o], p1 = [p[0] - out[0] * 0.12, p[1] - out[1] * 0.12], q1 = [q[0] - out[0] * 0.12, q[1] - out[1] * 0.12], y = QUAY_Y + 0.03;
     quadToward(quay, [p1[0], y, p1[1]], [q1[0], y, q1[1]], [q2[0], y, q2[1]], [p2[0], y, p2[1]], [[0, 0], [1, 0], [1, 1], [0, 1]], COPING, [0, 1, 0]);

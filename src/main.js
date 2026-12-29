@@ -30,7 +30,7 @@ import { City, SP, N, EDGE, laneOffset, queryColliders, signalState, breakProp, 
 import { groundAt, ROADS, BUNKERS, AIRFIELD, WORLD_LIM, isWater, SEA_Y, coastX } from './world.js';
 import { blockRect, HELIPAD_BLOCK, hw } from './grid.js';
 import { ROOFS, roofAt, ladderNear, wayDown, streetSpot, clampRoof } from './roofs.js';
-import { inWater } from './rivercourse.js';
+import { inWater, riverSdf, inRiverBox, WATER_Y } from './rivercourse.js';
 import { nearestAvenue } from './avenues.js';
 import { BigMap } from './bigmap.js';
 import { buildTerrain } from './terrain.js';
@@ -51,8 +51,9 @@ import { loadFerrari, loadFerrariTraffic } from './ferrari.js';
 import { Vehicle, SPEC } from './vehicle.js';
 import { loadGT, GT_SPEC } from './gt.js';
 import { PoliceChase, raycastStatic } from './police.js';
-import { collideStatic, collideTraffic, collideTerrain, collideRiver } from './collide.js';
+import { collideStatic, collideTraffic, collideTerrain, collideRiver, applyImpulse } from './collide.js';
 import { Traffic } from './traffic.js';
+import { Drawbridges, DRAWS, DRAW, stepDraws, setDraw, drawAt, breakGate, leafEnd, inTheDrink, beforeGate } from './drawbridges.js';
 import { FX } from './fx.js';
 import { HUD } from './hud.js';
 import { Input } from './input.js';
@@ -300,7 +301,7 @@ addEventListener('resize', resize);
 // ---------------------------------------------------------------------------
 // World
 // ---------------------------------------------------------------------------
-const extraMats = [];
+const extraMats = []; let draws = null;
 setPeopleAnisotropy(Q.aniso > 8 ? 8 : Q.aniso, { low: 512, medium: 1024 }[Q.name] || 2048);
 let story = null, life = null, radio = null, ambience = null, rides = null, gym, visit = null, dealer = null, stop = null, jail = null, brawl = null, motes = null, birds = null, heist = null, interior = null, melee = null, bigmap = null, heli = null, seated = null, grass = null, river = null, landmarks = null, buskers = null, structures, towns, sky, city, terrain, traffic, carMesh, heroMesh, gtMesh, police, fx, gates, hud, csm = null, probe = null, walker = null, arsenal = null, officers = null, footCam = null, debris = null, worldFx = null, peds = null, beams = null, rain = null;
 const car = new Vehicle();
@@ -335,6 +336,7 @@ async function build() {
   structures = initStructures(scene, city);
   towns = await initTowns(scene, city, { frame: nextFrame, msg: loadMsg });
   loadMsg('Filling the river…'); await nextFrame();
+  draws = new Drawbridges(scene); await draws.load(city);
   river = initRiver(scene, city); extraMats.push(...river.materials, ...Object.values(city.matCut), ...initRoadCut(city));
   landmarks = initLandmarks(scene, city); extraMats.push(...landmarks.materials);
   await terrain.loadAround(START.x, START.z, 1, loadMsg);
@@ -355,6 +357,7 @@ async function build() {
   // wherever shadow maps are off or the street is in the shade of the buildings (all evening).
   for (const m of [heroMesh, gtMesh]) { if (m.getObjectByName('contact')) continue; const d = m.userData.dims || HERO_DIMS, cs = new THREE.Mesh(new THREE.PlaneGeometry((d.width || 2) + 0.75, (d.len || 4.6) + 1.1).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ map: carShadowTex(), transparent: true, depthWrite: false })); cs.position.set(0, 0.025, 0); cs.renderOrder = 2; cs.name = 'contact'; m.add(cs); }
   police = new PoliceChase(scene, fleet); police.beams = null; traffic.setPolice(police.models);          // (the police cars parked outside the stations are drawn with the traffic)
+  police.onHop = (kind, c) => { if (kind === 'splash') { splash(c.x, c.z, 1); hud.toast('A PATROL CAR WENT IN THE RIVER', 2); } else audio.thump(clamp(1 - Math.hypot(c.x - car.x, c.z - car.z) / 90, 0, 0.8)); };          // (after you over a drawbridge)
   police.onBoom = (x, z, power) => { peds.scare(x, z, 70, 7); audio.boom(Math.max(0.5, power), x, groundAt(x, z).y + 1, z); };
   police.onCopGun = (v, x, y, z) => audio.copShot(v, x, y, z);
   police.onGun = () => audio.gun(); police.onMissile = () => audio.whoosh(); police.onBeep = f => audio.beep(f, 0.12, 0.22);
@@ -567,7 +570,7 @@ function applyAids() {
 // Game state
 // ---------------------------------------------------------------------------
 const game = { onFoot: false, state: 'loading', prev: null, route: null, waypoint: null, next: 0, t: 0, cdT: 0, camMode: settings.cam ?? 0, shake: 0, menuT: 0, garage: false, splits: [] };
-let carY = 0.0, camYaw = START.h, pitch = 0, roll = 0, pitchV = 0, rollV = 0;
+let camY = NaN, camTip = 0, camLift = 0, carTop = 0, carY = 0.0, camYaw = START.h, pitch = 0, roll = 0, pitchV = 0, rollV = 0;
 
 function setState(s) {
   game.state = s;
@@ -775,6 +778,7 @@ input.on('buy', buyRide);
 const CRAFT_LABELS = { 't-jump': ['JUMP', 'UP'], 't-sprint': ['RUN', 'BOOST'], 't-crouch': ['CROUCH', 'DOWN'] };
 function craftButtons(on) { document.body.classList.toggle('craft', on); for (const [id, [a, b]] of Object.entries(CRAFT_LABELS)) { const el = $(id); if (el) el.textContent = on ? b : a; } }
 // The camera behind a boat or the helicopter: it swings round behind it, a little above; a drag (or the mouse) looks round, and it comes back behind.
+const inRiverUnder = (x, z) => inRiverBox(x, z) && riverSdf(x, z) < 0;
 function craftCam(dt) {
   const c = game.craft, C = game.craftCam, f = game.foot || {};
   if (Math.abs(f.dyaw || 0) + Math.abs(f.dpitch || 0) > 1e-4) { C.dyaw = wrapAngle(C.dyaw - (f.dyaw || 0)); C.dpitch = clamp(C.dpitch + (f.dpitch || 0), -0.5, 0.7); C.idle = 0; } else if ((C.idle += dt) > 2.5) { C.dyaw *= Math.exp(-dt * 1.5); C.dpitch *= Math.exp(-dt * 1.5); }
@@ -782,7 +786,7 @@ function craftCam(dt) {
   C.yaw = C.yaw + wrapAngle(c.h - C.yaw) * ease;
   const yaw = C.yaw + C.dyaw, k = c.cam, d = k.dist * (1 + clamp(c.speed / 60, 0, 0.35)), pitch = clamp(0.2 + C.dpitch + (c.kind === 'heli' && c.onGround ? 0.05 : 0), -0.2, 1.1);
   camPos.set(c.x - Math.sin(yaw) * Math.cos(pitch) * d, c.y + k.height * 0.4 + Math.sin(pitch) * d, c.z - Math.cos(yaw) * Math.cos(pitch) * d);
-  const gy = groundAt(camPos.x, camPos.z).y + 0.8; if (camPos.y < gy) camPos.y = gy; if (camPos.y < SEA_Y + 0.6) camPos.y = SEA_Y + 0.6;
+  const over = groundAt(camPos.x, camPos.z), gy = (c.y < 1 && over.y > c.y + 2 && inRiverUnder(camPos.x, camPos.z) ? WATER_Y : over.y) + 0.8; if (camPos.y < gy) camPos.y = gy;          // (in a boat going under a bridge: under it, not up on it) if (camPos.y < SEA_Y + 0.6) camPos.y = SEA_Y + 0.6;
   camLook.set(c.x + Math.sin(c.h) * 2, c.y + k.look, c.z + Math.cos(c.h) * 2);
   camera.position.copy(camPos); camera.lookAt(camLook);
   if (camera.fov !== 60) { camera.fov = 60; camera.updateProjectionMatrix(); }
@@ -1447,10 +1451,59 @@ function physics(dt, inp) {
   collideStatic(car, onHit, onBreak);
   collideTerrain(car, onHit);
   collideRiver(car, onHit);
+  if (DRAW.n) onDrawbridge();
   collideTraffic(car, traffic, onHit, onCar);
   collideTraffic(car, traffic.parkedWorld(car), onHit, onCar);
   if (!game.onFoot) peds.hitByCar(car);
   if ((game.chaseOn || game.stopOn) && !game.onFoot) police.collidePlayer(car);
+}
+
+// --- The drawbridges (drawbridges.js) -----------------------------------------------------------------------------------------------------------------
+// Your car on one that is open: through the barrier (its arm snaps off), into the end of the far leaf if you come up short, or into the river.
+function onDrawbridge() {
+  const y = car.baseY + car.hv, f = car.fwd, hl = (car.s.len || 4.6) / 2;
+  const under = drawAt(car.x, car.z), mine = under && !under.gap && under.y - y < 0.75 ? Math.sign(under.u) : 0;          // (the leaf you are on, if any: its own end is no wall to you)
+  for (const o of [hl, -hl]) {
+    const px = car.x + f[0] * o, pz = car.z + f[1] * o, e = leafEnd(px, pz, y - car.pitch * o); if (!e || e.side === mine) continue;
+    const k = Math.min(e.pen, 0.6); car.x += e.nx * k; car.z += e.nz * k; applyImpulse(car, px, pz, e.nx, e.nz, 0.12, 0.3, onHit);
+  }
+  const v = car.worldVel(), dir = car.vx < 0 ? -hl : hl, d = car.airT > 0.05 ? null : breakGate(car.px + f[0] * dir, car.pz + f[1] * dir, car.x + f[0] * dir, car.z + f[1] * dir, v[0], v[1]);
+  if (d) { audio.clang(6, car.x, 1, car.z); game.shake = Math.max(game.shake, 0.2); for (let i = 0; i < 14; i++) police.fx.spark(car.x + f[0] * dir, 1, car.z + f[1] * dir, v[0] * 0.5 + (Math.random() - 0.5) * 7, 2 + Math.random() * 4, v[1] * 0.5 + (Math.random() - 0.5) * 7); }
+  const w = !game.onFoot && !game.sunk && inTheDrink(car.x, car.z, y); if (w) sink(w);
+}
+function splash(x, z, k = 1) {
+  const F = police.fx; for (let i = 0; i < 46 * k; i++) { const a = Math.random() * 6.283, r = 1.5 + Math.random() * 5; F.water(x + Math.cos(a) * 1.4, -1.9, z + Math.sin(a) * 1.4, Math.cos(a) * r, 4 + Math.random() * 9 * k, Math.sin(a) * r); }
+  for (let i = 0; i < 9 * k; i++) { const a = Math.random() * 6.283; F.puff(x + Math.cos(a) * 1.6, -1.6, z + Math.sin(a) * 1.6, Math.cos(a) * 2.4, 3.5 + Math.random() * 3, Math.sin(a) * 2.4, 1.1, 1.1, 0.92, 0.5, 3); }
+  audio.burst(900, 160, 1.1, 0.9 * k, 'lowpass', 0.7, [x, -1.5, z]); audio.burst(3200, 900, 0.7, 0.35 * k, 'bandpass', 0.6, [x, -1.5, z]);
+}
+// In the river: you are fished out and put back on the road you came from, at the barrier, for the price of the tow.
+function sink(d) {
+  game.sunk = true; jumpB.on = false; const foot = game.onFoot, at = foot ? walker : car; splash(at.x, at.z, foot ? 0.5 : 1); game.shake = Math.max(game.shake, 0.5); input.rumble(0.8, 0.6, 300);
+  if (!foot) { car.vx *= 0.15; car.vy *= 0.15; car.w = 0; }
+  setTimeout(() => fadeTo(() => {
+    const p = beforeGate(d, d.side || -1), cash = settings.cash || 0, tow = foot ? 0 : Math.min(cash, 120);
+    if (foot) { walker.place(p.x, p.z, p.h); footCam.reset(p.h); if (!game.chaseOn && (game.hp ?? 100) > 30) hurtPlayer(15); } else { resetCar(p.x, p.z, p.h); settings.cash = cash - tow; save(); }
+    game.sunk = false; hud.toast(foot ? 'YOU CLIMBED OUT OF THE RIVER' : 'TOWED OUT OF THE RIVER' + (tow ? '  - $' + tow : ''), 2.4);
+  }), 420);
+}
+// A jump off the end of a leaf: how far and how long, and money for it if you came down on the other side.
+const jumpB = { on: false, x: 0, z: 0, t: 0, d: null, side: 0, down: 0 };
+function watchJump(dt) {
+  const J = jumpB, air = car.airT || 0; if (game.onFoot || game.state !== 'free' || game.craft) { J.on = false; game.wasAir = 0; return; }
+  // (any landing: a thump, a shake)
+  if (car.airborne) { game.wasAir = air; game.fallV = -car.hvV; } else if (game.wasAir) { if (game.wasAir > 0.3) { const k = clamp((game.fallV || 0) / 13, 0.12, 1); audio.thump(k); game.shake = Math.max(game.shake, k * 0.55); input.rumble(k, k * 0.6, 90 + 150 * k); } game.wasAir = 0; }
+  if (!J.on) { const w = air > 0.1 && air < 0.5 && !game.sunk ? drawAt(car.x, car.z) : null; if (w) Object.assign(J, { on: true, x: car.x, z: car.z, t: air, d: w.d, side: -Math.sign((car.x - car.px) * w.d.tx + (car.z - car.pz) * w.d.tz) || 1, down: 0 }); return; }          // (the side you come from, by the way you are going: at speed you are past the middle already)
+  J.t = Math.max(J.t, air); if (car.airborne) { J.down = 0; return; } if ((J.down += dt) < 0.05) return; J.on = false;
+  const d = J.d, side = Math.sign((car.x - d.x) * d.tx + (car.z - d.z) * d.tz), dist = Math.hypot(car.x - J.x, car.z - J.z); if (side === J.side || game.sunk || J.t < 0.35) return;
+  const n = Math.round(dist * (0.8 + J.t * 0.5)) * 10, best = !(settings.bestJump >= dist); if (best) settings.bestJump = Math.round(dist * 10) / 10; settings.cash = (settings.cash || 0) + n; save();
+  hud.toast((best ? 'BEST BRIDGE JUMP YET: ' : 'BRIDGE JUMP: ') + Math.round(dist) + ' M, ' + J.t.toFixed(1) + ' S IN THE AIR   + $' + n.toLocaleString('en-US'), 3.2); audio.beep(1500, 0.06, 0.15); setTimeout(() => audio.beep(2000, 0.09, 0.15), 90);
+}
+function sayDraw(kind, d) {
+  const F = who(), far = Math.hypot(F.x - d.x, F.z - d.z);
+  if (kind === 'bell') audio.burst(1260, 1180, 0.34, 0.55, 'bandpass', 26, [d.x, 4, d.z]);
+  else if (kind === 'hum') audio.burst(74, 62, 0.45, 0.6, 'lowpass', 2, [d.x, 1, d.z]);
+  else if (kind === 'warn') { if (far < 260 && game.state === 'free') hud.toast(d.name.toUpperCase() + ' DRAWBRIDGE IS OPENING: GET UP SPEED AND JUMP IT', 3); }
+  else audio.clang(5, d.x, 1, d.z);
 }
 
 // --- Trouble: hit a car or smash something and the police come -----------------------------------------------------------------
@@ -1717,7 +1770,12 @@ function updateCarMesh(dt, alpha) {
   let x = lerp(car.px, car.x, alpha), z = lerp(car.pz, car.z, alpha);
   const h = car.ph + wrapAngle(car.h - car.ph) * alpha;
   const cgo = carMesh.userData.cgOff; x += Math.sin(h) * cgo; z += Math.cos(h) * cgo;
-  carY = car.baseY ?? groundAt(car.x, car.z).y;
+  carY = car.baseY == null ? groundAt(car.x, car.z).y : lerp(car.pb ?? car.baseY, car.baseY, alpha); const hv = lerp(car.phv ?? car.hv, car.hv, alpha); carTop = carY + hv;
+  // The soft shadow on the road under it: lying along the slope, and left behind on the road (and fainter) when the car takes off.
+  { const ud = carMesh.userData; if (ud.shade === undefined) { ud.shade = null; carMesh.traverse(o => { if (!ud.shade && o.isMesh && o.material && o.material.map === carShadowTex()) { ud.shade = o; ud.shadeY = o.position.y; ud.shadeO = o.material.opacity; } }); }
+    if (ud.shade) { const W = car.wheels, L = Math.abs(car.s.wheelPos[0][0] - car.s.wheelPos[2][0]) || 2.6, T = Math.abs(car.s.wheelPos[0][1] - car.s.wheelPos[1][1]) || 1.6, up = hv + carY - (W[0].ground + W[1].ground + W[2].ground + W[3].ground) / 4;
+      ud.shade.rotation.set(-clamp(Math.atan((W[0].ground + W[1].ground - W[2].ground - W[3].ground) / 2 / L), -0.6, 0.6), 0, clamp(Math.atan((W[0].ground + W[2].ground - W[1].ground - W[3].ground) / 2 / T), -0.6, 0.6));
+      ud.shade.position.y = ud.shadeY + hv - up; ud.shade.material.opacity = ud.shadeO * clamp(1 - (up - 0.1) / 1.6, 0, 1); ud.shade.visible = up < 1.6; } }
   carMesh.position.set(x, carY, z);
   carMesh.rotation.y = h;
   const bz = carMesh.userData.beamZ ?? 1.6;
@@ -1736,12 +1794,12 @@ function updateCarMesh(dt, alpha) {
     for (const w of ud.wheels) w.spin.rotation.x = car.wheels[w.front ? 0 : 2].ang;
   } else {
   ud.body.rotation.set(pitch, 0, roll);
-  ud.body.position.y = car.hv;
+  ud.body.position.y = hv;
   for (const w of ud.wheels) {
     const i = (w.front ? 0 : 2) + (w.side > 0 ? 0 : 1), wi = car.wheels[i];
     const [lz, lx] = car.s.wheelPos[i];
     // Tyre on the ground when touching it, otherwise hanging from the body.
-    const hang = car.hv - car.pitch * lz - car.roll * lx - 0.06;
+    const hang = hv - car.pitch * lz - car.roll * lx - 0.06;
     w.steer.position.y = w.baseY + (wi.contact ? wi.ground - carY : hang);
     w.spin.rotation.x = wi.ang;
   }
@@ -1808,9 +1866,12 @@ function updateCamera(dt, pose) {
       if (!camQuery.some(c => c.type === 'box' && c.pad == null && cx > c.x0 - 0.4 && cx < c.x1 + 0.4 && cz > c.z0 - 0.4 && cz < c.z1 + 0.4)) break;
       dist *= 0.7;
     }
-    camPos.set(pose.x - Math.sin(camYaw) * dist, carY + ht, pose.z - Math.cos(camYaw) * dist);
+    // The camera rides at the car's own height, a little behind it (so a jump shows), and swings up or down behind it with the slope, never into the road.
+    if (!(Math.abs(carTop - camY) < 9)) { camY = carTop; camTip = 0; camLift = 0; } camY = damp(camY, carTop, 13, dt); camTip = damp(camTip, clamp(car.pitch, -0.42, 0.42), 3.2, dt);
+    camPos.set(pose.x - Math.sin(camYaw) * dist, camY + ht + camTip * dist * 0.55 * Math.cos(camYaw - pose.h), pose.z - Math.cos(camYaw) * dist);
+    { const g = groundAt(camPos.x, camPos.z).y + 1.1 - camPos.y; camLift = damp(camLift, Math.max(0, g), 9, dt); camPos.y += Math.max(camLift, g - 0.6); }
     const ahead = wide ? 7 : 4;
-    camLook.set(pose.x + Math.sin(camYaw) * ahead, carY + (wide ? 1.15 : 0.95) + tall * 0.6 + big * 0.08, pose.z + Math.cos(camYaw) * ahead);
+    camLook.set(pose.x + Math.sin(camYaw) * ahead, camY + (wide ? 1.15 : 0.95) + tall * 0.6 + big * 0.08, pose.z + Math.cos(camYaw) * ahead);
     camera.position.copy(camPos); camera.lookAt(camLook);
     fov = (wide ? 62 : 58) + clamp(spd * 0.1, 0, 15) + (car.nitroOn ? 6 : 0);
   } else if (game.camMode === 2) {
@@ -1839,9 +1900,9 @@ function updateCamera(dt, pose) {
     const hood = game.camMode === 3;
     const ud = carMesh.userData, off = hood ? (ud.hoodCam ? tmpV.fromArray(ud.hoodCam).clone() : new THREE.Vector3(0, 1.2, 0.05)) : (ud.bumperCam ? tmpV.fromArray(ud.bumperCam).clone() : new THREE.Vector3(0, 0.5, 2.42));
     off.applyEuler(carMesh.userData.body.rotation).applyAxisAngle(THREE.Object3D.DEFAULT_UP, pose.h);
-    camera.position.set(pose.x + off.x, carY + off.y, pose.z + off.z);
+    camera.position.set(pose.x + off.x, carTop + off.y, pose.z + off.z);
     const back = lookBack ? -1 : 1;
-    lookV.set(pose.x + f[0] * 30 * back, carY + (hood ? 0.9 : 0.5), pose.z + f[1] * 30 * back);
+    lookV.set(pose.x + f[0] * 30 * back, carTop + (hood ? 0.9 : 0.5) - Math.sin(pitch) * 30 * back, pose.z + f[1] * 30 * back);
     camera.lookAt(lookV);
     camera.rotateZ(-roll * 0.6);
     fov = 66 + clamp(spd * 0.08, 0, 12);
@@ -2022,6 +2083,7 @@ function tickBody(dt) {
   let inp = driving ? (foot || craft ? PARKED_INPUT() : raw) : NO_INPUT;
   if (st === 'countdown') inp = { ...NO_INPUT, gas: raw.gas };
   if (st !== 'paused' && st !== 'map') {
+    if (NET.on) stepDraws(dt, F, st === 'free' && !game.route && !bench.on && !game.inside && !(story && story.cut) && !craft, traffic.cars, sayDraw);
     acc += dt;
     let n = 0;
     while (acc >= STEP && n < 16) {
@@ -2043,6 +2105,7 @@ function tickBody(dt) {
     traffic.extra = extraCars.length ? extraCars : null; traffic.mine = left;
     prof.mark('physics');
     if (foot) footUpdate(dt, raw);
+    watchJump(dt); if (foot && DRAW.n && !game.sunk && !walker.interior) { const d = inTheDrink(walker.x, walker.z, walker.y); if (d) sink(d); }
     if (doorAnims.length) updateDoors(dt);
     hostageStep(dt);
     prof.mark('foot');
@@ -2088,7 +2151,7 @@ function tickBody(dt) {
   else if (seated) { const show = !game.onFoot && st !== 'menu' && st !== 'loading' && game.camMode !== 2 && carMesh.visible; seated.show(show); if (show) seated.update(st === 'paused' || st === 'map' ? 0 : dt, { steer: car.steer / (car.s.steerMax || 0.6), w: car.w, throttle: car.throttle, brake: car.brakeIn }); }
   if (st !== 'paused' && st !== 'map') { wheelFx(pose, dt); fx.update(dt); weatherStep(dt); tickScans(dt); }
   camera.updateMatrixWorld(); camFrustum.setFromProjectionMatrix(projScreen.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse));
-  traffic.render(F, camFrustum);
+  traffic.render(F, camFrustum); if (draws) draws.render(F.x, F.z, game.clock || 0, TOD.lampsOn);
   if (grass) grass.update(performance.now() / 1000, camera.position.x, camera.position.z);
   prof.mark('scene');
   updateCamera(dt, pose);
@@ -2213,4 +2276,4 @@ function simulate(secs, inp, shaped = false) {
   }
   car.px = car.x; car.pz = car.z; car.ph = car.h;
 }
-if (DEBUG) window.__game = { get hostage() { return hostage; }, get story() { return story; }, get radio() { return radio; }, get ambience() { return ambience; }, audio, get life() { return life; }, sidewalkSpot, planeCrash, startClimb, liftToRoof, offRoof, buyRide, roofThings, get rides() { return rides; }, leaveCraft, takeRide, get craft() { return game.craft; }, get dealer() { return dealer; }, chooseCar, driveOut, garageCars, get heroSpec() { return heroSpec; }, get ventoMesh() { return ventoMesh; }, left, carToTake, takeCar, homeCar, isHome, stolen, get stop() { return stop; }, get jail() { return jail; }, arrest, report, released, get gym() { return gym; }, get brawl() { return brawl; }, knockedOut, get dof() { return dofPass; }, get motes() { return motes; }, get birds() { return birds; }, get composer() { return composer; }, get picture() { return { air: airPass, motion: motionPass, mirror, cascades, bloom, photo: !!(sky && sky.photo) }; }, get heist() { return heist; }, hurtPlayer, bankCarried, venueNear, buildingNear, get visit() { return visit; }, VENUE_TYPES, get interior() { return interior; }, enterVenue, leaveVenue, get melee() { return melee; }, assault, bench, startBench, get bigmap() { return bigmap; }, toggleMap, teleportTo, snapToRoad, spotClear, teleportWhy, get heli() { return heli; }, get seated() { return seated; }, prof, guard, applyGuard, GPU_LADDER, CPU_LADDER, get arsenal() { return arsenal; }, get officers() { return officers; }, simulate, driver, input, tick, game, get walker() { return walker; }, get footCam() { return footCam; }, enterCar, leaveCar, setState, toMenu, get hud() { return hud; }, crime, startWanted, resumeFreeRoam, get debris() { return debris; }, get fx() { return fx; }, weather, GRIME, get peds() { return peds; }, get worldFx() { return worldFx; }, startChase, endChase, swapCar, get police() { return police; }, get carMesh() { return carMesh; }, get gtMesh() { return gtMesh; }, get heroMesh() { return heroMesh; }, car, Q, get grade() { return grade; }, get ao() { return aoPass; }, get gi() { return giPass; }, SSR, applyWeather, get grass() { return grass; }, get structures() { return structures; }, get towns() { return towns; }, get river() { return river; }, get landmarks() { return landmarks; }, get buskers() { return buskers; }, get city() { return city; }, get terrain() { return terrain; }, get traffic() { return traffic; }, camera, scene, renderer, startEvent, startFree, EVENTS, settings };
+if (DEBUG) window.__game = { get draws() { return { DRAWS, DRAW, setDraw, drawAt, beforeGate, set: draws }; }, get hostage() { return hostage; }, get story() { return story; }, get radio() { return radio; }, get ambience() { return ambience; }, audio, get life() { return life; }, sidewalkSpot, planeCrash, startClimb, liftToRoof, offRoof, buyRide, roofThings, get rides() { return rides; }, leaveCraft, takeRide, get craft() { return game.craft; }, get dealer() { return dealer; }, chooseCar, driveOut, garageCars, get heroSpec() { return heroSpec; }, get ventoMesh() { return ventoMesh; }, left, carToTake, takeCar, homeCar, isHome, stolen, get stop() { return stop; }, get jail() { return jail; }, arrest, report, released, get gym() { return gym; }, get brawl() { return brawl; }, knockedOut, get dof() { return dofPass; }, get motes() { return motes; }, get birds() { return birds; }, get composer() { return composer; }, get picture() { return { air: airPass, motion: motionPass, mirror, cascades, bloom, photo: !!(sky && sky.photo) }; }, get heist() { return heist; }, hurtPlayer, bankCarried, venueNear, buildingNear, get visit() { return visit; }, VENUE_TYPES, get interior() { return interior; }, enterVenue, leaveVenue, get melee() { return melee; }, assault, bench, startBench, get bigmap() { return bigmap; }, toggleMap, teleportTo, snapToRoad, spotClear, teleportWhy, get heli() { return heli; }, get seated() { return seated; }, prof, guard, applyGuard, GPU_LADDER, CPU_LADDER, get arsenal() { return arsenal; }, get officers() { return officers; }, simulate, driver, input, tick, game, get walker() { return walker; }, get footCam() { return footCam; }, enterCar, leaveCar, setState, toMenu, get hud() { return hud; }, crime, startWanted, resumeFreeRoam, get debris() { return debris; }, get fx() { return fx; }, weather, GRIME, get peds() { return peds; }, get worldFx() { return worldFx; }, startChase, endChase, swapCar, get police() { return police; }, get carMesh() { return carMesh; }, get gtMesh() { return gtMesh; }, get heroMesh() { return heroMesh; }, car, Q, get grade() { return grade; }, get ao() { return aoPass; }, get gi() { return giPass; }, SSR, applyWeather, get grass() { return grass; }, get structures() { return structures; }, get towns() { return towns; }, get river() { return river; }, get landmarks() { return landmarks; }, get buskers() { return buskers; }, get city() { return city; }, get terrain() { return terrain; }, get traffic() { return traffic; }, camera, scene, renderer, startEvent, startFree, EVENTS, settings };

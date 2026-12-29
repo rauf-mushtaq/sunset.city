@@ -29,7 +29,7 @@ export const SPEC = {
   nitroForce: 8000,
 };
 
-const G = 9.81;
+const G = 9.81, DROOP = 0.25;                // (DROOP: how far above the ground the body can be before the car counts as up in the air)
 const magic = (s, C) => { const B = Math.tan(Math.PI / (2 * C)); return Math.sin(C * Math.atan(B * s)); };
 
 export class Vehicle {
@@ -63,7 +63,7 @@ export class Vehicle {
       absOn: false, tcsOn: false, espOn: false, slipF: 0, slipR: 0, spinR: 0, lockF: 0, onGrass: false,
       throttle: 0, brakeIn: 0, wheelAng: 0, lastShift: 0, tcsCut: 1,
       // Body heave (m), pitch (nose down +) and roll (right side down +), with rates.
-      hv: 0, hvV: 0, pitch: 0, pitchV: 0, roll: 0, rollV: 0, baseY: null, airborne: false,
+      hv: 0, hvV: 0, pitch: 0, pitchV: 0, roll: 0, rollV: 0, baseY: null, airborne: false, airT: 0,
     });
     this.wheels = [0, 1, 2, 3].map(i => ({ w: 0, ang: 0, comp: this.cStatic[i], compV: 0, N: this.Fstatic[i], ground: 0, grass: false, kind: 'asphalt', surfMu: 1, surfDrag: 0, slipK: 0, slipA: 0, contact: true, absT: 0 }));
   }
@@ -123,24 +123,30 @@ export class Vehicle {
     // --- Ground under each wheel, and the suspension -----------------------------
     const W = this.wheels;
     if (this.baseY == null) this.baseY = ground(this.x, this.z).y;
+    // (all four wheels well under the road: it was put or pushed there, so back up onto it; without this it would fall for ever)
+    let lowest = Infinity; for (const [lz, lx] of s.wheelPos) lowest = Math.min(lowest, ground(this.x + f[0] * lz + rt[0] * lx, this.z + f[1] * lz + rt[1] * lx).y);
+    if (lowest > this.baseY + this.hv + 1.1) { this.baseY = lowest; this.hv = this.hvV = 0; }
     let gSum = 0;
     for (let i = 0; i < 4; i++) {
       const [lz, lx] = s.wheelPos[i];
       const wx = this.x + f[0] * lz + rt[0] * lx, wz = this.z + f[1] * lz + rt[1] * lx;
       const g = ground(wx, wz);
+      if (g.y > this.baseY + this.hv + 1.1) g.y = this.baseY + this.hv - 1;          // (a wall in front of the wheel, not a road under it: the raised end of a drawbridge)
       W[i].ground = g.y; W[i].grass = g.grass; W[i].kind = g.kind || (g.grass ? 'grass' : 'asphalt'); W[i].surfMu = g.mu ?? (g.grass ? 0.72 : 1); W[i].surfDrag = g.drag ?? (g.grass ? 95 : 0); gSum += g.y;
     }
-    // The body's reference height follows the average ground slowly; the
-    // springs take care of quick bumps such as kerbs.
-    this.baseY = lerp(this.baseY, gSum / 4, Math.min(1, dt * 3));
+    // The body's height in the world is baseY + hv, and moves only by the springs and gravity (hvV is its real speed up or down). baseY is just what it is
+    // measured from: the ground under the wheels, or, off the ground, a little under the body (so whatever is drawn at baseY goes up in the air with it).
+    // Moving baseY moves nothing: hv makes up for it.
+    const Y = this.baseY + this.hv; this.baseY = Math.max(gSum / 4, Y - DROOP); this.hv = Y - this.baseY;
     const F = [0, 0, 0, 0];
     for (let i = 0; i < 4; i++) {
       const [lz, lx] = s.wheelPos[i], wi = W[i];
       const attach = this.hv - this.pitch * lz - this.roll * lx;            // body point height vs base
       const comp = (wi.ground - this.baseY) - attach + this.cStatic[i];
-      wi.compV = (comp - wi.comp) / dt; wi.comp = comp;
+      // (how fast the spring closes: no more than a tyre could pass on, so a kerb is a thump and not a cannon shot; a wheel just landed has its damper working only from the ground up)
+      wi.compV = clamp((comp - Math.max(wi.comp, 0)) / dt, -6, 6); wi.comp = comp;
       let Fi = s.spring[i] * comp + s.damper[i] * wi.compV;
-      if (comp > this.cStatic[i] + s.travel) Fi += (comp - this.cStatic[i] - s.travel) * s.spring[i] * 12; // bump stop
+      if (comp > this.cStatic[i] + s.travel) Fi += (comp - this.cStatic[i] - s.travel) * s.spring[i] * 12 * (wi.compV > 0 ? 1 : 0.12); // bump stop (rubber: it takes the blow and gives little of it back, so a landing is a thump and not a bounce)
       wi.contact = comp > 0;
       F[i] = comp > 0 ? Math.max(0, Fi) : 0;
     }
@@ -150,7 +156,7 @@ export class Vehicle {
       const dF = (W[l].comp - W[r].comp) * k;
       F[l] = Math.max(0, F[l] - dF * 0.5); F[r] = Math.max(0, F[r] + dF * 0.5);
     }
-    this.airborne = !W.some(x => x.contact);
+    this.airborne = !W.some(x => x.contact); this.airT = this.airborne ? (this.airT || 0) + dt : 0;
 
     // --- Engine and drivetrain --------------------------------------------------
     const gr = this.ratio(this.gear) * s.final;
@@ -309,20 +315,26 @@ export class Vehicle {
 
     // --- Integrate the body on its springs ------------------------------------------
     const down = s.down * spd * spd;
-    let Fz = -m * G - down, Tp = 0, Tr = 0;
+    let Fz = -m * G * (this.airborne ? 1.55 : 1) - down, Tp = 0, Tr = 0;          // (heavier in the air than on the road, as in most driving games: jumps are big, but the car comes down and does not hang there)
     for (let i = 0; i < 4; i++) { const [lz, lx] = s.wheelPos[i]; Fz += F[i]; Tp -= F[i] * lz; Tr -= F[i] * lx; }
     Tp -= m * ax * s.cgH;            // braking pitches the nose down
     Tr -= m * ay * s.rollH;          // cornering rolls the body to the outside
     this.hvV += Fz / m * dt; this.hv += this.hvV * dt;
     this.pitchV += Tp / this.Ip * dt; this.pitch += this.pitchV * dt;
     this.rollV += Tr / this.Ir * dt; this.roll += this.rollV * dt;
-    this.hv = clamp(this.hv, -0.3, 1.2); this.pitch = clamp(this.pitch, -0.62, 0.62); this.roll = clamp(this.roll, -0.5, 0.5);
-    if (this.hv <= -0.3 + 1e-6 && this.hvV < 0) this.hvV = 0;
+    // Up in the air the car holds itself roughly along the way it is flying, as a jumped car does in a game: it neither tumbles nor lands on its nose.
+    if (this.airborne) {
+      const along = clamp(-Math.atan2(this.hvV, Math.max(Math.abs(vx), 6)) * Math.sign(vx || 1) * 0.55, -0.4, 0.3), k = Math.min(1, dt * 3.2);
+      this.pitchV += ((along - this.pitch) * 2.4 - this.pitchV) * k; this.rollV += (-this.roll * 2.4 - this.rollV) * k;
+    }
+    this.pitch = clamp(this.pitch, -0.62, 0.62); this.roll = clamp(this.roll, -0.5, 0.5);
+    // On its belly: the car rests on the ground (its underside is as low as it goes) and is carried up with it.
+    if (this.hv < -0.16) { const up = this.airborne ? 0 : (this.vx * clamp(((W[0].ground + W[1].ground) - (W[2].ground + W[3].ground)) / 2 / L, -1, 1)); this.hv = Math.max(this.hv, -0.2); if (this.hvV < up) this.hvV = lerp(this.hvV, up, Math.min(1, dt * 60)); }
 
     this.ax = lerp(this.ax, ax, Math.min(1, dt * 10)); this.ay = lerp(this.ay, ay, Math.min(1, dt * 10));
     this.vx = vx; this.vy = vy; this.w = w;
     this.throttle = thr; this.brakeIn = brk;
-    this.px = this.x; this.pz = this.z; this.ph = this.h;
+    this.px = this.x; this.pz = this.z; this.ph = this.h; this.pb = this.baseY; this.phv = this.hv;
     const [X, Z] = this.worldVel();
     this.x += X * dt; this.z += Z * dt; this.h -= w * dt;
     this.wheelAng = (W[2].ang + W[3].ang) / 2;
