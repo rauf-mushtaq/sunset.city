@@ -701,7 +701,7 @@ export class PoliceChase {
         if (on) AIRLAMPS.add(wx, c.y + by + 0.2, wz, base[0] * AIR, base[1] * AIR, base[2] * AIR, 13);          // (the air round it flashes too)
       }
       if (!c.wreck && this.beams) this.beams.add(c.x + Math.sin(c.h) * (c.len / 2 + 0.2), c.y + 0.05, c.z + Math.cos(c.h) * (c.len / 2 + 0.2), c.h, 16, 6);
-      if (!c.wreck) { const hs = (c.kind ? 1.0 : 0.72); for (const s of [-1, 1]) this.fx.glow(c.x + Math.sin(c.h) * (c.len / 2 + 0.3) + Math.cos(c.h) * s * 0.55, c.y + hs, c.z + Math.cos(c.h) * (c.len / 2 + 0.3) - Math.sin(c.h) * s * 0.55, 0.36, 2.2 * GLOW, 2.0 * GLOW, 1.7 * GLOW, 0.55); }
+      if (!c.wreck && (TOD.lampsOn || !at)) { const hd = k.md.driver.head, hs = at ? hd[1] : c.kind ? 1.0 : 0.72, hx = at ? hd[0] : 0.55, hz = at ? hd[2] + 0.06 : c.len / 2 + 0.3; for (const s of [-1, 1]) this.fx.glow(c.x + Math.sin(c.h) * hz + Math.cos(c.h) * s * hx, c.y + hs, c.z + Math.cos(c.h) * hz - Math.sin(c.h) * s * hx, 0.36, 2.2 * GLOW, 2.0 * GLOW, 1.7 * GLOW, 0.55); }
     }
     for (let ki = 0; ki < 2; ki++) {
       const k = this.kinds[ki], n = Math.min(CAP, counts[ki]);

@@ -12,7 +12,7 @@ from mathutils import Matrix, Vector
 SRC, OUT = sys.argv[1], sys.argv[2]; os.makedirs(OUT, exist_ok=True)
 CARS = {   # name in the game: (folder, scale, has its own livery)
     'saloon': ('trinity', 1.0), 'suv': ('urban', 1.04), 'hatch': ('ace11', 1.0), 'van': ('conquer', 1.03), 'truck': ('lct', 1.2),
-    'saloon2': ('kiri10', 1.0), 'saloon3': ('carter98', 1.0), 'hatch2': ('sigil', 1.0), 'mini': ('compact', 1.0), 'taxi': ('taxi', 1.0), 'panelvan': ('shvan', 1.0),
+    'saloon2': ('kiri10', 1.0), 'saloon3': ('carter98', 1.0), 'hatch2': ('sigil', 1.0), 'mini': ('compact', 1.0), 'taxi': ('taxi', 1.0), 'muscle': ('phoenix', 1.0), 'wedge': ('cheetah', 1.0), 'panelvan': ('shvan', 1.0),
     'cruiser': ('murphy_cop', 1.02), 'police4x4': ('urban_cop', 1.06),
     'bus': ('packcivil', 1.1),
 }
@@ -144,8 +144,8 @@ def build(name):
             elif 'steering' in low or 'interior' in low: k = 'inside'
             elif 'Tire' in mt: k = 'wheel'
             elif 'Transperent' in mt: k = 'lens' if re.search(r'light|blinker|lamp|reverse', low) else 'glass'
-            elif 'brakelight' in low: k = 'tail'
-            elif 'headlight' in low: k = 'head'
+            elif re.search(r'brakelight|taillight|backlight', low): k = 'tail'
+            elif 'headlight' in low and 'Body' not in mt: k = 'head'          # (the painted covers of lamps that fold away are bodywork)
             elif re.search(r'body', mt, re.I): k = 'body'
             else: k = 'trim'
             P[k].append(o)

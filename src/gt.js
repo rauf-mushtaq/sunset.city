@@ -11,6 +11,8 @@ import { curve } from './util.js';
 import { glowTex, plateTex } from './textures.js';
 import { loft, stationsFor, archBottom, mergeByMaterial } from './carModel.js';
 import { buildCockpit } from './cockpit.js';
+import { loadScan, makeScanCar } from './scancars.js';
+import { addGadgets } from './gadgets.js';
 
 export const GT_DIMS = { wzf: 1.25, wzr: -1.24, track: 1.40, wheelR: 0.32, len: 4.57, width: 1.7 };
 // The physics: lighter than the supercar, a torquey straight-six, five gears and a good deal of help from Q Branch.
@@ -68,6 +70,16 @@ function makeWireWheel(r, width, side, mats) {
   return { spin, disc };
 }
 
+// The real, modelled grand tourer (a 1970 fastback coupé by Daniel Zhabotinsky, prepared in Blender: tools/blender/hero.py) in silver, with the gadgets put in it.
+// The physics is moved on to its wheels. If it does not load, the one built below is what you drive.
+export async function loadGT() {
+  try { await loadScan('gt'); } catch (e) { console.warn('The grand tourer\'s model did not load, using the built-in one', e); return makeGT(); }
+  const root = makeScanCar('gt', 'silver'), ud = root.userData, D = ud.dims, zr = -D.len / 2, zf = D.len / 2, a = D.wzf + ud.cgOff, b = -(D.wzr + ud.cgOff), t = D.track / 2;
+  Object.assign(ud, addGadgets(ud.body, { zf, zr, x: 0.46, y: 0.42, plateZ: zr + 0.62, plateY: 0.5, plateW: 1.12, plateH: 0.4 }));
+  ud.flame.visible = true; ud.flame.position.set(0, 0.24, zr - 0.3); ud.flame.scale.set(0.6, 0.45, 1); ud.flame.material.blending = THREE.AdditiveBlending;
+  Object.assign(GT_SPEC, { len: D.len, wid: D.width, wheelR: D.wheelR, wheelPos: [[a, -t], [a, t], [-b, -t], [-b, t]] });
+  return root;
+}
 export function makeGT() {
   const root = new THREE.Group(), body = new THREE.Group(); root.add(body);
   const paint = attachSSR(new THREE.MeshPhysicalMaterial({ color: 0xb4b8bf, metalness: 0.78, roughness: 0.3, clearcoat: 1, clearcoatRoughness: 0.04, envMapIntensity: 1.1 }), { range: 70, rough: 0.5, view: 120 });

@@ -52,12 +52,20 @@ export const personKey = k => (PEOPLE[k] ? k : DEFAULT_PERSON);
 const _q = new THREE.Quaternion(), _v = new THREE.Vector3(), _v2 = new THREE.Vector3(), DOWN = new THREE.Vector3(0, -1, 0), _w = new THREE.Quaternion(), _qm = new THREE.Quaternion(), _I = new THREE.Quaternion(), _w0 = new THREE.Quaternion();
 const LEGS = new Set(['Bip01', 'Bip01_Pelvis', 'Bip01_L_Thigh', 'Bip01_L_Calf', 'Bip01_L_Foot', 'Bip01_L_Toe0', 'Bip01_R_Thigh', 'Bip01_R_Calf', 'Bip01_R_Foot', 'Bip01_R_Toe0']);
 const templates = new Map();         // key -> Promise of the loaded scene (cloned for each person)
-let aniso = 4;
-export function setPeopleAnisotropy(n) { aniso = n; }
+let aniso = 4, most = 4096;
+export function setPeopleAnisotropy(n, size = 4096) { aniso = n; most = size; }          // (size: the largest picture a person may wear: smaller on the lighter graphics levels)
+// Pictures larger than that are made smaller once, when a model comes in (before they go to the GPU).
+function shrink(scene) {
+  const done = new Set(); scene.traverse(o => { for (const m of [].concat(o.material || [])) for (const k of ['map', 'normalMap', 'roughnessMap', 'metalnessMap', 'aoMap']) {
+    const t = m[k], i = t && t.image; if (!i || done.has(t)) continue; done.add(t); const w = Math.max(i.width, i.height); if (w <= most) continue;
+    const c = document.createElement('canvas'), q = most / w; c.width = Math.max(1, Math.round(i.width * q)); c.height = Math.max(1, Math.round(i.height * q)); const x = c.getContext('2d'); x.imageSmoothingQuality = 'high'; x.drawImage(i, 0, 0, c.width, c.height); if (i.close) i.close(); t.image = c; t.source = new THREE.Source(c); t.needsUpdate = true;
+  } });
+  return scene;
+}
 
 function template(key) {
   key = COPS[key] || PEDS[key] ? key : personKey(key); const def = COPS[key] || PEDS[key] || PEOPLE[key];
-  if (!templates.has(def.file)) templates.set(def.file, new GLTFLoader().loadAsync(def.file).then(g => g.scene).catch(e => { templates.delete(def.file); throw e; }));          // (by file: a player and a pedestrian can share one)
+  if (!templates.has(def.file)) templates.set(def.file, new GLTFLoader().loadAsync(def.file).then(g => shrink(g.scene)).catch(e => { templates.delete(def.file); throw e; }));          // (by file: a player and a pedestrian can share one)
   return templates.get(def.file);
 }
 export const preload = key => { Mocap.load(); Moves.load(); return template(key); };

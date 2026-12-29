@@ -8,11 +8,11 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { DRACOLoader } from 'three/addons/loaders/DRACOLoader.js';
-import { RGBELoader } from 'three/addons/loaders/RGBELoader.js';
+
 const q = new URLSearchParams(location.search), W = innerWidth, H = innerHeight;
 const r = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true }); r.setSize(W, H); r.toneMapping = THREE.ACESFilmicToneMapping; r.shadowMap.enabled = true; document.body.appendChild(r.domElement);
 const scene = new THREE.Scene(); scene.background = new THREE.Color(0x9fb4c8);
-const hdr = await new RGBELoader().loadAsync('../assets/hdr/venice_sunset_1k.hdr'); hdr.mapping = THREE.EquirectangularReflectionMapping; scene.environment = hdr;
+const hdr = await new THREE.TextureLoader().loadAsync('../assets/sky/golden.webp'); hdr.colorSpace = THREE.SRGBColorSpace; hdr.mapping = THREE.EquirectangularReflectionMapping; scene.environment = hdr;
 const sun = new THREE.DirectionalLight(0xfff2e0, 2.5); sun.position.set(20, 30, 14); sun.castShadow = true; sun.shadow.mapSize.set(2048, 2048); Object.assign(sun.shadow.camera, { left: -25, right: 25, top: 25, bottom: -25 }); scene.add(sun);
 const floor = new THREE.Mesh(new THREE.PlaneGeometry(400, 400).rotateX(-Math.PI / 2), new THREE.MeshStandardMaterial({ color: 0x55585c, roughness: 0.85 })); floor.receiveShadow = true; scene.add(floor);
 const L = new GLTFLoader(); const dr = new DRACOLoader(); dr.setDecoderPath('../assets/draco/'); L.setDRACOLoader(dr);

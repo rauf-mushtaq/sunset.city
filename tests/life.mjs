@@ -5,13 +5,13 @@
 import { check, open, step, finish } from './lib.mjs';
 
 try {
-  const { page: P, logs } = await open({ init: () => { try { localStorage.setItem('sunsetcity.v1', JSON.stringify({ quality: 'ultra', renderScale: 0.75 })); } catch (e) { /* private mode */ } } });          // (Ultra saved from last time: it still opens on Low)
+  const { page: P, logs } = await open({ init: () => { try { localStorage.setItem('sunsetcity.v1', JSON.stringify({ quality: 'ultra', renderScale: 0.75 })); } catch (e) { /* private mode */ } } });          // (Ultra picked last time: it opens on Ultra)
   await P.evaluate(() => { window.__noRender = true; });
   const start = await P.evaluate(() => { const g = window.__game; return { cash: g.settings.cash, outfit: g.settings.outfit }; });
   check('a new game: an ordinary person in casual clothes, with an average saver\'s money (not poor, not rich)', start.cash === 4200 && start.outfit === 'tee', JSON.stringify(start));
-  // Low graphics every time the game is opened, whatever was saved; a choice made in SETTINGS lasts while it stays open.
+  // The level chosen in SETTINGS is kept; before one is chosen the game picks the one that suits the device.
   const q = await P.evaluate(() => ({ now: window.__game.settings.quality, chosen: (() => { try { return sessionStorage.getItem('sunsetcity.v1.quality'); } catch (e) { return 'x'; } })() }));
-  check('the game opens on Low graphics, even with Ultra saved from last time', q.now === 'low' && !q.chosen, JSON.stringify(q));
+  check('the graphics level: a save from before levels were kept starts again on Auto (what suits the device)', q.now === 'auto' && !q.chosen, JSON.stringify(q));
   await P.click('button[data-m="free"]');
   await P.waitForFunction(() => window.__game.game.state === 'free', null, { timeout: 120000 });
   await step(P, 60);
@@ -136,7 +136,7 @@ try {
   await P.waitForSelector('button[data-m="free"]', { state: 'visible', timeout: 240000 });
   const fresh = await P.evaluate(() => JSON.parse(sessionStorage.getItem('afterReset') || '{}'));
   check('RESET GAME (pressed twice: the first asks) starts again: $4,200, no houses, no cars bought, no gym, no record, only the starting clothes', /again/i.test(asked) && fresh.cash === 4200 && !fresh.homes && !fresh.garage && !fresh.gymStr && !fresh.record && !fresh.owned.fedora && fresh.owned.tee_white && !fresh.wear.head, JSON.stringify({ asked, fresh: { cash: fresh.cash, homes: fresh.homes, garage: fresh.garage, gym: fresh.gymStr, record: fresh.record, owned: fresh.owned, wear: fresh.wear } }));
-  check('and your settings stay as they were', fresh.quality === 'low' && fresh.volume === 0.42, JSON.stringify({ q: fresh.quality, v: fresh.volume }));
+  check('and your settings stay as they were', fresh.quality === 'auto' && fresh.volume === 0.42, JSON.stringify({ q: fresh.quality, v: fresh.volume }));
   check('no script errors', logs.length === 0, logs.slice(0, 3).join(' | '));
 } catch (e) { console.error(e); const { check: c } = await import('./lib.mjs'); c('test ran to the end', false, String(e && e.message)); }
 await finish();

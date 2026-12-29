@@ -22,7 +22,7 @@ const KINDS = {
   cruiser: { mass: 1800, T: 460, peak: 4400, red: 6200, vmax: 67, drag: 0.39, mu: 1.06, front: 0.0, cgH: 0.53, cgAt: 0.53, gears: 6 },
   police4x4: { mass: 2600, T: 540, peak: 4000, red: 6000, vmax: 60, drag: 0.52, mu: 1.0, front: 0.4, cgH: 0.7, cgAt: 0.54, gears: 6 },
 };
-export const CAR_NAMES = { saloon2: 'SALOON', saloon3: 'MUSCLE CAR', hatch2: 'ESTATE CAR', mini: 'CITY CAR', taxi: 'TAXI', panelvan: 'VAN', sports: 'SPORTS CAR', hatch: 'HATCHBACK', saloon: 'SALOON', suv: 'SUV', van: 'PICKUP', truck: 'BOX TRUCK', bus: 'BUS', cruiser: 'POLICE CAR', police4x4: 'POLICE 4X4' };
+export const CAR_NAMES = { saloon2: 'SALOON', saloon3: 'SALOON', hatch2: 'ESTATE CAR', mini: 'CITY CAR', taxi: 'TAXI', panelvan: 'VAN', muscle: 'MUSCLE CAR', wedge: 'SUPERCAR', sports: 'SPORTS CAR', hatch: 'HATCHBACK', saloon: 'SALOON', suv: 'SUV', van: 'PICKUP', truck: 'BOX TRUCK', bus: 'BUS', cruiser: 'POLICE CAR', police4x4: 'POLICE 4X4' };
 
 // The physics of one of these (the same shape of spec as vehicle.js's SPEC). md: a model from trafficModels() or policeModels().
 export function fleetSpec(md) {

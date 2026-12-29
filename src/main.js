@@ -49,7 +49,7 @@ import { TOD, TOD_NAME } from './tod.js';
 import { makeHeroCar, setPaint, PAINTS, HERO_DIMS } from './carModel.js';
 import { loadFerrari, loadFerrariTraffic } from './ferrari.js';
 import { Vehicle, SPEC } from './vehicle.js';
-import { makeGT, GT_SPEC } from './gt.js';
+import { loadGT, GT_SPEC } from './gt.js';
 import { PoliceChase, raycastStatic } from './police.js';
 import { collideStatic, collideTraffic, collideTerrain, collideRiver } from './collide.js';
 import { Traffic } from './traffic.js';
@@ -71,7 +71,7 @@ import { Particles } from './particles.js';
 import { Peds } from './peds.js';
 import { Headlights } from './lights.js';
 import { Rain } from './rain.js';
-import { PEOPLE, personKey } from './people.js';
+import { PEOPLE, personKey, setPeopleAnisotropy } from './people.js';
 import { Arsenal, WEAPONS } from './weapons.js';
 import { Officers } from './officers.js';
 import { Brawlers } from './brawl.js';
@@ -301,6 +301,7 @@ addEventListener('resize', resize);
 // World
 // ---------------------------------------------------------------------------
 const extraMats = [];
+setPeopleAnisotropy(Q.aniso > 8 ? 8 : Q.aniso, { low: 512, medium: 1024 }[Q.name] || 2048);
 let story = null, life = null, radio = null, ambience = null, rides = null, gym, visit = null, dealer = null, stop = null, jail = null, brawl = null, motes = null, birds = null, heist = null, interior = null, melee = null, bigmap = null, heli = null, seated = null, grass = null, river = null, landmarks = null, buskers = null, structures, towns, sky, city, terrain, traffic, carMesh, heroMesh, gtMesh, police, fx, gates, hud, csm = null, probe = null, walker = null, arsenal = null, officers = null, footCam = null, debris = null, worldFx = null, peds = null, beams = null, rain = null;
 const car = new Vehicle();
 const input = new Input();
@@ -349,10 +350,10 @@ async function build() {
   scene.add(heroMesh);
   // The police chase's grand tourer and its pursuers are built up front (hidden), so their materials are in the scene for the
   // shadows and reflections and their shaders compile now rather than in the middle of a chase.
-  gtMesh = makeGT(); gtMesh.visible = false; scene.add(gtMesh);
+  gtMesh = await loadGT(); gtMesh.visible = false; scene.add(gtMesh);
   // A soft contact shadow on the road under your own cars (the street cars you take have their own, fleetcar.js): without it a car seems to hover
   // wherever shadow maps are off or the street is in the shade of the buildings (all evening).
-  for (const m of [heroMesh, gtMesh]) { const d = m.userData.dims || HERO_DIMS, cs = new THREE.Mesh(new THREE.PlaneGeometry((d.width || 2) + 0.75, (d.len || 4.6) + 1.1).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ map: carShadowTex(), transparent: true, depthWrite: false })); cs.position.set(0, 0.025, 0); cs.renderOrder = 2; cs.name = 'contact'; m.add(cs); }
+  for (const m of [heroMesh, gtMesh]) { if (m.getObjectByName('contact')) continue; const d = m.userData.dims || HERO_DIMS, cs = new THREE.Mesh(new THREE.PlaneGeometry((d.width || 2) + 0.75, (d.len || 4.6) + 1.1).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ map: carShadowTex(), transparent: true, depthWrite: false })); cs.position.set(0, 0.025, 0); cs.renderOrder = 2; cs.name = 'contact'; m.add(cs); }
   police = new PoliceChase(scene, fleet); police.beams = null; traffic.setPolice(police.models);          // (the police cars parked outside the stations are drawn with the traffic)
   police.onBoom = (x, z, power) => { peds.scare(x, z, 70, 7); audio.boom(Math.max(0.5, power), x, groundAt(x, z).y + 1, z); };
   police.onCopGun = (v, x, y, z) => audio.copShot(v, x, y, z);
@@ -602,7 +603,7 @@ function swapCar(kind) {
   if (carMesh !== next) { carMesh.visible = false; carMesh = next; carMesh.visible = true; }
   if (car.s !== spec) { car.setSpec(spec); car.reset(car.x, car.z, car.h); }
   if (seated) seated.mount(carMesh);
-  car.muzzleZ = kind === 'gt' ? 2.46 : (heroMesh.userData.muzzleZ ?? 2.56);                // where the guns come out, ahead of the centre of mass
+  car.muzzleZ = kind === 'gt' ? (gtMesh.userData.muzzleZ ?? 2.46) : (heroMesh.userData.muzzleZ ?? 2.56);                // where the guns come out, ahead of the centre of mass
   game.head = null; applyAids();
 }
 // --- Walking, and getting in and out of the car -------------------------------------------------------------------------------
@@ -852,7 +853,7 @@ function useCar(mesh, spec, ox, oz, h) {
   carMesh = mesh; mesh.visible = true; mesh.rotation.order = 'XYZ'; mesh.rotation.set(0, h, 0);
   if (car.s !== spec) car.setSpec(spec);
   const o = mesh.userData.cgOff || 0; car.reset(ox - Math.sin(h) * o, oz - Math.cos(h) * o, h); carY = groundAt(car.x, car.z).y; car.baseY = carY;
-  car.muzzleZ = mesh === gtMesh ? 2.46 : (mesh.userData.muzzleZ ?? 2.56); if (seated) seated.mount(carMesh); game.head = null; applyAids();
+  car.muzzleZ = mesh.userData.muzzleZ ?? (mesh === gtMesh ? 2.46 : 2.56); if (seated) seated.mount(carMesh); game.head = null; applyAids();
   if (mesh.userData.doors === undefined) setTimeout(() => { if (carMesh === mesh) fitDoors(mesh); }, 900);          // (its doors cut out ahead of time, not as you open one: cardoors.js)
 }
 function takeCar(T) {
@@ -1752,7 +1753,7 @@ function updateCarMesh(dt, alpha) {
   ud.tail.emissiveIntensity = braking ? 9 : 3.2;
   // (with the bloom on, the lamps glow by themselves: the painted glow is only a touch on top of it)
   const gk = composer ? (TOD.lampsOn ? 0.55 : 0.25) : 1; for (const g of ud.headGlow || []) { if (g.userData.o === undefined) g.userData.o = g.material.opacity; g.material.opacity = g.userData.o * gk; }
-  for (const g of ud.tailGlow) { g.material.opacity = (braking ? 0.95 : 0.5) * gk; const w = (braking ? 1.4 : 0.9) * (composer ? 0.7 : 1); g.scale.set(w, w * 0.52, 1); }
+  for (const g of ud.tailGlow) { g.material.opacity = (braking ? 0.95 : 0.5) * gk; if (g.userData.k === undefined) g.userData.k = Math.min(1, g.scale.x / 0.8); const w = (braking ? 1.4 : 0.9) * (composer ? 0.7 : 1) * g.userData.k; g.scale.set(w, w * 0.52, 1); /* (a motorbike's lamp is a small one) */ }
   ud.flame.material.opacity = car.nitroOn ? 0.7 + Math.random() * 0.3 : 0;
   ud.flame.scale.set(0.5 + Math.random() * 0.3, 0.35 + Math.random() * 0.15, 1);
   return { x, z, h };
@@ -2210,4 +2211,4 @@ function simulate(secs, inp, shaped = false) {
   }
   car.px = car.x; car.pz = car.z; car.ph = car.h;
 }
-if (DEBUG) window.__game = { get hostage() { return hostage; }, get story() { return story; }, get radio() { return radio; }, get ambience() { return ambience; }, audio, get life() { return life; }, sidewalkSpot, planeCrash, startClimb, liftToRoof, offRoof, buyRide, roofThings, get rides() { return rides; }, leaveCraft, takeRide, get craft() { return game.craft; }, get dealer() { return dealer; }, chooseCar, driveOut, garageCars, get heroSpec() { return heroSpec; }, get ventoMesh() { return ventoMesh; }, left, carToTake, takeCar, homeCar, isHome, stolen, get stop() { return stop; }, get jail() { return jail; }, arrest, report, released, get gym() { return gym; }, get brawl() { return brawl; }, knockedOut, get dof() { return dofPass; }, get motes() { return motes; }, get birds() { return birds; }, get composer() { return composer; }, get heist() { return heist; }, hurtPlayer, bankCarried, venueNear, buildingNear, get visit() { return visit; }, VENUE_TYPES, get interior() { return interior; }, enterVenue, leaveVenue, get melee() { return melee; }, assault, bench, startBench, get bigmap() { return bigmap; }, toggleMap, teleportTo, snapToRoad, spotClear, teleportWhy, get heli() { return heli; }, get seated() { return seated; }, prof, guard, applyGuard, GPU_LADDER, CPU_LADDER, get arsenal() { return arsenal; }, get officers() { return officers; }, simulate, driver, input, tick, game, get walker() { return walker; }, get footCam() { return footCam; }, enterCar, leaveCar, setState, toMenu, get hud() { return hud; }, crime, startWanted, resumeFreeRoam, get debris() { return debris; }, get fx() { return fx; }, weather, GRIME, get peds() { return peds; }, get worldFx() { return worldFx; }, startChase, endChase, swapCar, get police() { return police; }, get carMesh() { return carMesh; }, get gtMesh() { return gtMesh; }, get heroMesh() { return heroMesh; }, car, Q, get grade() { return grade; }, get ao() { return aoPass; }, get gi() { return giPass; }, SSR, applyWeather, get grass() { return grass; }, get structures() { return structures; }, get towns() { return towns; }, get river() { return river; }, get landmarks() { return landmarks; }, get buskers() { return buskers; }, get city() { return city; }, get terrain() { return terrain; }, get traffic() { return traffic; }, camera, scene, renderer, startEvent, startFree, EVENTS, settings };
+if (DEBUG) window.__game = { get hostage() { return hostage; }, get story() { return story; }, get radio() { return radio; }, get ambience() { return ambience; }, audio, get life() { return life; }, sidewalkSpot, planeCrash, startClimb, liftToRoof, offRoof, buyRide, roofThings, get rides() { return rides; }, leaveCraft, takeRide, get craft() { return game.craft; }, get dealer() { return dealer; }, chooseCar, driveOut, garageCars, get heroSpec() { return heroSpec; }, get ventoMesh() { return ventoMesh; }, left, carToTake, takeCar, homeCar, isHome, stolen, get stop() { return stop; }, get jail() { return jail; }, arrest, report, released, get gym() { return gym; }, get brawl() { return brawl; }, knockedOut, get dof() { return dofPass; }, get motes() { return motes; }, get birds() { return birds; }, get composer() { return composer; }, get picture() { return { air: airPass, motion: motionPass, mirror, cascades, bloom, photo: !!(scene.environment || scene.background) }; }, get heist() { return heist; }, hurtPlayer, bankCarried, venueNear, buildingNear, get visit() { return visit; }, VENUE_TYPES, get interior() { return interior; }, enterVenue, leaveVenue, get melee() { return melee; }, assault, bench, startBench, get bigmap() { return bigmap; }, toggleMap, teleportTo, snapToRoad, spotClear, teleportWhy, get heli() { return heli; }, get seated() { return seated; }, prof, guard, applyGuard, GPU_LADDER, CPU_LADDER, get arsenal() { return arsenal; }, get officers() { return officers; }, simulate, driver, input, tick, game, get walker() { return walker; }, get footCam() { return footCam; }, enterCar, leaveCar, setState, toMenu, get hud() { return hud; }, crime, startWanted, resumeFreeRoam, get debris() { return debris; }, get fx() { return fx; }, weather, GRIME, get peds() { return peds; }, get worldFx() { return worldFx; }, startChase, endChase, swapCar, get police() { return police; }, get carMesh() { return carMesh; }, get gtMesh() { return gtMesh; }, get heroMesh() { return heroMesh; }, car, Q, get grade() { return grade; }, get ao() { return aoPass; }, get gi() { return giPass; }, SSR, applyWeather, get grass() { return grass; }, get structures() { return structures; }, get towns() { return towns; }, get river() { return river; }, get landmarks() { return landmarks; }, get buskers() { return buskers; }, get city() { return city; }, get terrain() { return terrain; }, get traffic() { return traffic; }, camera, scene, renderer, startEvent, startFree, EVENTS, settings };

@@ -11,7 +11,7 @@ const DIR = new URL('../assets/cars/street/', import.meta.url).href;
 // What each one stands for in the game (its handling, fleetcar.js: KINDS), and what it weighs.
 const WHAT = {
   saloon: {}, suv: { mass: 1900 }, hatch: { mass: 1200 }, van: { mass: 2100 }, truck: { mass: 7000, rad: 1.35, big: true }, bus: { mass: 11000, rad: 1.35, big: true },
-  saloon2: { kind: 'saloon' }, saloon3: { kind: 'saloon' }, hatch2: { kind: 'hatch', mass: 1300 }, mini: { kind: 'hatch', mass: 850 }, taxi: { kind: 'saloon', mass: 1700 }, panelvan: { kind: 'van', mass: 2200 },
+  saloon2: { kind: 'saloon' }, saloon3: { kind: 'saloon' }, hatch2: { kind: 'hatch', mass: 1300 }, mini: { kind: 'hatch', mass: 850 }, taxi: { kind: 'saloon', mass: 1700 }, muscle: { kind: 'saloon', mass: 1650 }, wedge: { kind: 'saloon', mass: 1450 }, panelvan: { kind: 'van', mass: 2200 },
   cruiser: { mass: 1850 }, police4x4: { mass: 2600 },
 };
 export const FLEET = { on: typeof location === 'undefined' || !/[?&]nofleet\b/.test(location.search), loaded: false };
@@ -81,5 +81,5 @@ export async function loadFleet({ lite = false, aniso = 4 } = {}) {
   };
   const out = {}; for (const n in WHAT) out[n] = make(n);
   FLEET.loaded = true;
-  return { models: ['saloon', 'suv', 'hatch', 'van', 'truck', 'bus'].map(n => out[n]), more: ['saloon2', 'saloon3', 'hatch2', 'mini', 'taxi', 'panelvan'].map(n => out[n]), police: { cruiser: out.cruiser, truck: out.police4x4 }, sheet };
+  return { models: ['saloon', 'suv', 'hatch', 'van', 'truck', 'bus'].map(n => out[n]), more: ['saloon2', 'saloon3', 'hatch2', 'mini', 'taxi', 'panelvan', 'muscle', 'wedge'].map(n => out[n]), police: { cruiser: out.cruiser, truck: out.police4x4 }, sheet };
 }

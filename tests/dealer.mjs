@@ -54,7 +54,7 @@ try {
 
   console.log('every car');
   const scans = await P.evaluate(async () => { const S = await import('./src/scancars.js'), r = await S.preloadScans(); return { ids: Object.keys(S.SCANS), ok: r.map(x => x.status), ready: Object.keys(S.SCANS).filter(S.scanReady) }; });
-  check('the real models of the cars (all but one) load', scans.ids.length === 6 && scans.ready.length === 6 && !scans.ids.includes('halcyon'), JSON.stringify(scans));
+  check('the real models of all the cars load', scans.ids.length === 8 && scans.ready.length === 8 && scans.ids.includes('halcyon'), JSON.stringify(scans));
   const all = await P.evaluate(async () => {
     const M = await import('./src/marques.js'), S = await import('./src/marque-specs.js'), D = await import('./src/dealer.js'), out = {};
     for (const c of S.CARS) {
@@ -64,7 +64,7 @@ try {
     }
     return out;
   });
-  check('all seven cars build, to drive (four wheels that turn, a cockpit with a seat) and to show; six of them the real models', Object.values(all).every(c => !c.err && c.wheels === 4 && c.spin === 4 && c.cockpit && c.n > 8 && c.disp > 5 && c.disp < c.n) && Object.entries(all).filter(([k, c]) => c.real).length === 6 && !all.halcyon.real, JSON.stringify(all));
+  check('all seven cars build, to drive (four wheels that turn, a cockpit with a seat) and to show; all of them the real models', Object.values(all).every(c => !c.err && c.wheels === 4 && c.spin === 4 && c.cockpit && c.n > 8 && c.disp > 5 && c.disp < c.n) && Object.entries(all).filter(([k, c]) => c.real).length === 7, JSON.stringify(all));
   check('each comes in its paints, but the luxury SUV only in the red of its model (its paint is in one picture with the rest of it)', all.sovereign.paints === 1 && Object.entries(all).every(([k, c]) => k === 'sovereign' || c.paints >= 4), JSON.stringify(Object.fromEntries(Object.entries(all).map(([k, v]) => [k, v.paints]))));
   check('the hypercar is the quickest (to 100 km/h and flat out, over 400), the luxury SUV and the off-roader the slowest', all.vitesse.s100 < all.r9turbo.s100 && all.vitesse.kmh > 400 && Object.values(all).every(c => c.kmh <= all.vitesse.kmh) && all.sovereign.s100 > all.halcyon.s100 + 1 && all.bergwagen.s100 > all.furia.s100 + 1 && Object.values(all).every(c => c.s100 > 2 && c.s100 < 7), JSON.stringify(Object.fromEntries(Object.entries(all).map(([k, v]) => [k, [v.s100.toFixed(2), v.kmh]]))));
 

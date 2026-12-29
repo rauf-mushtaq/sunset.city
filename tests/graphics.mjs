@@ -23,6 +23,19 @@ try {
   check('the shader cloud layer is in the sky (and the sprite puffs are gone)', s.cloud && s.cloudTaps >= 3, JSON.stringify(s));
   check('dust in the air, birds and depth of field are on', s.motes && s.birds && s.dof && s.depth, JSON.stringify(s));
   check('the colour grade has the split-toning, vibrance and streak controls', s.grade, JSON.stringify(s));
+  // The photographic sky, the light in the air, motion blur, the wet road's mirror, bloom, soft cascaded shadows.
+  const pic = await P.evaluate(() => { const g = window.__game, p = g.picture; return { air: !!p.air && p.air.enabled, motion: !!p.motion, mirror: !!p.mirror, bloom: !!p.bloom, cascades: !!p.cascades, photo: p.photo }; });
+  check('the photographic sky, light in the air, motion blur, bloom, soft shadows and the mirror in the wet road are all there', pic.air && pic.motion && pic.mirror && pic.bloom && pic.cascades && pic.photo, JSON.stringify(pic));
+  // What came through Blender: the cars and the police cars, the street's furniture (instanced), the building fronts, the people.
+  const bl = await P.evaluate(async () => {
+    const g = window.__game, { SCAN_MODELS, STREET } = await import('/src/scans.js'), { FLEET } = await import('/src/fleetmodels.js'); let street = 0, meshes = 0; const geos = new Set(STREET.map(n => SCAN_MODELS[n] && SCAN_MODELS[n].geo).filter(Boolean));
+    g.scene.traverse(o => { if (o.isInstancedMesh && geos.has(o.geometry)) { street += o.count; meshes++; } });
+    const slots = g.peds.real.slots, m = slots[0] && slots[0].person.mats.body;
+    return { fleet: FLEET.loaded, sorts: g.traffic.models.length, cop: !!g.police.models.cruiser.livery, pieces: geos.size, street, meshes, person: !!m, normal: !!(m && m.normalMap), shade: !!(m && m.aoMap), size: m && m.map ? m.map.image.width : 0 };
+  });
+  check('the cars and police cars are the real models', bl.fleet && bl.sorts >= 12 && bl.cop, JSON.stringify(bl));
+  check('the street furniture is instanced (many pieces, few meshes)', bl.pieces >= 9 && bl.street > bl.meshes, JSON.stringify(bl));
+  check('the people have relief and soft shade from Blender', !bl.person || (bl.normal && bl.shade && bl.size >= 1024), JSON.stringify(bl));
   // Planting and wires: flowering shrubs are instanced where there are bushes, and the power wires are ribbons (a 1-pixel line breaks into dashes on a pixel grid).
   const city = await P.evaluate(() => {
     const g = window.__game, P = g.city.props; let blooms = 0, bushes = 0, lines = 0, wires = 0;

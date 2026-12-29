@@ -32,6 +32,9 @@ export const SCANS = {
   vitesse: { file: 'chiron.glb', len: 4.54, front: /wheel-f|brake_rotor_f/i, wheel: /^wheel-|^brake_rotor/i, still: /caliper/i, hide: /logo/i, paint: /^body$/i, tail: /tail|rear.?light|brake.?light|back.?light/i, head: /head.?light|front.?light|daylight/i, steer: /^Steering-wheel$/, hubBadge: { mat: /^Silver$/, r: 0.065 }, eyeFromWheel: [0.28, 0.74], eye: [0.38, 1.0, 1.85] },
   sovereign: { file: 'cullinan.glb', len: 5.34, front: /wheel_f/i, wheel: /^wheel_/i, hide: /logo|statue/i, paint: null, fixedPaint: 'ruby', steer: /^steer$/, eye: [0.4, 1.38, 1.9] },
   bergwagen: { file: 'g63.glb', len: 4.87, front: /front/i, wheel: /tyre|wheel rim|inner rim|rim_black/i, hide: /logo/i, paint: /jeep__paint/i, tail: /red_emission/i, head: /front.*light|headlight/i, eye: [0.4, 1.55, 1.75], glass: /^window_\d|^Plane002/, screen: /^Plane002/, cockpit: { sz: 0.72, pillars: false } },
+  // (these two prepared in Blender by tools/blender/hero.py)
+  halcyon: { file: 'halcyon.glb', len: 4.54, front: /headlight|bumper_front|^hood/i, wheel: /^(wheel|caliper)stock/i, still: /caliper/i, paint: /bodymat/i, tail: /^tail_lamp$/, head: /^head_lamp$/, steer: /^steering_wheel/i, eye: [0.38, 1.0, 1.6] },
+  gt: { file: 'gt.glb', len: 4.45, front: /headlight|numberplate_front|^hood/i, wheel: /^wheelstock/i, paint: /bodymat/i, tail: /^tail_lamp$/, head: /^head_lamp$/, steer: /^steering_wheel/i, eye: [0.36, 1.05, 1.6], cgAt: 0.498 },          // (the police chase's grand tourer: gt.js)
 };
 SCANS.r9rs = { ...SCANS.r9turbo, rs: true };
 

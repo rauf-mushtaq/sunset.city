@@ -26,7 +26,7 @@ export const CARS = [
   },
   {
     id: 'halcyon', make: 'HALCYON', model: 'S8', price: 295000, type: 'Mid-engined supercar', engine: '4.0-litre twin-turbo V8', drive: 'RWD', hp: 720,
-    blurb: 'A carbon tub and a teardrop canopy, deep-set lamps like eye sockets, air channels through the doors and an air brake that stands up across the tail. Rear-wheel drive and very light.',
+    blurb: 'A low wedge from the nineties, brought up to date: intakes cut into its flanks, lamps set deep in the nose and a wing across the tail. Rear-wheel drive and very light.',
     paints: ['orange', 'white', 'graphite', 'blue', 'green', 'black'],
     dims: { wzf: 1.32, wzr: -1.35, track: 1.68, wheelR: 0.35, len: 4.54, width: 1.93 },
     phys: { mass: 1420, T: 770, peak: 5500, red: 8100, vmax: 94, drag: 0.36, mu: 1.36, front: 0, cgH: 0.44, cgAt: 0.42, gears: 7, down: 1.0, sag: 0.05 },
