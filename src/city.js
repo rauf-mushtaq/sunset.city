@@ -9,7 +9,7 @@ import { poolMaterial, rippleTex } from './water.js';
 import * as THREE from 'three';
 import * as T from './textures.js';
 import { mulberry32, clamp, hash3 } from './util.js';
-import { buildVenue, venueKindFor, addVenue, glazing, roomCol } from './venues.js';
+import { buildVenue, venueKindFor, addVenue, glazing } from './venues.js';
 import { placeScans } from './scanlife.js';
 import { GB, rectPoly, chamferRect, roundedRect, circlePoly, scalePoly, offsetPoly, mergeGeoms, ccw, quadToward, tube } from './geom.js';
 import { makeProps } from './props.js';
@@ -17,6 +17,7 @@ import { loadScanModels } from './scans.js';
 import { TOD } from './tod.js';
 import { Q } from './quality.js';
 import { attachSSR } from './ssr.js';
+import { GLSL_ROOMS, useRooms, ROOM, roomOfSign } from './behindglass.js';
 import { attachMirror, HAS_MIRROR } from './mirror.js';
 import { waterSurface, riverSdf, inRiverBox } from './rivercourse.js';
 import { isRound, RB } from './junctions.js';
@@ -172,7 +173,7 @@ class Ctx {
     this.hilly = hilly; this.base = 0; this.drop = 0;
     if (hilly) for (const k of KEYS) { const g = this.gb[k]; if (GROUND.has(k)) { g.lift = (x, y, z) => heightBL(x, z); g.fine = 12; } else g.lift = (x, y, z) => this.base - (y < 0.35 ? this.drop : 0); }
     this.colliders = [];
-    this.L = { bushes: [], trees: [], palms: [], lamps: [], poles: [], hedges: [], hydrants: [], bins: [], benches: [], sigZ: [], sigX: [], bills: [], parked: [], scans: [] };
+    this.L = { bushes: [], trees: [], palms: [], lamps: [], poles: [], hedges: [], hydrants: [], bins: [], benches: [], sigZ: [], sigX: [], bills: [], parked: [], scans: [], bits: [] };
     this.signN = 0;
   }
   H(x, z) { return this.hilly ? heightBL(x, z) : (this.baseY || 0); }
@@ -298,69 +299,37 @@ function puddles(mat, cover = 0.6, kind = '') {
 const ROOM_LIGHT = TOD.night ? 0.01 : TOD.lampsOn ? 0.045 : TOD.hemiI * 0.07;           // (how bright a room looks from the street by daylight: dim)
 export const FACADE = { pom: { value: Q.name === 'low' ? 0 : 1 } };
 // The glass of a shop front, a door or a display window (venues.js): clear and reflective (little reflection looking straight in, more at a glancing
-// angle), with the lit inside of the place behind it, by the same interior mapping as the windows, in the pane's own metres (a box's UVs run a
-// quarter of a metre per unit from its corner: geom.js). The room behind is 3.4 m wide, 3.3 m high (its floor 0.6 m under the bottom of the pane: a
-// display window stands on a riser) and 6 m deep; its walls are the pane's vertex colour, and it has a counter or display along the back, lit
-// cases, ceiling lights, and a floor. Bright by day too: a shop is lit inside.
+// angle), with a photograph of the inside of a real place behind it (behindglass.js; paneOf() says which, in the pane's vertex colour). Bright by day too:
+// a shop is lit inside.
 function shopGlass(mat) {
   mat.onBeforeCompile = sh => {
-    sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying vec2 vSgUv; varying vec3 vSgC;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvSgUv = uv * 4.0;\n#ifdef USE_COLOR\nvSgC = color;\n#else\nvSgC = vec3(0.8);\n#endif');
-    sh.fragmentShader = sh.fragmentShader.replace('#include <common>', `#include <common>
-      varying vec2 vSgUv; varying vec3 vSgC;
-      float sgH(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }`)
+    useRooms(sh);
+    sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying vec2 vSgUv; varying vec3 vSgC;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvSgUv = uv * 4.0;\n#ifdef USE_COLOR\nvSgC = color;\n#else\nvSgC = vec3(2.5, 0.5, 0.6);\n#endif');
+    sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec2 vSgUv; varying vec3 vSgC;\n' + GLSL_ROOMS)
+      .replace('#include <color_fragment>', '')
       .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
         {
           vec3 N = normalize(vNormal), D = normalize(-vViewPosition), q0 = dFdx(-vViewPosition), q1 = dFdy(-vViewPosition); vec2 s0 = dFdx(vSgUv), s1 = dFdy(vSgUv);
           vec3 T = normalize(cross(q1, N) * s0.x + cross(N, q0) * s1.x + 1e-7), B = normalize(cross(q1, N) * s0.y + cross(N, q0) * s1.y + 1e-7);
-          vec3 RS = vec3(3.4, 3.3, 6.0); vec2 lc = vec2(vSgUv.x, vSgUv.y + 0.6) / RS.xy; vec2 cid = floor(lc), cf = fract(lc);
-          vec3 rd = vec3(dot(D, T) / RS.x, dot(D, B) / RS.y, max(-dot(D, N), 0.02) / RS.z);                 // (the line of sight, into the room, in room units; D runs from the eye to the glass)
-          vec3 ro = vec3(cf, 0.0);
-          vec3 tt = vec3(rd.x > 0.0 ? (1.0 - ro.x) / rd.x : -ro.x / min(rd.x, -1e-5), rd.y > 0.0 ? (1.0 - ro.y) / rd.y : -ro.y / min(rd.y, -1e-5), 1.0 / rd.z);
-          float t = min(min(tt.x, tt.y), tt.z); vec3 h = clamp(ro + rd * t, 0.0, 1.0); float r1 = sgH(cid + 3.1), lamp = 0.0;
-          vec3 wall = vSgC, col;
-          // Goods on shelves: rows of little coloured blocks (a different colour for each), on the back wall above a counter and the length of the side walls.
-          #define GOODS(u, v) mix(wall * 0.55, vec3(0.25 + 0.6 * sgH(floor(vec2(u * 14.0, v * 9.0)) + cid), 0.22 + 0.5 * sgH(floor(vec2(u * 14.0, v * 9.0)) + cid + 5.3), 0.2 + 0.45 * sgH(floor(vec2(u * 14.0, v * 9.0)) + cid + 9.1)), step(0.3, fract(v * 9.0)) * step(0.15, fract(u * 14.0)))
-          // What kind of place (in the hundredths of the colour's red: venues.js): 0 a shop, 1 a jeweller, 2 a gym, 3 an office or a front desk.
-          float style = floor(fract(vSgC.r * 100.0 + 0.001) * 4.0 + 0.1);
-          vec3 floorC = style == 2.0 ? vec3(0.07, 0.07, 0.075) : style == 1.0 ? vec3(0.32, 0.27, 0.22) : vec3(0.28, 0.26, 0.24);
-          if (t == tt.z) {
-            col = wall;
-            if (style == 0.0) { if (h.y < 0.3) col = vec3(0.16, 0.15, 0.14); if (h.y > 0.27 && h.y < 0.31) col = vec3(1.4, 1.3, 1.1); if (h.y > 0.36 && h.y < 0.76) col = GOODS(h.x, h.y); }
-            else if (style == 1.0) { vec2 nc = vec2(fract(h.x * 3.0), h.y); if (abs(nc.x - 0.5) < 0.3 && nc.y > 0.36 && nc.y < 0.62) { col = vec3(0.9, 0.82, 0.7) * 1.4; if (abs(nc.x - 0.5) < 0.1 && abs(nc.y - 0.47) < 0.05) col = vec3(2.2, 1.7, 0.9); } if (h.y < 0.3) col = vec3(0.1, 0.07, 0.06); }
-            else if (style == 2.0) { if (h.y > 0.12 && h.y < 0.68) col = mix(vec3(0.5, 0.55, 0.6), vec3(0.75, 0.8, 0.85), fract(h.x * 1.7 + 0.3)); if (h.y > 0.12 && h.y < 0.4 && fract(h.x * 6.0) < 0.12) col = vec3(0.05); if (h.y > 0.7 && h.y < 0.78) col = vec3(0.95, 0.75, 0.15); }
-            else { if (h.y > 0.38 && h.y < 0.6 && abs(fract(h.x * 2.0) - 0.5) < 0.3) col = vec3(0.55, 0.45, 0.3); if (h.y < 0.3) col = vec3(0.3, 0.32, 0.36); }
-          }
-          else if (t == tt.y) { col = rd.y < 0.0 ? floorC * (0.85 + 0.15 * step(0.5, fract(h.x * 6.0))) : vec3(0.85); if (rd.y > 0.0 && abs(fract(h.x * 2.0) - 0.5) < 0.18 && abs(fract(h.z * 3.0) - 0.5) < 0.12) lamp = 1.0; }
-          else {
-            col = wall * 0.85;
-            if (style == 0.0 && h.z > 0.15 && h.y > 0.05 && h.y < 0.72) col = GOODS(h.z, h.y);
-            if (style == 1.0 && h.y > 0.3 && h.y < 0.62 && fract(h.z * 3.0) < 0.75) col = vec3(0.35, 0.22, 0.14) * (h.y > 0.58 ? 2.5 : 1.0);
-            if (style == 2.0 && h.y < 0.5 && fract(h.z * 2.5) < 0.55) col = vec3(0.08, 0.08, 0.09) + vec3(0.6) * step(0.92, fract(h.y * 6.0));
-          }
-          // In front of the back wall, partway in (a plane at 30% of the depth): a shop's counter, a jeweller's lit glass case, a gym's machine, a front desk.
-          { float tc = 0.3 / rd.z; vec3 hc = ro + rd * tc;
-            if (tc < t && abs(hc.x - 0.5) < 0.33) {
-              if (style == 2.0) { float fx = fract(hc.x * 3.0); if (hc.y < 0.45 && (fx < 0.08 || fx > 0.92 || abs(hc.y - 0.12) < 0.025 || abs(hc.y - 0.42) < 0.02)) { col = vec3(0.06, 0.06, 0.07); h = hc; } }
-              else if (hc.y < 0.3) { col = style == 1.0 ? (hc.y > 0.22 ? vec3(2.0, 1.8, 1.4) : vec3(0.08, 0.06, 0.05)) : hc.y > 0.27 ? vec3(1.3, 1.25, 1.1) : mix(vec3(0.12, 0.1, 0.09), wall * 0.4, step(0.5, fract(hc.x * 5.0 + r1))); h = hc; }
-            } }
-          vec3 dd = vec3(min(h.x, 1.0 - h.x), min(h.y, 1.0 - h.y), 1.0 - h.z); float mid = dd.x + dd.y + dd.z - min(dd.x, min(dd.y, dd.z)) - max(dd.x, max(dd.y, dd.z));
-          col *= (0.6 + 0.4 * smoothstep(0.0, 0.15, mid)) * mix(1.05, 0.6, h.z);
-          vec3 room = col * ${(TOD.night ? 0.85 : TOD.lampsOn ? 0.6 : 0.24).toFixed(2)} + lamp * vec3(${TOD.night || TOD.lampsOn ? '2.2, 2.1, 1.9' : '1.2, 1.15, 1.05'});          // (by day a shop is darker than the street, and its window mostly a reflection)
+          float id = floor(vSgC.r + 0.01); bool hall = id == ${ROOM.gym}.0 || id == ${ROOM.showroom}.0;                 // (a gym and a car showroom are halls)
+          vec3 room = roomShop(id, vec3(vSgUv.x - vSgC.g * 4.0, vSgUv.y + vSgC.b, 0.0), vec3(dot(D, T), dot(D, B), -dot(D, N)), hall ? vec3(26.0, 6.6, 15.0) : vec3(12.5, 3.7, 7.5), length(vViewPosition));
           float Fr = 0.04 + 0.96 * pow(1.0 - clamp(dot(-D, N), 0.0, 1.0), 5.0);
-          totalEmissiveRadiance += room * (1.0 - Fr);
+          totalEmissiveRadiance += room * ${(TOD.night ? 1.7 : TOD.lampsOn ? 1.25 : 0.62).toFixed(2)} * (1.0 - Fr);          // (by day a shop is darker than the street, and its window mostly a reflection)
         }`);
   };
-  mat.customProgramCacheKey = () => 'shopGlass1';
+  mat.customProgramCacheKey = () => 'shopGlass2';
   return mat;
-}                    // (the depth: on, or off on Low and when the performance guard needs it)
+}
 const DEPTH = 0.3, POM_R = Q.name === 'ultra' ? ['70.0', '120.0'] : ['32.0', '55.0'], POM_N = Q.name === 'ultra' ? 18 : 12;          // (Ultra, on a PC: the depth out to 120 m, in finer steps)
                                                                        // metres from the outermost face (height 1) to the deepest (0)
 function facadeFx(mat, kind, grid, room, sill, clear, fac) {
   const f = v => v.toFixed(3), TEXM = `vec2(${f(fac.w)}, ${f(fac.h)})`, grad = (chunk, from) => THREE.ShaderChunk[chunk].split(from).join(from.replace('texture2D(', 'textureGrad(').replace(/v\w+Uv \)/, 'pUv, fGx, fGy )'));     // (a chunk with its texture lookup moved to the parallax coordinates, sampled with the true gradients)
   mat.onBeforeCompile = sh => {
+    useRooms(sh);
     sh.uniforms.tHeight = { value: fac.heightMap }; sh.uniforms.uPom = FACADE.pom;
     sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vWP;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvWP = transformed;');
     sh.fragmentShader = sh.fragmentShader.replace('#include <common>', `#include <common>
+      ${GLSL_ROOMS}
       varying vec3 vWP; uniform sampler2D tHeight; uniform float uPom;
       #define fcQ (floor(vColor.rgb * 255.0 + 0.5) / 255.0)          // (the building's own colour, to pick its random numbers by: rounded, as the rounding error across a wall would make a different number of every pixel)
       vec2 pUv, fGx, fGy; vec3 fT, fB, fN; float fH = 1.0, fDepth = 0.0;
@@ -447,41 +416,17 @@ function facadeFx(mat, kind, grid, room, sill, clear, fac) {
           if (gk > 0.001) {
             vec2 cell = pUv * vec2(${f(grid[0])}, ${f(grid[1])}), cid = floor(cell), cf = fract(cell);
             vec3 D = normalize(-vViewPosition), Tn = normalize(tbn[0]), Bn = normalize(tbn[1]), Nn = normalize(tbn[2]);
-            vec3 rd = vec3(dot(D, Tn) / ${f(room[0])}, dot(D, Bn) / ${f(room[1])}, max(-dot(D, Nn), 0.02) / ${f(room[2])});
-            vec3 ro = vec3(cf, 0.0);
-            vec3 tt = vec3(rd.x > 0.0 ? (1.0 - ro.x) / rd.x : -ro.x / min(rd.x, -1e-5), rd.y > 0.0 ? (1.0 - ro.y) / rd.y : -ro.y / min(rd.y, -1e-5), 1.0 / rd.z);
-            float t = min(min(tt.x, tt.y), tt.z);
-            vec3 h = clamp(ro + rd * t, 0.0, 1.0);
-            vec2 rid = cid + floor(fcQ.rg * 40.0 + 0.5) * 3.0;                    // (the building's colour, rounded, so every pixel of a room draws the same numbers)
+            vec3 rd = vec3(dot(D, Tn), dot(D, Bn), -dot(D, Nn)); float far = length(vViewPosition);
+            vec2 rid = cid + floor(fcQ.rg * 40.0 + 0.5) * 3.0;                       // (the building's colour, rounded, so every pixel of a room draws the same numbers)
             float r1 = gmH(rid), r2 = gmH(rid + 7.13), r3 = gmH(rid + 13.7), r4 = gmH(rid + 21.9);
-            vec3 wallC = mix(vec3(0.78, 0.74, 0.66), vec3(0.6, 0.64, 0.66), r1);
-            if (r2 > 0.82) wallC = vec3(0.7, 0.55, 0.42); else if (r2 < 0.1) wallC = vec3(0.56, 0.6, 0.52);
-            vec3 floorC = r3 < 0.5 ? vec3(0.36, 0.25, 0.16) : r3 < 0.8 ? vec3(0.32, 0.31, 0.32) : vec3(0.52, 0.48, 0.42);
-            vec3 col; float lamp = 0.0;
-            if (t == tt.z) {                                                           // the back wall, and what stands against it
-              col = wallC;
-              ${kind === 2 ? `if (fract(h.y * 5.0) < 0.12 && h.y < 0.8) col = vec3(0.3, 0.27, 0.24); else if (h.y < 0.8) col = mix(vec3(0.5, 0.2, 0.15), vec3(0.2, 0.35, 0.5), gmH(floor(vec2(h.x * 9.0, h.y * 5.0)) + rid));` :
-              kind === 0 ? `if (h.y < 0.22 && fract(h.x * 2.0 + r1) < 0.7) col = vec3(0.42, 0.42, 0.44); if (h.y > 0.22 && h.y < 0.36 && fract(h.x * 2.0 + r1) < 0.55) col = vec3(0.3, 0.32, 0.36);` :
-              `float fx0 = 0.12 + r3 * 0.4, fw = 0.28 + r1 * 0.22;
-              if (h.y < 0.22 + r2 * 0.08 && h.x > fx0 && h.x < fx0 + fw) col = mix(vec3(0.3, 0.22, 0.18), vec3(0.45, 0.47, 0.5), r4);
-              if (abs(h.y - 0.6) < 0.08 && abs(h.x - 0.28 - r2 * 0.44) < 0.09) col = mix(vec3(0.4, 0.3, 0.25), vec3(0.3, 0.4, 0.5), r1);
-              if (r4 > 0.7 && h.x > 0.78 && h.y < 0.72) col = vec3(0.42, 0.3, 0.2);`}
-            } else if (t == tt.y) {
-              col = rd.y < 0.0 ? floorC : vec3(0.86, 0.85, 0.82);
-              ${kind === 0 ? `if (rd.y > 0.0) lamp = step(0.4, r3) * (1.0 - smoothstep(0.13, 0.18, abs(fract(h.x * 2.0) - 0.5))) * (1.0 - smoothstep(0.09, 0.13, abs(fract(h.z * 3.0) - 0.5)));` : `if (rd.y > 0.0 && length(vec2(h.x - 0.5, h.z - 0.45)) < 0.07) lamp = 1.0;`}
-              ${kind === 0 ? `if (rd.y < 0.0 && fract(h.z * 3.0 + 0.2) < 0.3 && fract(h.x * 2.0 + r1) < 0.7) col = vec3(0.5, 0.48, 0.45);` : ''}
-            } else {
-              col = wallC * 0.86;
-              ${kind === 2 ? `if (fract(h.y * 5.0) < 0.12 && h.y < 0.8) col = vec3(0.3, 0.27, 0.24);` : ''}
-            }
-            vec3 dd = vec3(min(h.x, 1.0 - h.x), min(h.y, 1.0 - h.y), 1.0 - h.z);
-            float mid = dd.x + dd.y + dd.z - min(dd.x, min(dd.y, dd.z)) - max(dd.x, max(dd.y, dd.z));
-            col *= (0.55 + 0.45 * smoothstep(0.0, 0.16, mid)) * mix(1.15, 0.5, h.z);  // (dark in the corners; light falls off away from the window)
+            // A photograph of a real room (behindglass.js): ${kind === 2 ? 'the shop, as wide as one copy of the front, the one its sign says (city.js puts its number in the colour)' : kind === 0 ? 'an office' : 'somebody\'s home'}.
+            vec3 col = ${kind === 2 ? `roomShop(floor(fract(vColor.r * 100.0 + 0.001) * 16.0), vec3((fract(pUv.x) - 0.5) * ${f(fac.w)}, fract(pUv.y) * ${f(fac.h)}, 0.0), rd, vec3(${f(fac.w + 0.5)}, ${f(fac.h - 1)}, 8.0), far) * 2.4`
+      : `roomHome(${kind === 0 ? '6.0 + step(0.6, r1)' : 'floor(r1 * 5.99)'}, r3, vec3((cf.x - 0.5) * ${f(room[0])}, cf.y * ${f(room[1])}, 0.0), rd, vec3(${f(room[0] * 1.5)}, ${f(room[1] - 0.4)}, ${f(room[2])}), far) * 2.2`};
             vec3 lit = texture2D(emissiveMap, (cid + vec2(cf.x, 0.62)) / vec2(${f(grid[0])}, ${f(grid[1])}), 3.0).rgb;
-            vec3 roomRad = col * (${f(ROOM_LIGHT)} + lit * emissive * 0.85) + lamp * (${kind === 0 ? f(TOD.night ? 0.1 : 0.26) + ' + ' : ''}lit * emissive * 1.6);      // (the ceiling panels are on in some offices all day; a home's lamp only when its window is lit)
+            vec3 roomRad = col * (${f(kind === 2 ? (TOD.night ? 0.5 : TOD.lampsOn ? 0.4 : 0.22) : ROOM_LIGHT)} + lit * emissive * 0.85);
             // Blinds or curtains in front of the room, just behind the glass.
-            if (r4 < 0.3 && cf.y > 1.0 - r2 * 0.6) roomRad = mix(vec3(0.62, 0.6, 0.55), vec3(0.5, 0.52, 0.55), r1) * (0.75 + 0.25 * step(0.4, fract(cf.y * 40.0))) * (${f(ROOM_LIGHT * 1.6)} + lit * emissive * 0.8);
-            else if (r4 > 0.86 && abs(cf.x - 0.5) > 0.3 - r3 * 0.1) roomRad = mix(vec3(0.6, 0.45, 0.35), vec3(0.75, 0.72, 0.65), r2) * (0.8 + 0.2 * sin(cf.x * 90.0)) * (${f(ROOM_LIGHT * 1.4)} + lit * emissive * 0.85);
+            ${kind === 2 ? '' : `if (r4 < 0.3 && cf.y > 1.0 - r2 * 0.6) roomRad = mix(vec3(0.62, 0.6, 0.55), vec3(0.5, 0.52, 0.55), r1) * (0.75 + 0.25 * step(0.4, fract(cf.y * 40.0))) * (${f(ROOM_LIGHT * 1.6)} + lit * emissive * 0.8);
+            else if (r4 > 0.86 && abs(cf.x - 0.5) > 0.3 - r3 * 0.1) roomRad = mix(vec3(0.6, 0.45, 0.35), vec3(0.75, 0.72, 0.65), r2) * (0.8 + 0.2 * sin(cf.x * 90.0)) * (${f(ROOM_LIGHT * 1.4)} + lit * emissive * 0.85);`}
             float cosT = clamp(dot(-D, Nn), 0.0, 1.0), Fr = 0.04 + 0.96 * pow(1.0 - cosT, 5.0);
             ${clear ? `metalnessFactor = mix(metalnessFactor, 0.0, gk); roughnessFactor = mix(roughnessFactor, 0.06, gk); diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.02), gk);
             totalEmissiveRadiance = mix(totalEmissiveRadiance, roomRad * (1.0 - Fr), gk);` :
@@ -489,7 +434,7 @@ function facadeFx(mat, kind, grid, room, sill, clear, fac) {
           }
         }`);
   };
-  mat.customProgramCacheKey = () => 'facade7-' + kind + grid + room + sill + clear + fac.w + fac.h;
+  mat.customProgramCacheKey = () => 'facade8-' + kind + grid + room + sill + clear + fac.w + fac.h;
   return mat;
 }
 
@@ -537,8 +482,8 @@ export class City {
       mark: std({ vertexColors: true, color: 0xd4d2cc, roughness: 0.82, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 }),
       // (the rooms behind the windows: kind, the texture's grid of bays and storeys, a room's size, where the sills are, clear glass or a mirror coating)
       glass: fac(facG, TOD.windows, 1.5, [0, [4, 4], [4, 3.5, 7], null, false]), modern: fac(facM, TOD.windows, 1.3, [0, [4, 4], [4, 3.5, 7], null, false]),
-      apt: fac(facA, TOD.windows * 1.05, 0.8, [1, [4, 4], [4, 3.5, 4.5], [0.26, 0.24, 0.76], true]),
-      brick: fac(facB, TOD.windows * 1.05, 0.7, [1, [4, 4], [4, 3.5, 4.5], [0.25, 0.26, 0.74], true]),
+      apt: fac(facA, TOD.windows * 1.05, 0.8, [1, [4, 4], [4, 3.5, 4.5], [0.12, 0.16, 0.86], true]),
+      brick: fac(facB, TOD.windows * 1.05, 0.7, [1, [4, 4], [4, 3.5, 4.5], [0.16, 0.2, 0.86], true]),
       shop: fac(facS, TOD.lampsOn ? 2.0 : 0.3, 0.8, [2, [3, 1], [4, 5.25, 6], null, true]), house: fac(facH, TOD.windows * 1.05, 0.8, [3, [2, 2], [4, 3, 4], null, true]),
       civic: fac(facC, TOD.windows * 1.05, 0.8, [1, [4, 4], [4, 3.5, 5], [0.14, 0.25, 0.75], true]),          // (the bank and the museum: ashlar, tall windows in stone surrounds)
       roof: std({ map: misc.roof, vertexColors: true, roughness: 0.95 }),
@@ -768,6 +713,8 @@ export class City {
     keep('hydrant', inst(P.geo.hydrant, P.mat.hydrant, L.hydrants, placeYaw, false, region.detail));
     keep('bin', inst(P.geo.bin, P.mat.bin, L.bins, placeYaw, false, region.detail));
     keep('bench', inst(P.geo.bench, P.mat.bench, L.benches, placeYaw, false, region.detail));
+    // The rest of the street's furniture, each kind drawn in one go: cabinets, planters, old bins and the bags beside them, café tables, manhole covers.
+    for (const k of new Set(L.bits.map(b => b.k))) if (P.geo[k]) inst(P.geo[k], P.mat[k], L.bits.filter(b => b.k === k), it => at(it.x, it.y, it.z, it.yaw, it.s || 1), k !== 'manhole', region.detail);
     if (over()) yield;
     inst(P.geo.billFrame, P.mat.billFrame, L.bills, it => atN(it.x, it.y, it.z, it.yaw, 1), true, region.far);
     inst(P.geo.billFace, P.mat.billFace, L.bills, it => atN(it.x, it.y, it.z, it.yaw, 1), false, region.far);
@@ -1250,14 +1197,13 @@ export class City {
   }
   // A café terrace in front of a shop: round tables, chairs and a striped umbrella over each, on the pavement.
   terrace(ctx, b, f, rnd) {
-    const G = ctx.gb, along = f.dir[0] !== 0 ? b.z1 - b.z0 : b.x1 - b.x0, n = Math.min(4, Math.floor((along - 3) / 4.2)), cols = [[0.8, 0.15, 0.12], [0.15, 0.4, 0.7], [0.9, 0.7, 0.2], [0.2, 0.55, 0.3]].map(c => new THREE.Color(...c));
+    const G = ctx.gb, along = f.dir[0] !== 0 ? b.z1 - b.z0 : b.x1 - b.x0, n = Math.min(4, Math.floor((along - 3) / 4.2)), cols = [[0.42, 0.06, 0.05], [0.05, 0.11, 0.2], [0.68, 0.6, 0.46], [0.07, 0.17, 0.1]].map(c => new THREE.Color(...c));
     const t0 = (rnd() - 0.5) * Math.max(0, along - n * 4.2 - 3) * 0.5;
     for (let k = 0; k < n; k++) {
-      const t = t0 + (k - (n - 1) / 2) * 4.2, [px, pz] = this.facePt(b, f, t, 1.15), col = cols[(rnd() * cols.length) | 0];
-      G.props.extrude(circlePoly(px, pz, 0.42, 8), CURB, CURB + 0.78, 3, 3, new THREE.Color(0.15, 0.15, 0.17), 0, true); G.props.cap(circlePoly(px, pz, 0.45, 8), CURB + 0.78, 3, new THREE.Color(0.85, 0.82, 0.75));
-      G.props.box(px - 0.04, pz - 0.04, px + 0.04, pz + 0.04, CURB + 0.78, CURB + 2.3, 3, new THREE.Color(0.8, 0.8, 0.8));
-      G.props.loft(circlePoly(px, pz, 1.5, 10), CURB + 2.15, circlePoly(px, pz, 0.12, 10), CURB + 2.65, 4, col);
-      for (const a of [0.6, 2.2, 3.8, 5.4]) G.props.box(px + Math.cos(a) * 0.72 - 0.2, pz + Math.sin(a) * 0.72 - 0.2, px + Math.cos(a) * 0.72 + 0.2, pz + Math.sin(a) * 0.72 + 0.2, CURB, CURB + 0.46, 3, new THREE.Color(0.2, 0.2, 0.22));
+      const t = t0 + (k - (n - 1) / 2) * 4.2, [px, pz] = this.facePt(b, f, t, 1.3), col = cols[(rnd() * cols.length) | 0];
+      ctx.L.bits.push({ k: 'cafe', x: px, z: pz, y: CURB, yaw: Math.atan2(f.dir[0], f.dir[1]) + Math.PI / 2 + (rnd() - 0.5) * 0.5 });          // (a real table and its two chairs: street.py)
+      G.props.extrude(circlePoly(px, pz, 0.025, 8), CURB, CURB + 2.5, 3, 3, new THREE.Color(0.75, 0.74, 0.72), 0, true);            // the parasol: a pole, eight panels of canvas and their hanging edge
+      G.props.loft(circlePoly(px, pz, 1.45, 8), CURB + 2.1, circlePoly(px, pz, 0.05, 8), CURB + 2.56, 4, col); G.props.extrude(circlePoly(px, pz, 1.45, 8), CURB + 1.95, CURB + 2.1, 4, 4, col, 0, true);
       addCollider({ type: 'circ', x: px, z: pz, r: 0.55 }, ctx.colliders);
     }
   }
@@ -1630,12 +1576,13 @@ export class City {
     // rises straight to a flat roof (no setbacks, no crown: the random numbers are drawn as before all the same, so the city round it comes out the same).
     const pad = tower && !opt.rect && !ctx.use && kind !== 'round' && h >= 45 && Math.min(w, d) >= 26 && hash3(Math.round(b.x0), Math.round(b.z0), 97) < 0.34;
     const plan = pad ? [[1, 1]] : plan0;
-    let y = CURB, topP = poly;
+    let y = CURB, topP = poly, c0 = 0, c1 = 0;
     plan.forEach(([frac, sc], t) => {
       const last = t === plan.length - 1;
       const th = last ? Math.max(3.5, CURB + h - y) : snap(h * frac);
       const P = t === 0 ? poly : scalePoly(poly, sc);
-      gb.extrude(P, y, y + th, fac.w, fac.h, c, uOff + t * 0.25, true, style === 'shop');
+      if (t === 0) c0 = gb.c.length;
+      gb.extrude(P, y, y + th, fac.w, fac.h, c, uOff + t * 0.25, true, style === 'shop'); c1 = gb.c.length;
       // A tall tower's plant floors: every 30 to 45 m a band of louvres (dark, a little proud of the glass) with a slab edge over it, so a tower
       // reads storey by storey from far off, not as one sheet of glass. Placed by a hash of where the building stands (not the city's random numbers).
       if (tower && th > 34) {
@@ -1698,6 +1645,8 @@ export class City {
       // (one business, one name: the second face has the first's sign; and the building knows it, for what is inside: venues.js insideKindFor)
       let cell = null; for (const f of faces.slice(0, 2)) { this.shopSign(ctx, b, f, h, rnd, cell); if (cell == null) cell = ctx.lastSign; }
       bld.sign = cell;
+      // (and what is seen through its windows is that: the photograph's number goes in the hundredths of its colour's red, for the glass to read)
+      for (let i = c0; i < c1; i += 3) gb.c[i] = Math.floor(gb.c[i] * 100) / 100 + (roomOfSign(cell) + 0.5) / 1600;
       if (hash3(Math.round(b.x0), Math.round(b.z0), 63) < 0.4) this.terrace(ctx, b, faces[0], rnd);
       if (isBlvd(faces[0].line) && rnd() < 0.3) this.poleSign(ctx, b, faces[0], rnd);
     }
@@ -1744,14 +1693,13 @@ export class City {
     const n = Math.max(1, Math.floor(use / 5.6)), bw = use / n, Y = CURB, hx = Math.round(b.x0), hz = Math.round(b.z0);
     const pier = new THREE.Color(0.42, 0.41, 0.4).multiplyScalar(0.85 + hash3(hx, hz, 301) * 0.3), fasciaC = [new THREE.Color(0.08, 0.08, 0.09), new THREE.Color(0.85, 0.83, 0.78), new THREE.Color(0.16, 0.22, 0.2)];
     const AWN = [new THREE.Color(0.55, 0.08, 0.07), new THREE.Color(0.1, 0.3, 0.18), new THREE.Color(0.1, 0.16, 0.34), new THREE.Color(0.82, 0.76, 0.62), new THREE.Color(0.2, 0.2, 0.22)];
-    const ROOM = [[0.92, 0.88, 0.8, 0], [0.86, 0.86, 0.84, 3], [0.95, 0.9, 0.78, 1], [0.9, 0.86, 0.82, 0]];
     const fb = (gb, t0, t1, o0, o1, y0, y1, c) => this.faceBox(gb, b, f, t0, t1, o0, o1, y0, y1, c);
     const tL = -along / 2 + margin;
     fb(G.props, tL - 0.4, tL, 0, 0.32, Y, Y + 4.0, pier);
     for (let k = 0; k < n; k++) {
-      const h = hash3(hx + k * 7, hz, 311), t0 = tL + k * bw, t1 = t0 + bw - 0.4, tc = (t0 + t1) / 2, rc = ROOM[(h * ROOM.length) | 0];
+      const h = hash3(hx + k * 7, hz, 311), t0 = tL + k * bw, t1 = t0 + bw - 0.4, tc = (t0 + t1) / 2, cell = SIGN_POOL[ctx.signN % SIGN_POOL.length];          // (the name it is about to be given)
       fb(G.props, t1, t1 + 0.4, 0, 0.32, Y, Y + 4.0, pier);                                                             // a pier between the shops
-      glazing(this, ctx, b, f, t0 + 0.12, t1 - 0.12, 0.45, 3.0, { room: roomCol(rc[0], rc[1], rc[2], rc[3]), riser: new THREE.Color(0.2, 0.2, 0.21), bay: 1.7 });
+      glazing(this, ctx, b, f, t0 + 0.12, t1 - 0.12, 0.45, 3.0, { room: roomOfSign(cell), centre: tc, riser: new THREE.Color(0.2, 0.2, 0.21), bay: 1.7 });
       if (h < 0.55) { fb(G.props, tc - 0.55, tc + 0.55, 0.04, 0.1, Y, Y + 2.5, new THREE.Color(0.1, 0.1, 0.11)); fb(G.vmetal, tc - 0.03, tc + 0.03, 0.1, 0.16, Y + 0.95, Y + 1.25, new THREE.Color(0.7, 0.72, 0.75)); }   // a door
       fb(G.props, t0, t1, 0, 0.34, Y + 3.15, Y + 3.95, fasciaC[((h * 17) | 0) % fasciaC.length]);                     // the fascia
       this.faceSign(ctx, b, f, -1, tc, 0.36, Y + 3.25, Math.min(3.6, (t1 - t0) * 0.7), 0.6);

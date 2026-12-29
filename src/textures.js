@@ -482,8 +482,30 @@ function civicCell(g, ge, gr, x, y, w, h, rnd, r, k, gh) {
 export function facadeCivic() { return { ...facadeBase(4, 4, 256, 224, 71, civicCell, 3, { height: true, grain: 0.7, metres: 16, scan: { file: 'wallstone_diff.webp', tile: 3, strength: 0.8 } }), w: 16, h: 14 }; }
 export function facadeGlass() { return { ...facadeBase(4, 4, 256, 224, 17, glassCell, 2.2, { height: true }), w: 16, h: 14 }; }
 export function facadeModern() { return { ...facadeBase(4, 4, 256, 224, 53, modernCell, 2.6, { height: true, grain: 0.8, metres: 16, scan: { file: 'wallconcrete_diff.webp', tile: 2.7, strength: 0.9 } }), w: 16, h: 14 }; }
-export function facadeApartment() { return { ...facadeBase(4, 4, 256, 224, 29, aptCell, 3, { height: true, grain: 1, metres: 16, scan: { file: 'wallplaster_diff.webp', tile: 2, strength: 1 } }), w: 16, h: 14 }; }
-export function facadeBrick() { return { ...facadeBase(4, 4, 256, 224, 43, brickCell, 3.4, { height: true, grain: 0.5, metres: 16, scan: { file: 'wallbrick_diff.webp', tile: 1, bricks: [228, 240] } }), w: 16, h: 14 }; }
+export function facadeApartment() { return measured({ ...facadeBase(4, 4, 256, 224, 29, aptCell, 3, { height: true, grain: 1, metres: 16 }), w: 16, h: 14 }, 'apt', 291); }
+export function facadeBrick() { return measured({ ...facadeBase(4, 4, 256, 224, 43, brickCell, 3.4, { height: true, grain: 0.5, metres: 16 }), w: 16, h: 14 }, 'brick', 433); }
+// A front measured from a scanned, modelled one (assets/scans/front_*, made in Blender by tools/blender/facades.py): sixteen bays of real windows in real brick
+// or plaster. It takes the place of the drawn front f as soon as it has come: its colour, the way every brick faces, its depth (for the parallax), its
+// roughness, and the glass; the lit windows are drawn afresh into its panes. (seed: which windows are lit)
+function measured(f, name, seed) {
+  Promise.all(['col', 'nor', 'dep', 'rgh'].map(k => scanImage(`front_${name}_${k}.webp`))).then(([col, nor, dep, rgh]) => {
+    const k = TS >= 1 ? 1 : 0.5, W = Math.round(col.width * k), H = Math.round(col.height * k), n = W * H;
+    const pixels = img => { const [c, g] = mk(W, H); g.drawImage(img, 0, 0, W, H); return [c, g, g.getImageData(0, 0, W, H)]; };
+    const [cc, gc, C] = pixels(col), [cn] = pixels(nor), [, , D] = pixels(dep), [cr, gr, R] = pixels(rgh), [cm, gm] = mk(W, H), M = gm.createImageData(W, H), hd = new Uint8Array(n);
+    for (let y = 0, i = 0; y < H; y++) for (let x = 0; x < W; x++, i++) {
+      const j = i * 4, glass = 255 - C.data[j + 3]; M.data[j + 3] = Math.min(255, glass * 1.12); C.data[j + 3] = 255;
+      const pane = glass > 110; R.data[j + 1] = pane ? R.data[j] * 0.4 : R.data[j]; R.data[j] = 255; R.data[j + 2] = pane ? 176 : 0;          // (as facadeBase: shiny glass is "metal", which is how the shader knows it)
+      hd[(H - 1 - y) * W + x] = D.data[j];
+    }
+    gc.putImageData(C, 0, 0); gr.putImageData(R, 0, 0); gm.putImageData(M, 0, 0);
+    const [ce, ge] = mk(W, H), rnd = mulberry32(seed), w = W / 4, h = H / 4;
+    for (let r = 0; r < 4; r++) for (let q = 0; q < 4; q++) if (rnd() < 0.27) interiorGlow(ge, q * w + w * 0.08, r * h + h * 0.18, w * 0.84, h * 0.7, rnd);
+    ge.globalCompositeOperation = 'destination-in'; ge.drawImage(cm, 0, 0); ge.globalCompositeOperation = 'destination-over'; ge.fillStyle = '#000'; ge.fillRect(0, 0, W, H);
+    const put = (t, img) => { t.dispose(); t.image = img; t.needsUpdate = true; };                       // (another size: the old one is let go of on the GPU first)
+    put(f.map, cc); put(f.normalMap, cn); put(f.ormMap, cr); put(f.emissiveMap, ce); put(f.heightMap, { data: hd, width: W, height: H });
+  }).catch(e => console.warn(e.message));
+  return f;
+}
 export function facadeHouse() { return { ...facadeBase(1, 1, 512, 384, 61, houseCell, 3, { height: true, grain: 0.8, metres: 8, scan: { file: 'wallplaster_diff.webp', tile: 2, strength: 1 } }), w: 8, h: 6 }; }
 export function facadeShop() { return { ...facadeBase(3, 1, 341, 448, 37, shopBay, 2.4, { height: true, grain: 0.6, metres: 12, scan: { file: 'wallplaster_diff.webp', tile: 2, strength: 0.8 } }), w: 12, h: 5.25 }; }
 

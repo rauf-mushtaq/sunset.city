@@ -109,6 +109,18 @@ export function* netRegion(city, ctx, x0, z0, x1, z1, addCollider, brkKey) {
       if (clear && !bridge) for (let sl = Math.ceil((s0 - 5) / 10) * 10 + 5; sl < s1; sl += 10) {
         const g = (sl - s0) / len; if (g < f0 || g > f1) continue;
         for (const sd of [-1, 1]) {
+          // At the back of the pavement or by the kerb, less often: a utility cabinet; an old bin with bags left beside it; on the bigger roads, a planter.
+          const h2 = hash3(e.a * 131 + e.b, Math.round(sl) + 5, sd > 0 ? 419 : 421);
+          if (h2 < (e.cls === 'street' ? 0.13 : 0.22)) {
+            const kerb = h2 >= 0.13, g2 = Math.min(f1, g + 3 / len), p = P(sd * (e.hw + (kerb ? 0.8 : PAVE - 0.55)), g2, 0), x = p[0], z = p[2], yaw = Math.atan2(tz0 * sd, -tx0 * sd), B = ctx.L.bits, put = (k, along, out, turn, s = 1) => B.push({ k, x: x + tx0 * along - tz0 * out * sd, z: z + tz0 * along + tx0 * out * sd, y: CURB, yaw: yaw + turn, s });
+            if (roadSdf(x, z) > 0.3 && !(inRiverBox(x, z, 10) && riverSdf(x, z) < 4)) {
+              if (kerb) { put('planter', 0, 0, 0, 1.35); L.bushes.push([x, z, 0.34, CURB + 0.5]); }
+              else if (h2 < 0.06) put(h2 < 0.03 ? 'cabinet' : 'cabinet2', 0, 0, 0);
+              else { put('binrust', 0, 0, h2 * 90); put('trashbag', 0.62, 0.05, h2 * 300, 1); put('trashbag', -0.6, 0.1, h2 * 170, 0.85); if (h2 > 0.1) put('trashbag', 0.35, -0.5, h2 * 230, 0.9); }
+              addCollider({ type: 'circ', x, z, r: kerb ? 0.75 : 0.5 }, ctx.colliders);
+            }
+          }
+          if (sd > 0 && hash3(e.a * 131 + e.b, Math.round(sl), 431) < 0.2) { const p = P((e.a + e.b) % 2 ? e.hw * 0.5 : -e.hw * 0.5, g, 0); ctx.L.bits.push({ k: 'manhole', x: p[0], z: p[2], y: -0.052, yaw: sl }); }          // (a manhole cover in a lane)
           const hq = hash3(e.a * 131 + e.b, Math.round(sl), sd > 0 ? 401 : 409); if (hq > 0.42) continue;
           const bench = hq < 0.09 && e.cls !== 'street', o = sd * (e.hw + (bench ? PAVE * 0.8 : 0.7)), p = P(o, g, 0), x = p[0], z = p[2];
           if (roadSdf(x, z) < 0.3 || (inRiverBox(x, z, 10) && riverSdf(x, z) < 4)) continue;

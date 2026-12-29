@@ -10,7 +10,7 @@ import { mergeGeoms, mergeGeomsUV } from './geom.js';
 import { TOD } from './tod.js';
 import { Q } from './quality.js';
 import { SUN_DIR } from './sky.js';
-import { SCAN_MODELS } from './scans.js';
+import { SCAN_MODELS, STREET } from './scans.js';
 
 const v3 = new THREE.Vector3();
 const withUV = g => { if (!g.attributes.uv) g.setAttribute('uv', new THREE.Float32BufferAttribute(new Float32Array(g.attributes.position.count * 2).fill(0.02), 2)); return g; };
@@ -342,6 +342,16 @@ export function makeProps() {
   { const R = scanRock(); if (R) { geo.rock = R.g; mat.rock = R.mat; } }
   // The quiver tree of the desert (a scan; scatter.js plants it among the cacti), its leaves cut out rather than blended (so they sort and shadow).
   { const R = scanProp('quiver'); if (R) { geo.quiver = R.g; mat.quiver = [].concat(R.mat).map(m => { if (m.transparent || m.alphaMode === 'BLEND' || m.opacity < 1 || m.blending !== THREE.NormalBlending || m.name.includes('leaf')) { m.transparent = false; m.alphaTest = 0.5; m.depthWrite = true; } m.side = THREE.DoubleSide; return m; }); if (mat.quiver.length === 1) mat.quiver = mat.quiver[0]; } }
+  // The street's furniture (scans.js STREET). The lamp post and the signal are plain metal in two or three shades: one material, the shades as vertex colours.
+  for (const k of STREET) {
+    const S = SCAN_MODELS[k]; if (!S) continue; const g = S.geo;
+    if (k === 'lamp' || k === 'signal') {
+      const c = new Float32Array(g.attributes.position.count * 3); for (const gr of g.groups) { const m = S.mats[gr.materialIndex].color; for (let i = gr.start; i < gr.start + gr.count; i++) { c[i * 3] = m.r; c[i * 3 + 1] = m.g; c[i * 3 + 2] = m.b; } }
+      g.setAttribute('color', new THREE.BufferAttribute(c, 3)); g.clearGroups();
+      const m = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: k === 'lamp' ? 0.42 : 0.5, metalness: k === 'lamp' ? 0.8 : 0.3 });
+      if (k === 'lamp') { geo.lamp = g; mat.lamp = m; geo.bulb = new THREE.SphereGeometry(1, 14, 8).scale(0.13, 0.05, 0.33).translate(0, 8.385, 2.9); } else { geo.sigHead = g; mat.sigHead = m; }
+    } else { geo[k] = g; mat[k] = S.mat; }
+  }
   for (const [k, back, one] of [['hydrant', false, true], ['bench', true, false]]) { const R = scanProp(k, back, one); if (R) { geo[k] = R.g; mat[k] = R.mat; } }
   windify(mat.treeCore, 0.2, 8, 0); windify(mat.treeCards, 0.2, 8, 0.05, 1.1); windify(mat.bushCards, 0.2, 8, 0.02, 0.7); windify(mat.bushBloom, 0.2, 8, 0.03, 0.6); windify(mat.palmTrunk, 0.42, 12, 0); windify(mat.palmFronds, 0.42, 12, 0.07, 1.3); windify(mat.pine, 0.13, 10, 0.02);
   return { geo, mat };

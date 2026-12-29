@@ -58,11 +58,13 @@ export function scanTex(file, srgb = true, fill = '#ffffff') {
 // ---- Scanned models (assets/scans/*.glb, made by tools/scans/models.sh) -------------------------------------------------------------------------------
 // Loaded once, before the props are made (city.js), so the props can be built from them; a model that does not load leaves the drawn one in its place.
 export const SCAN_MODELS = {};
-export async function loadScanModels(names = ['rock', 'hydrant', 'bench', 'quiver', 'sofa', 'chair']) {
+// (the street's furniture, made in Blender from scans by tools/blender/street.py: light meshes with the scan's detail baked into their normal maps)
+export const STREET = ['bin', 'binrust', 'trashbag', 'cabinet', 'cabinet2', 'planter', 'cafe', 'manhole', 'lamp', 'signal'], STREET_DIR = new URL('../assets/street/', import.meta.url).href;
+export async function loadScanModels(names = ['rock', 'hydrant', 'bench', 'quiver', 'sofa', 'chair', ...STREET]) {
   if (!SCANS.on) return SCAN_MODELS;
   const [{ GLTFLoader }, { DRACOLoader }, { mergeGeometries }] = await Promise.all([import('three/addons/loaders/GLTFLoader.js'), import('three/addons/loaders/DRACOLoader.js'), import('three/addons/utils/BufferGeometryUtils.js')]);
   const L = new GLTFLoader(), d = new DRACOLoader(); d.setDecoderPath(new URL('../assets/draco/', import.meta.url).href); L.setDRACOLoader(d);
-  await Promise.allSettled(names.map(n => L.loadAsync(DIR + n + '.glb').then(g => {
+  await Promise.allSettled(names.map(n => L.loadAsync((STREET.includes(n) ? STREET_DIR : DIR) + n + '.glb').then(g => {
     // Every part, in the model's frame, merged: one group per material (mat is that one material when there is only one).
     const parts = new Map(); g.scene.updateMatrixWorld(true);
     g.scene.traverse(o => {
