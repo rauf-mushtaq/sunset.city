@@ -36,7 +36,7 @@ export async function initTowns(scene, city, hooks = {}) {
     fn(env);
     const region = city.buildSite(ctx);                                                  // the city's own pieces: houses, lamps, trees, benches, hedges
     const group = new THREE.Group(); group.add(kit.finish(mats), region.group);                       // (not in the scene yet: see update)
-    city.sites.push({ parked: ctx.L.parked }); city.version++;
+    city.sites.push({ parked: ctx.L.parked, region }); city.version++;
     sites.push({ S, group, region, anim: kit.anim, show: S.show, buildMs: performance.now() - t0 });
   }
   // The places' materials are compiled now, from tiny hidden stand-ins, so that the first time a place comes into view the graphics chip does not stop to

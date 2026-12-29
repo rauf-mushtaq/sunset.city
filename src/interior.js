@@ -9,6 +9,7 @@ import { scanProp } from './props.js';
 import { GB, circlePoly, mergeGeoms } from './geom.js';
 import { clamp, mulberry32 } from './util.js';
 import { attachSSR } from './ssr.js';
+import { softLight } from './softshadow.js';
 import { CONTACT } from './walker.js';
 
 export const STAGE_Y = 1800;
@@ -524,7 +525,7 @@ export class Interior {
     if (this.key) {
       const b = R.bounds, cx = (b.x0 + b.x1) / 2, cz = (b.z0 + b.z1) / 2, half = Math.max(b.x1 - b.x0, b.z1 - b.z0) / 2 + 1, K = this.key, sc = K.shadow.camera;
       K.position.set(cx + 1.5, R.oy + R.H + 6, cz - 2.5); K.target.position.set(cx, R.oy, cz); K.target.updateMatrixWorld();
-      sc.left = -half; sc.right = half; sc.top = half; sc.bottom = -half; sc.near = 1; sc.far = R.H + 14; sc.updateProjectionMatrix(); K.shadow.needsUpdate = true;
+      sc.left = -half; sc.right = half; sc.top = half; sc.bottom = -half; sc.near = 1; sc.far = R.H + 14; sc.updateProjectionMatrix(); softLight(K, 0.05); K.shadow.needsUpdate = true;
       K.intensity = venue.kind === 'gym' ? 4.6 : 4.0;
       // With a light that casts shadows, less of the room's soft all-round light (its reflections) and more of the light from overhead: the shadows under
       // people, counters and columns show, polished floors stop glowing white where they reflect the bright ceiling, and colours stay rich.

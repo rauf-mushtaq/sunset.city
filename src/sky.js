@@ -6,6 +6,7 @@ import { fbm, mulberry32, lerp, clamp } from './util.js';
 import { puffTex } from './textures.js';
 import { buildCloudLayer } from './clouds.js';
 import { TOD, TOD_NAME } from './tod.js';
+import { softLight } from './softshadow.js';
 import { Q } from './quality.js';
 
 export const SUN_DIR = new THREE.Vector3(...TOD.sun).normalize();
@@ -119,7 +120,7 @@ export function buildSky(scene, renderer, quality, photo = null) {
   sun.shadow.mapSize.set(ms, ms);
   Object.assign(sun.shadow.camera, { left: -60, right: 60, top: 60, bottom: -60, near: 1, far: 300 });
   sun.shadow.bias = -0.0003; sun.shadow.normalBias = 0.04;
-  sun.shadow.radius = 2;
+  softLight(sun);
   scene.add(sun); scene.add(sun.target);
 
   buildMountains(dome);

@@ -4,6 +4,7 @@
 // to lose them. Get wrecked, or boxed in and stopped, and you lose. (A port of the native version's escape mode.)
 import * as THREE from 'three';
 import { attachSSR } from './ssr.js';
+import { AIRLAMPS } from './air.js';
 import { SP, N, hw, EDGE, SIDEWALK, isPark } from './city.js';
 import { groundAt, heightAt, ROADS, coastX } from './world.js';
 import { pushFromWater, inWater } from './rivercourse.js';
@@ -694,6 +695,7 @@ export class PoliceChase {
         const base = s < 0 ? [1, 0.06, 0.04] : [0.1, 0.25, 1], br = on ? 7 : 0.25; col.setRGB(base[0] * br, base[1] * br, base[2] * br);
         mesh.setColorAt(i, col);
         if (on) this.fx.glow(wx, c.y + by + 0.25, wz, c.kind ? 1.3 : 1.1, base[0] * 3, base[1] * 3, base[2] * 3, 0.9);
+        if (on) AIRLAMPS.add(wx, c.y + by + 0.2, wz, base[0] * 0.13, base[1] * 0.13, base[2] * 0.13, 13);          // (the air round it flashes too)
       }
       if (!c.wreck && this.beams) this.beams.add(c.x + Math.sin(c.h) * (c.len / 2 + 0.2), c.y + 0.05, c.z + Math.cos(c.h) * (c.len / 2 + 0.2), c.h, 16, 6);
       if (!c.wreck) { const hs = (c.kind ? 1.0 : 0.72); for (const s of [-1, 1]) this.fx.glow(c.x + Math.sin(c.h) * (c.len / 2 + 0.3) + Math.cos(c.h) * s * 0.55, c.y + hs, c.z + Math.cos(c.h) * (c.len / 2 + 0.3) - Math.sin(c.h) * s * 0.55, 0.45, 2.2, 2.0, 1.7, 0.55); }

@@ -17,6 +17,7 @@ import { loadScanModels } from './scans.js';
 import { TOD } from './tod.js';
 import { Q } from './quality.js';
 import { attachSSR } from './ssr.js';
+import { attachMirror, HAS_MIRROR } from './mirror.js';
 import { waterSurface, riverSdf, inRiverBox } from './rivercourse.js';
 import { isRound, RB } from './junctions.js';
 import { heightBL, hillyArea, plaza as plazaAt } from './hills.js';
@@ -70,7 +71,7 @@ const brkKey = (x, z) => Math.round(x * 10) + ',' + Math.round(z * 10);
 const ZERO_M = new THREE.Matrix4().makeScale(0, 0, 0);
 export function breakProp(c) {
   const b = c.brk; if (!b || b.broken) return null;
-  b.broken = true; BROKEN.add(b.key);
+  b.broken = true; BROKEN.add(b.key); if (b.kind === 'lamp' && b.region) b.region.dark.add(b.i);
   for (const im of b.ims || []) { im.setMatrixAt(b.i, ZERO_M); im.instanceMatrix.needsUpdate = true; }
   removeColliders([c]);
   if (b.region) { const k = b.region.colliders.indexOf(c); if (k >= 0) b.region.colliders.splice(k, 1); }
@@ -361,6 +362,7 @@ function facadeFx(mat, kind, grid, room, sill, clear, fac) {
     sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vWP;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvWP = transformed;');
     sh.fragmentShader = sh.fragmentShader.replace('#include <common>', `#include <common>
       varying vec3 vWP; uniform sampler2D tHeight; uniform float uPom;
+      #define fcQ (floor(vColor.rgb * 255.0 + 0.5) / 255.0)          // (the building's own colour, to pick its random numbers by: rounded, as the rounding error across a wall would make a different number of every pixel)
       vec2 pUv, fGx, fGy; vec3 fT, fB, fN; float fH = 1.0, fDepth = 0.0;
       float gmH(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
       float gmN(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f); return mix(mix(gmH(i), gmH(i + vec2(1.0, 0.0)), f.x), mix(gmH(i + vec2(0.0, 1.0)), gmH(i + vec2(1.0, 1.0)), f.x), f.y); }
@@ -398,11 +400,11 @@ function facadeFx(mat, kind, grid, room, sill, clear, fac) {
       .replace('#include <normal_fragment_maps>', grad('normal_fragment_maps', 'texture2D( normalMap, vNormalMapUv )') + (kind === 0 ? `
         // Real tower glass is never quite flat: each pane bows a little and sits a hair off true, so the reflection of the sky and the buildings
         // round it breaks up pane by pane (half a bay wide, a storey high). The solid panels do not.
-        fcSetup(pUv, vColor.rgb);
+        fcSetup(pUv, fcQ);
         { float gq = smoothstep(0.3, 0.55, metalnessFactor) * (1.0 - fcPanel);
           if (gq > 0.001) {
             vec2 pc = pUv * vec2(${f(grid[0] * 2)}, ${f(grid[1])}), pid = floor(pc), pf = fract(pc) - 0.5;
-            float a = gmH(pid + vColor.rg * 37.0) - 0.5, c = gmH(pid + vColor.gb * 53.0 + 4.0) - 0.5;
+            float a = gmH(pid + fcQ.rg * 37.0) - 0.5, c = gmH(pid + fcQ.gb * 53.0 + 4.0) - 0.5;
             vec3 Tn = normalize(tbn[0]), Bn = normalize(tbn[1]);
             normal = normalize(normal + (Tn * (a * 0.9 + pf.x * 0.7) + Bn * (c * 0.9 + pf.y * 0.5)) * 0.055 * gq);
           } }` : ''))
@@ -450,7 +452,7 @@ function facadeFx(mat, kind, grid, room, sill, clear, fac) {
             vec3 tt = vec3(rd.x > 0.0 ? (1.0 - ro.x) / rd.x : -ro.x / min(rd.x, -1e-5), rd.y > 0.0 ? (1.0 - ro.y) / rd.y : -ro.y / min(rd.y, -1e-5), 1.0 / rd.z);
             float t = min(min(tt.x, tt.y), tt.z);
             vec3 h = clamp(ro + rd * t, 0.0, 1.0);
-            vec2 rid = cid + floor(vColor.rg * 40.0 + 0.5) * 3.0;                    // (the building's colour, rounded, so every pixel of a room draws the same numbers)
+            vec2 rid = cid + floor(fcQ.rg * 40.0 + 0.5) * 3.0;                    // (the building's colour, rounded, so every pixel of a room draws the same numbers)
             float r1 = gmH(rid), r2 = gmH(rid + 7.13), r3 = gmH(rid + 13.7), r4 = gmH(rid + 21.9);
             vec3 wallC = mix(vec3(0.78, 0.74, 0.66), vec3(0.6, 0.64, 0.66), r1);
             if (r2 > 0.82) wallC = vec3(0.7, 0.55, 0.42); else if (r2 < 0.1) wallC = vec3(0.56, 0.6, 0.52);
@@ -487,7 +489,7 @@ function facadeFx(mat, kind, grid, room, sill, clear, fac) {
           }
         }`);
   };
-  mat.customProgramCacheKey = () => 'facade6-' + kind + grid + room + sill + clear + fac.w + fac.h;
+  mat.customProgramCacheKey = () => 'facade7-' + kind + grid + room + sill + clear + fac.w + fac.h;
   return mat;
 }
 
@@ -524,8 +526,8 @@ export class City {
       emissive: 0xffffff, emissiveIntensity: ei, vertexColors: true, metalness: 1, roughness: 1, envMapIntensity: env,
     }), ...fx, f);
     // Road and pavement materials come from these so that the bridges (which must not be cut by the river) can have their own copies.
-    const makeWalk = () => { const w = macro(std({ color: 0xc2b8b4, map: con.map, normalMap: con.normalMap, roughness: TOD.wet ? 0.62 : 0.92, envMapIntensity: TOD.wet ? 1.5 : 1 }), 0.06, 0.3); attachSSR(w, { range: 70, rough: 0.7 }); puddles(w, 0.35, 'walk'); return w; };
-    const makeAsphalt = () => { const a = roadWear(macro(std({ color: new THREE.Color(TOD.road).multiplyScalar(TOD.wet ? 1 : 0.78), map: asp.map, roughnessMap: asp.roughnessMap, normalMap: asp.normalMap, normalScale: TOD.wet ? new THREE.Vector2(0.4, 0.4) : new THREE.Vector2(0.55, 0.55), roughness: TOD.wet ? 0.4 : 0.79, metalness: 0, envMapIntensity: TOD.wet ? 2.0 : 0.85 }), 0.045, 0.35)); attachSSR(a, { range: 90, rough: 0.64 }); puddles(a, 0.6, 'road'); return a; };
+    const makeWalk = () => { const w = macro(std({ color: 0xc2b8b4, map: con.map, normalMap: con.normalMap, roughness: TOD.wet ? 0.62 : 0.92, envMapIntensity: TOD.wet ? 1.5 : 1 }), 0.06, 0.3); attachSSR(w, { range: 70, rough: 0.7, unless: HAS_MIRROR ? 'gMirK > 0.5' : '' }); puddles(w, 0.45, 'walk'); return attachMirror(w); };
+    const makeAsphalt = () => { const a = roadWear(macro(std({ color: new THREE.Color(TOD.road).multiplyScalar(TOD.wet ? 1 : 0.78), map: asp.map, roughnessMap: asp.roughnessMap, normalMap: asp.normalMap, normalScale: TOD.wet ? new THREE.Vector2(0.4, 0.4) : new THREE.Vector2(0.55, 0.55), roughness: TOD.wet ? 0.4 : 0.79, metalness: 0, envMapIntensity: TOD.wet ? 2.0 : 0.85 }), 0.045, 0.35)); attachSSR(a, { range: 90, rough: 0.64, unless: HAS_MIRROR ? 'gMirK > 0.5' : '' }); puddles(a, 0.7, 'road'); return attachMirror(a); };
     this.makeWalk = makeWalk; this.makeAsphalt = makeAsphalt;
     const a2c = Q.msaa > 0;
     const m = this.mat = {
@@ -633,6 +635,23 @@ export class City {
     }
   }
 
+  // The street lamps near the camera, for the light in the air under them (air.js).
+  airLamps(air, p) {
+    const col = TOD.night ? [0.2, 0.145, 0.085] : [0.13, 0.085, 0.045];
+    const put = r => { if (!r.street) return; r.street.forEach((it, i) => {
+      const dx = it[0] - p.x, dz = it[1] - p.z; if (dx * dx + dz * dz > 110 * 110 || r.dark.has(i)) return;
+      air.add(it[0] + Math.sin(it[2]) * 2.9, (it[3] || 0) + 8.25 + (r.Hh ? r.Hh(it[0], it[1]) : r.y0), it[1] + Math.cos(it[2]) * 2.9, col[0], col[1], col[2], 11, 0, -1, 0, 0.55);
+    }); };
+    for (const r of this.regions.values()) { const [cx, cz] = this.regionCenter(r.ri, r.rj); if (Math.abs(cx - p.x) < REGION / 2 + 110 && Math.abs(cz - p.z) < REGION / 2 + 110) put(r); }
+    for (const s of this.sites) if (s.region) put(s.region);
+  }
+  // Hides what is further than `far` from (x, z), for the drawing of the street reflected in a wet road (mirror.js): small things sooner than buildings.
+  thin(x, z, far, hide) {
+    for (const r of this.regions.values()) {
+      const [cx, cz] = this.regionCenter(r.ri, r.rj), d = Math.hypot(Math.max(Math.abs(x - cx) - REGION / 2, 0), Math.max(Math.abs(z - cz) - REGION / 2, 0));
+      if (d > far * 0.25) { hide(r.detail); hide(r.trees); } if (d > far * 2) hide(r.far);
+    }
+  }
   update(x, z, budget = 4) {
     const [pi, pj] = this.regionAt(x, z), lr = Q.loadR;
     for (const [k, r] of this.regions) {
@@ -699,7 +718,7 @@ export class City {
   *finishGen(ri, rj, ctx, site = false) {
     const over = () => performance.now() > this.deadline;
     if (!site && this.regions.has(ri + ',' + rj)) this.unload(ri + ',' + rj, this.regions.get(ri + ',' + rj));         // (never two of the same region)
-    const region = { ri, rj, group: new THREE.Group(), far: new THREE.Group(), detail: new THREE.Group(), trees: new THREE.Group(), colliders: ctx.colliders, parked: ctx.L.parked, lamps: { Z: {}, X: {} } };
+    const region = { ri, rj, group: new THREE.Group(), far: new THREE.Group(), detail: new THREE.Group(), trees: new THREE.Group(), colliders: ctx.colliders, parked: ctx.L.parked, lamps: { Z: {}, X: {} }, street: ctx.L.lamps, dark: new Set(), Hh: ctx.hilly ? heightBL : null, y0: ctx.baseY || 0 };
     region.group.add(region.far, region.detail, region.trees);
     const mesh = (k, grp, far, set = null) => {
       const gb = ctx.gb[k]; if (!gb.count) return;

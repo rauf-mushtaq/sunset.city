@@ -20,6 +20,7 @@ const defaults = {
   music: true,          // the player's own song during the police chase (see chasemusic.js)
   crowd: 1,             // how many pedestrians (0 none, 0.5 few, 1 normal)
   rain: false,          // rain and wet roads (live; works at any time of day)
+  motion: true,         // motion blur (Medium and up)
   streets: 'wet',       // 'wet': as if it has just rained, the roads mirror the street | 'dry'
   traffic: 'normal',    // off | light | normal | heavy
   camera: 0,

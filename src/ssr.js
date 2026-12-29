@@ -133,10 +133,10 @@ vec4 ssrTrace(vec3 P, vec3 R, float dist) {
 }
 `;
 }
-function usage(rMax, dMax, strength) {
+function usage(rMax, dMax, strength, unless) {
   return `
 #if defined( USE_ENVMAP ) && defined( RE_IndirectSpecular )
-if (uSSRAmt > 0.0) {
+if (uSSRAmt > 0.0${unless ? ` && !(${unless})` : ''}) {
   #ifdef USE_CLEARCOAT
     float ssrRough = min(material.roughness, material.clearcoatRoughness);
     vec3 ssrN = geometryClearcoatNormal;
@@ -152,7 +152,10 @@ if (uSSRAmt > 0.0) {
     float facing = smoothstep(-0.02, 0.2, -Rv.z);           // a ray pointing back at the camera has left the picture at once
     if (facing > 0.0) {
       mat3 camR = transpose(mat3(viewMatrix));              // view space to world space
-      vec3 Pw = cameraPosition + camR * (geometryPosition + ssrN * 0.012);
+      // (A pane that bows, or a bumpy surface, can send the ray a little way into itself: it is lifted back out, and it starts clear of the surface, the
+      // further the more edge-on it is seen: last frame's depth is coarse there, and the wall would find itself, as dark specks.)
+      float ssrG = dot(Rv, nonPerturbedNormal); if (ssrG < 0.03) Rv = normalize(Rv + nonPerturbedNormal * (0.03 - ssrG));
+      vec3 Pw = cameraPosition + camR * (geometryPosition + nonPerturbedNormal * min(0.012 + 0.0022 * ssrDist / max(dot(nonPerturbedNormal, geometryViewDir), 0.06), 0.7));
       vec4 h = ssrTrace(Pw, normalize(camR * Rv), ssrDist);
       if (uSSRDbg > 0.5) { radiance = vec3(h.z > 0.0 ? 0.0 : 1.5, h.z * 1.5, 0.0); clearcoatRadiance = radiance; }
       if (h.z > 0.0) {
@@ -174,18 +177,18 @@ if (uSSRAmt > 0.0) {
 
 // Give a MeshStandardMaterial / MeshPhysicalMaterial ray-traced reflections. Chains onto any onBeforeCompile it already has.
 //   steps: ray march steps; range: how far (metres) a ray may travel; rough: surfaces rougher than this are left alone;
-//   view: surfaces further than this from the camera are left alone; strength: 0..1
+//   view: surfaces further than this from the camera are left alone; strength: 0..1; unless: GLSL for where not to trace at all (the mirror roads)
 export function attachSSR(mat, o = {}) {
   if (!Q.ssr) return mat;
   const steps = o.steps ?? Q.ssr.steps, range = o.range ?? 80, rough = o.rough ?? 0.6, view = o.view ?? 200, strength = o.strength ?? 1;
   const prev = mat.onBeforeCompile;
   const key = Object.prototype.hasOwnProperty.call(mat, 'customProgramCacheKey') ? mat.customProgramCacheKey() : (prev ? prev.toString() : '');
-  const decl = declarations(steps, range), use = usage(rough, view, strength);
+  const decl = declarations(steps, range), use = usage(rough, view, strength, o.unless);
   mat.onBeforeCompile = (sh, r) => {
     if (prev) prev.call(mat, sh, r);
     sh.uniforms.tSSRHist = SSR.hist; sh.uniforms.uSSRPrevVP = SSR.prevVP; sh.uniforms.uSSRSize = SSR.size; sh.uniforms.uSSRAmt = SSR.amt; sh.uniforms.uSSRTime = SSR.time; sh.uniforms.uSSRDbg = SSR.dbg;
     sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\n' + decl).replace('#include <lights_fragment_maps>', '#include <lights_fragment_maps>\n' + use);
   };
-  mat.customProgramCacheKey = () => key + '|ssr' + steps + '_' + range + '_' + rough + '_' + view + '_' + strength;
+  mat.customProgramCacheKey = () => key + '|ssr' + steps + '_' + range + '_' + rough + '_' + view + '_' + strength + (o.unless || '');
   return mat;
 }

@@ -16,6 +16,10 @@ import { settings, save } from './store.js';
 import { setAnisotropy, setTexScale, glowTex, carShadowTex } from './textures.js';
 import { Q, GPU, PERF_BUILD } from './quality.js';
 import { WIND } from './props.js';
+import { installSoftShadows, ShadowCascades } from './softshadow.js';
+import { RoadMirror, HAS_MIRROR } from './mirror.js';
+import { MotionPass } from './motion.js';
+import { AirPass, AIRLAMPS } from './air.js';
 import { buildSky, placeSun, SUN_DIR, LIGHT_DIR, loadPhoto, WIND_T } from './sky.js';
 import { Motes } from './motes.js';
 import { Birds } from './birds.js';
@@ -106,7 +110,7 @@ const nextFrame = () => new Promise(r => requestAnimationFrame(() => setTimeout(
 // ---------------------------------------------------------------------------
 // Renderer
 // ---------------------------------------------------------------------------
-installAtmosphere();
+installAtmosphere(); installSoftShadows();
 const quality = Q.name;
 const TIER_EXPLICIT = ['ultra', 'high', 'medium', 'low'].includes(settings.quality);
 const canvas = $('c');
@@ -133,12 +137,12 @@ const camera = new THREE.PerspectiveCamera(58, 1, 0.1, 12000);
 
 // Post-processing: bloom, a speed blur, vignette and a colour grade, then ACES.
 const GradeShader = {
-  uniforms: { tDiffuse: { value: null }, uBlur: { value: 0 }, uCenter: { value: new THREE.Vector2(0.5, 0.45) }, uTexel: { value: new THREE.Vector2(1 / 1920, 1 / 1080) }, uSharpen: { value: Q.sharpen }, tAO: { value: null }, uAO: { value: 0 }, tGI: { value: null }, uGI: { value: 0 }, uClarity: { value: Q.clarity }, uCA: { value: 0.0012 },
+  uniforms: { tDiffuse: { value: null }, uBlur: { value: 0 }, uCenter: { value: new THREE.Vector2(0.5, 0.45) }, uTexel: { value: new THREE.Vector2(1 / 1920, 1 / 1080) }, uSharpen: { value: Q.sharpen }, tAO: { value: null }, uAO: { value: 0 }, tGI: { value: null }, uGI: { value: 0 }, tAir: { value: null }, uAir: { value: 0 }, uClarity: { value: Q.clarity }, uCA: { value: 0.0012 },
     uSat: { value: TOD.grade.sat }, uContrast: { value: TOD.grade.contrast }, uWarm: { value: TOD.grade.warm }, uSunset: { value: TOD.split }, uTone: { value: TOD.grade.tone }, uVib: { value: TOD.grade.vib }, uStreak: { value: TOD.grade.streak },
     uSun: { value: new THREE.Vector2(0.5, 0.6) }, uRays: { value: TOD.rays }, uSunVis: { value: 0 }, uGrain: { value: TOD.grain }, uTime: { value: 0 } },
   vertexShader: 'varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position,1.0); }',
   fragmentShader: `
-    uniform sampler2D tDiffuse, tAO, tGI; uniform float uAO, uGI, uClarity, uCA; uniform float uBlur, uSharpen; uniform vec2 uCenter, uTexel; uniform float uSat, uContrast, uWarm, uSunset, uRays, uSunVis, uGrain, uTime, uTone, uVib, uStreak; uniform vec2 uSun; varying vec2 vUv;
+    uniform sampler2D tDiffuse, tAO, tGI, tAir; uniform float uAir, uAO, uGI, uClarity, uCA; uniform float uBlur, uSharpen; uniform vec2 uCenter, uTexel; uniform float uSat, uContrast, uWarm, uSunset, uRays, uSunVis, uGrain, uTime, uTone, uVib, uStreak; uniform vec2 uSun; varying vec2 vUv;
     void main(){
       vec2 dir = vUv - uCenter; float d = length(dir);
       vec3 col = texture2D(tDiffuse, vUv).rgb;
@@ -172,6 +176,8 @@ const GradeShader = {
         float l0 = dot(col, vec3(0.2126, 0.7152, 0.0722));
         col += clamp(col / max(l0, 0.03), 0.25, 2.2) * 0.5 * texture2D(tGI, vUv).rgb * uGI;
       }
+      // Light in the air: shafts of sun between the buildings, the cones under the lamps (air.js).
+      if (uAir > 0.0) col += texture2D(tAir, vUv).rgb * uAir;
       // Sun shafts: smear the brightest parts of the picture towards the sun, so
       // light pours through gaps in the trees and buildings.
       if (uRays * uSunVis > 0.002) {
@@ -210,20 +216,24 @@ const GradeShader = {
       gl_FragColor = vec4(col, 1.0);
     }`,
 };
-let composer = null, bloom = null, grade = null, aoPass = null, giPass = null, histPass = null, dofPass = null, dofGuard = true, bloomBase = 0;
+let composer = null, bloom = null, grade = null, aoPass = null, giPass = null, histPass = null, dofPass = null, airPass = null, motionPass = null, mirror = null, cascades = null, dofGuard = true, motionGuard = true, bloomBase = 0;
 if (quality !== 'low') {
-  const rt = new THREE.WebGLRenderTarget(4, 4, { type: THREE.HalfFloatType, samples: Q.msaa, depthTexture: (Q.ao || Q.ssr || Q.gi || Q.dof) ? new THREE.DepthTexture(4, 4, THREE.UnsignedIntType) : null });
+  const rt = new THREE.WebGLRenderTarget(4, 4, { type: THREE.HalfFloatType, samples: Q.msaa, depthTexture: new THREE.DepthTexture(4, 4, THREE.UnsignedIntType) });
   composer = new EffectComposer(renderer, rt);
   composer.addPass(new RenderPass(scene, camera));
   if (Q.ssr) { histPass = new HistoryPass(camera); composer.addPass(histPass); }          // keeps the picture for next frame's reflection rays
   if (Q.ao) { aoPass = new AOPass(camera, { radius: 2.0, gain: 3.2, taps: Q.aoTaps || 12 }); composer.addPass(aoPass); }          // (Medium, the tablets' tier, takes 8 samples a pixel; the guard turns it off first if the frame rate drops)
   if (Q.gi) { giPass = new GIPass(camera, { rays: Q.gi.rays, steps: Q.gi.steps }); composer.addPass(giPass); }
+  airPass = new AirPass(camera); composer.addPass(airPass);
   if (Q.dof) { dofPass = new DOFPass(camera, Q.dof); composer.addPass(dofPass); }          // (after the passes that read the depth, before the bloom)
+  motionPass = new MotionPass(camera); composer.addPass(motionPass);
+  if (HAS_MIRROR) mirror = new RoadMirror(renderer, scene, camera);
   bloom = new UnrealBloomPass(new THREE.Vector2(256, 256), (TOD.night ? 0.62 : TOD.lampsOn ? 0.42 : 0.22) * Q.bloom, 0.55, TOD.night ? 0.8 : TOD.lampsOn ? 0.92 : 1.6);
   composer.addPass(bloom); bloomBase = bloom.strength;
   grade = new ShaderPass(GradeShader); composer.addPass(grade);
   if (aoPass) { grade.uniforms.tAO.value = aoPass.texture; grade.uniforms.uAO.value = 0.9; }
   if (giPass) { grade.uniforms.tGI.value = giPass.texture; grade.uniforms.uGI.value = 0.75; }
+  grade.uniforms.tAir.value = airPass.texture; grade.uniforms.uAir.value = 1; if (Q.name !== 'medium') grade.uniforms.uRays.value = 0;          // (the real shafts take the place of the smeared ones)
   composer.addPass(new OutputPass());
 }
 
@@ -237,9 +247,12 @@ const GPU_LADDER = [
   { name: 'DEPTH OF FIELD', on(v) { dofGuard = v; }, has: () => !!dofPass },
   { name: 'RAY-TRACED LIGHT BOUNCE', on(v) { if (giPass) { giPass.enabled = v; grade.uniforms.uGI.value = v ? 0.75 : 0; } }, has: () => !!giPass },
   { name: 'RAY-TRACED REFLECTIONS', on(v) { const e = v && !!Q.ssr; SSR.enabled = e; if (!e) SSR.amt.value = 0; if (histPass) histPass.enabled = e; }, has: () => !!Q.ssr },
+  { name: 'LIGHT IN THE AIR', on(v) { if (airPass) { airPass.enabled = v; grade.uniforms.uAir.value = v ? 1 : 0; } }, has: () => !!airPass },
   { name: 'AMBIENT OCCLUSION', on(v) { if (aoPass) { aoPass.enabled = v; grade.uniforms.uAO.value = v ? 0.9 : 0; } }, has: () => !!aoPass },
   { name: 'WINDOW DEPTH', on(v) { FACADE.pom.value = v ? 1 : 0; }, has: () => FACADE.pom.value > 0 },          // (the parallax in the facades, city.js)
+  { name: 'MIRROR ROADS', on(v) { mirror.enabled = v; }, has: () => !!mirror },
   { name: 'DISTANT DETAIL', on(v) { const k = v ? 1 : 0.62; Q.detailR = DIST0.detailR * k; Q.treeR = DIST0.treeR * k; Q.scatR = DIST0.scatR * k; }, has: () => true },   // (the city and terrain read these every update)
+  { name: 'MOTION BLUR', on(v) { motionGuard = v; }, has: () => !!motionPass },
   { name: 'GLOW', on(v) { bloom.enabled = v; }, has: () => !!bloom },          // (last: the lights and the sun lose their glow, so only when everything else is already off)
 ].filter(st => st.has());
 const CPU_LADDER = [
@@ -274,11 +287,12 @@ function resize() {
   if (composer) {
     composer.setPixelRatio(pr); composer.setSize(w, h);
     const bs = Q.msaa >= 4 ? 0.5 : 0.35;
+    if (mirror) mirror.setSize(w * pr, h * pr);
     bloom.resolution.set(w * pr * bs, h * pr * bs);
     grade.uniforms.uTexel.value.set(1 / (w * pr), 1 / (h * pr));
   }
   camera.aspect = w / h; camera.updateProjectionMatrix();
-  if (csm) csm.updateFrustums();
+  if (csm) { csm.updateFrustums(); if (cascades) cascades.fit(); }
 }
 addEventListener('resize', resize);
 
@@ -327,7 +341,7 @@ async function build() {
   traffic = new Traffic(scene, city, Q.shadows);
   try { traffic.addModel(await loadFerrariTraffic()); } catch (e) { console.warn('The traffic sports car did not load', e); }
   loadMsg('Unpacking the car…'); await nextFrame();
-  let hero = null; try { hero = await loadFerrari(settings.color, Q.name !== 'ultra'); } catch (e) { console.warn('The car model did not load, using the built-in one', e); }
+  let hero = null; try { hero = await loadFerrari(settings.color, Q.name !== 'ultra' && Q.name !== 'high'); } catch (e) { console.warn('The car model did not load, using the built-in one', e); }
   carMesh = heroMesh = ventoMesh = hero || makeHeroCar(settings.color);
   heroMesh.userData.dims = HERO_DIMS; heroMesh.userData.cgOff = CG_OFF;
   scene.add(heroMesh);
@@ -437,7 +451,7 @@ async function build() {
   traffic.setDensity(trafficLevel(), car);
   applyAids();
   setupProbe();
-  if (Q.csm) setupCSM();
+  if (Q.csm) setupCSM(); else if (airPass) airPass.sun([sky.sun], () => [58, 58, 58]);
   if (!TOD.lampsOn) addFlare();
   applyWeather();
   resize();
@@ -478,11 +492,10 @@ function updateProbe(pose) {
 // Cascaded shadow maps (High): sharp shadows near the car and building
 // shadows across the whole street ahead.
 function setupCSM() {
-  csm = new CSM({ maxFar: Q.csmFar, cascades: Q.cascades, mode: 'practical', parent: scene, shadowMapSize: Q.shadow, lightDirection: LIGHT_DIR.clone().negate(), camera, lightIntensity: TOD.sunI, lightFar: 2000, lightMargin: 120 });
+  csm = new CSM({ maxFar: Q.csmFar, cascades: Q.cascades, mode: 'custom', customSplitsCallback: (n, near, far, out) => { for (const d of (n > 3 ? [30, 95, 260] : [42, 140])) out.push(d / far); out.push(1); }, parent: scene, shadowMapSize: Q.shadow, lightDirection: LIGHT_DIR.clone().negate(), camera, lightIntensity: TOD.sunI, lightFar: 2000, lightMargin: 120 });
   for (const l of csm.lights) { l.color.set(TOD.sunColor); l.shadow.bias = -0.00025; l.shadow.normalBias = 0.06; }
-  // The far cascades only draw big things (layer 2: buildings, hills); trees,
-  // poles and other small props cast shadows in the nearest one only.
-  for (const l of csm.lights.slice(1)) l.shadow.camera.layers.set(2);
+  // The far cascades only draw big things (layer 2: buildings, hills); trees, poles and other small props cast shadows in the two nearest (softshadow.js).
+  cascades = new ShadowCascades(renderer, csm); if (airPass) airPass.sun(csm.lights, () => csm.breaks.map(b => b * Math.min(camera.far, csm.maxFar)));
   scene.remove(sky.sun); sky.sun.castShadow = false;
   // Every lit material has to know about the cascades. The city's are created
   // up front (its regions share them), so list them as well as walking the scene.
@@ -520,11 +533,12 @@ function applyWetness(k) {
   if (!city || !city.mat) return; weather.wet = k;
   const a = city.mat.asphalt, w = city.mat.walk, L = (p, q) => p + (q - p) * k;
   // With ray-traced reflections the wet road mirrors the street itself, so it needs less of the sky's help (and is a touch glossier).
-  a.roughness = L(0.79, Q.ssr ? 0.34 : 0.4); a.envMapIntensity = L(0.85, Q.ssr ? 1.3 : 2.0); a.normalScale.setScalar(L(0.55, 0.4));
-  WETNESS.wet.value = k; w.roughness = L(0.92, 0.6); w.envMapIntensity = L(1, 1.5);
+  a.roughness = L(0.79, mirror ? 0.27 : Q.ssr ? 0.34 : 0.4); a.envMapIntensity = L(0.85, Q.ssr || mirror ? 1.3 : 2.0); a.normalScale.setScalar(L(0.55, 0.4));
+  WETNESS.wet.value = k; w.roughness = L(0.92, mirror ? 0.42 : 0.6); w.envMapIntensity = L(1, 1.5);
 }
+const wetWanted = () => (settings.rain || TOD.wet ? 1 : settings.streets === 'wet' ? 0.85 : 0);          // (Settings > Roads: wet as if the rain has just stopped, unless dry was chosen)
 function weatherStep(dt) {
-  const on = !!settings.rain, want = on || TOD.wet ? 1 : 0, k = weather.wet < 0 ? want : weather.wet;
+  const on = !!settings.rain, want = wetWanted(), k = weather.wet < 0 ? want : weather.wet;
   const nk = want > k ? Math.min(want, k + dt / 25) : Math.max(want, k - dt / 240);
   if (nk !== weather.wet) applyWetness(nk);
   GRIME.dust.value = on ? Math.max(0, GRIME.dust.value - dt / 40) : Math.min(0.55, GRIME.dust.value + dt / 900);
@@ -534,8 +548,8 @@ function applyWeather() {
   const on = !!settings.rain;
   if (rain) rain.visible = on;
   if (city && city.mat) {
-    if (weather.wet < 0) applyWetness(on || TOD.wet ? 1 : 0);
-    WETNESS.damp.value = on && !TOD.wet ? 1 : 0; WETNESS.rip.value = on ? 1 : 0;
+    if (weather.wet < 0 || !on) applyWetness(wetWanted());
+    WETNESS.damp.value = !TOD.wet && wetWanted() ? 1 : 0; WETNESS.rip.value = on ? 1 : 0;
   }
   if (scene.fog) scene.fog.density = TOD.fogDensity * (Q.haze ?? 1) * (on ? 1.7 : 1);
   audio.rain(on ? 0.05 : 0);
@@ -1734,7 +1748,8 @@ function updateCarMesh(dt, alpha) {
   if (!ud.bike) for (const w of ud.wheels) if (w.front) w.steer.rotation.y = -car.steer;
   const braking = car.brakeIn > 0.05 && car.gear !== -1;
   ud.tail.emissiveIntensity = braking ? 9 : 3.2;
-  for (const g of ud.tailGlow) { g.material.opacity = braking ? 0.95 : 0.5; g.scale.set(braking ? 1.4 : 0.9, braking ? 0.7 : 0.5, 1); }
+  // (with the bloom on, the lamps glow by themselves: the painted glow is only a touch on top of it)
+  const gk = composer ? (TOD.lampsOn ? 0.55 : 0.25) : 1; for (const g of ud.tailGlow) { g.material.opacity = (braking ? 0.95 : 0.5) * gk; const w = (braking ? 1.4 : 0.9) * (composer ? 0.7 : 1); g.scale.set(w, w * 0.52, 1); }
   ud.flame.material.opacity = car.nitroOn ? 0.7 + Math.random() * 0.3 : 0;
   ud.flame.scale.set(0.5 + Math.random() * 0.3, 0.35 + Math.random() * 0.15, 1);
   return { x, z, h };
@@ -2061,7 +2076,7 @@ function tickBody(dt) {
   prof.mark('world');
   if (st === 'menu' && game.garage && walker.active) { walker.t += dt; walker.pose(dt); }          // the character idles beside the car in the Garage
   const alpha = st === 'paused' || st === 'map' ? 1 : acc / STEP;
-  if (beams) beams.begin();
+  if (beams) beams.begin(); AIRLAMPS.begin(camera); if (TOD.lampsOn && airPass && airPass.enabled) city.airLamps(AIRLAMPS, camera.position);
   const pose = updateCarMesh(dt, alpha);
   if (seated && craft) { const show = !craft.ud.noRider; seated.show(show); if (show) seated.update(st === 'paused' || st === 'map' ? 0 : dt, { steer: (raw.foot && raw.foot.mx) || 0, w: craft.w, throttle: Math.max(0, (raw.foot && raw.foot.my) || 0), brake: 0 }); }
   else if (seated) { const show = !game.onFoot && st !== 'menu' && st !== 'loading' && game.camMode !== 2 && carMesh.visible; seated.show(show); if (show) seated.update(st === 'paused' || st === 'map' ? 0 : dt, { steer: car.steer / (car.s.steerMax || 0.6), w: car.w, throttle: car.throttle, brake: car.brakeIn }); }
@@ -2088,7 +2103,7 @@ function tickBody(dt) {
   sky.dome.position.set(camera.position.x, 0, camera.position.z);
   if (st !== 'paused') { sky.clouds.rotation.y += dt * 0.0035; WIND_T.value = (WIND_T.value + dt) % 9000; }                          // the clouds drift (they all face the middle, so turning them round it is exact)
   placeSun(sky.sun, tmpV.set(foot ? walker.x : pose.x, 0, foot ? walker.z : pose.z));
-  if (csm) csm.update();
+  if (cascades) cascades.update(camera);
   if (game.flare) game.flare.position.copy(SUN_DIR).multiplyScalar(3800).add(camera.position);
   if (grade) {
     camera.getWorldDirection(tmpFwd);
@@ -2127,13 +2142,35 @@ function tickBody(dt) {
   if (DEBUG && window.__noRender) return;                                  // (automated tests step the game without drawing)
   if (composer) {
     const blur = clamp((car.speed - 35) / 55, 0, 1) * 0.8 + (car.nitroOn ? 0.5 : 0);
-    grade.uniforms.uBlur.value = game.camMode <= 1 && st !== 'menu' ? blur : 0;
+    grade.uniforms.uBlur.value = game.camMode <= 1 && st !== 'menu' ? blur * (motionPass && motionPass.enabled ? 0.3 : 1) : 0;
+    if (motionPass) { motionPass.enabled = motionGuard && settings.motion !== false && !walker.interior; if (motionPass.enabled) movers(dt, pose, foot); }
     if (dofPass) { const px = foot ? walker.x : pose.x, py = foot ? walker.y + 1.0 : carY + 0.6, pz = foot ? walker.z : pose.z; dofPass.setFocus(Math.hypot(camera.position.x - px, camera.position.y - py, camera.position.z - pz), dt); dofPass.enabled = dofGuard && !walker.interior; }
+    if (airPass) airPass.sunOn = !TOD.night && !walker.interior;
     ssrBegin(camera);
+    if (mirror) { if (walker.interior) mirror.off(); else { const g = groundAt(foot ? walker.x : pose.x, foot ? walker.z : pose.z).y; mirror.render(Math.abs(g) < 0.4 ? 0 : g, weather.wet, thinForMirror); } }
     composer.render(dt);
     ssrEnd(camera);
   } else renderer.render(scene, camera);
   prof.mark('draw');
+}
+
+// What a reflection in the road does not need: street furniture and trees a good way off, grass, rain, specks in the air, the depth of the windows.
+function thinForMirror(far) {
+  const hid = [], hide = o => { if (o && o.visible) { o.visible = false; hid.push(o); } }, pom = FACADE.pom.value;
+  city.thin(camera.position.x, camera.position.z, far, hide); hide(grass && grass.mesh); hide(rain); hide(motes); hide(birds); if (beams) hide(beams.mesh);
+  FACADE.pom.value = 0; return () => { for (const o of hid) o.visible = true; FACADE.pom.value = pom; };
+}
+// What moves by itself, for the motion blur: you, and the nearest of the police and the traffic.
+const _near = [];
+function movers(dt, pose, foot) {
+  motionPass.begin(dt);
+  if (!foot) motionPass.add(car, pose.x, carY + 0.85, pose.z, pose.h ?? car.h, 2.3, 2.1, 5.3); else motionPass.add(walker, walker.x, walker.y + 0.95, walker.z, walker.h || 0, 1.5, 2.1, 1.5);
+  _near.length = 0; const cx = camera.position.x, cz = camera.position.z;
+  const look = c => { const d = (c.x - cx) ** 2 + (c.z - cz) ** 2; if (d < 90 * 90 && (c.speed || 0) > 0.5) { c._d = d; _near.push(c); } };
+  if (game.chaseOn || game.stopOn) for (const c of police.cops) look(c);
+  for (const c of traffic.cars) look(c);
+  _near.sort((a, b) => a._d - b._d);
+  for (let i = 0; i < _near.length && i < 13; i++) { const c = _near[i]; motionPass.add(c, c.x, (c.y || 0) + 0.85, c.z, c.h, 2.2, 1.9, c.len || 4.8); }
 }
 
 // ---------------------------------------------------------------------------

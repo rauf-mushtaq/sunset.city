@@ -9,7 +9,7 @@ import { settings } from './store.js';
 
 const PRESETS = {
   golden: {
-    sun: [-0.2685, 0.1599, -0.9499], light: [-0.2331, 0.5150, -0.8249], photo: { sky: 0.6, env: 0.42 },
+    sun: [-0.2685, 0.1599, -0.9499], light: [-0.2331, 0.5150, -0.8249], photo: { sky: 0.6, env: 0.6 },
     sky: { turbidity: 4, rayleigh: 1.7, mie: 0.0035, mieG: 0.88 },
     exposure: 0.5,
     fog: 0xbfc0c2, fogDensity: 0.0010,
@@ -24,7 +24,7 @@ const PRESETS = {
     clouds: { cover: 0.55, sunCol: [3.6, 2.0, 0.95], amb: [0.5, 0.52, 0.78], haze: [1.1, 0.78, 0.52] },
   },
   day: {
-    sun: [0.3599, 0.7420, 0.5656], light: [0.3599, 0.7420, 0.5656], photo: { sky: 0.62, env: 0.46 },
+    sun: [0.3599, 0.7420, 0.5656], light: [0.3599, 0.7420, 0.5656], photo: { sky: 0.62, env: 0.6 },
     sky: { turbidity: 2.4, rayleigh: 0.9, mie: 0.004, mieG: 0.82 },
     exposure: 0.6,
     fog: 0xb1b8c8, fogDensity: 0.00085,
@@ -39,7 +39,7 @@ const PRESETS = {
     clouds: { cover: 0.45, sunCol: [3.2, 2.9, 2.5], amb: [0.62, 0.74, 1.0], haze: [0.72, 0.82, 0.95] },
   },
   sunset: {
-    sun: [-0.3010, 0.0314, -0.9531], light: [-0.2729, 0.4226, -0.8642], photo: { sky: 0.5, env: 0.42 },
+    sun: [-0.3010, 0.0314, -0.9531], light: [-0.2729, 0.4226, -0.8642], photo: { sky: 0.5, env: 0.55 },
     sky: { turbidity: 9, rayleigh: 3.4, mie: 0.008, mieG: 0.86 },
     exposure: 0.6,
     fog: 0xad979b, fogDensity: 0.0011,

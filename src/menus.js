@@ -139,6 +139,8 @@ export function initMenus(C) {
     { key: 'touchSteer', label: 'Touch steering', opts: [['buttons', 'Buttons'], ['tilt', 'Tilt']] },
     { key: 'rumble', label: 'Controller vibration', opts: [[true, 'On'], [false, 'Off']] },
     { key: 'rain', label: 'Rain', opts: [[false, 'Off'], [true, 'On']] },
+    { key: 'streets', label: 'Roads', opts: [['wet', 'Wet (mirror)'], ['dry', 'Dry']] },
+    { key: 'motion', label: 'Motion blur', opts: [[true, 'On'], [false, 'Off']] },
     { key: 'crowd', label: 'People on the streets', opts: [[0, 'None'], [0.5, 'Few'], [1, 'Normal']] },
     { key: 'sound', label: 'Sound', opts: [[true, 'On'], [false, 'Off']] },
     { key: 'music', label: 'Chase music', opts: [[true, 'On'], [false, 'Off']] },

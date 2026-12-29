@@ -1,6 +1,7 @@
 // Headlight beams on the road: one instanced, additive, cone-shaped patch of light in front of every car with its lights on (at
 // dusk and at night). It is a cheap stand-in for real spotlights, which the city could never afford a hundred of.
 import * as THREE from 'three';
+import { AIRLAMPS } from './air.js';
 
 export class Headlights {
   constructor(scene, cap = 190) {
@@ -23,6 +24,7 @@ export class Headlights {
   // A beam starting at (x, y, z), pointing along heading h, len metres long and wid metres wide at the far end.
   add(x, y, z, h, len = 18, wid = 6) {
     if (this.n >= this.cap) return;
+    const sn = Math.sin(h), cs = Math.cos(h); AIRLAMPS.add(x - sn * 0.2, y + 0.6, z - cs * 0.2, 0.05, 0.042, 0.03, len, sn * 0.995, -0.1, cs * 0.995, 0.9);          // (and the light in the air in front of them)
     this.q.setFromAxisAngle(this.up, h); this.v.set(x, y, z); this.s.set(wid, 1, len); this.m4.compose(this.v, this.q, this.s); this.mesh.setMatrixAt(this.n++, this.m4);
   }
   end() { this.mesh.count = this.n; this.mesh.instanceMatrix.needsUpdate = true; }
