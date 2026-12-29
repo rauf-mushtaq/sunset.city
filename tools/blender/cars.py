@@ -52,6 +52,7 @@ def pixels(p):
     if p not in pics: a = np.asarray(Image.open(p).convert('RGB').resize((512, 512)), np.float32) / 255; pics[p] = np.where(a <= .04045, a / 12.92, ((a + .055) / 1.055) ** 2.4)
     return pics[p]
 
+def turned(q): r = np.where(np.asarray(q.convert('L')).max(1) > 128)[0]; return int(r[0] + r[-1] + 1 - q.height)          # (how far to move a flipped piece for its lettering to stay where it was)
 def only(o): bpy.ops.object.select_all(action='DESELECT'); o.select_set(True); bpy.context.view_layer.objects.active = o
 def join(obs, name):
     if not obs: return None
@@ -204,6 +205,7 @@ def build(name):
     parts['far'] = join(far, 'far')
     if livery:                                                                                       # (a livery's own pictures; everything on the far one that is not the body points at the white corner)
         m = parts['body'].data.materials[0]; f, _ = image_of(m); a = Image.open(f'{tex}/{f}').convert('RGB').resize((1024, 1024), Image.LANCZOS)
+        if name == 'cruiser': q = a.crop((40, 530, 170, 800)); a.paste(q.transpose(Image.FLIP_TOP_BOTTOM), (40, 530 + turned(q)))          # (its bonnet says POLICE back to front, to be read in a mirror: turned round)
         x, y = int(white[0] * 1024), int((1 - white[1]) * 1024); a.paste((255, 255, 255), (x - 8, y - 8, x + 8, y + 8)); a.save(f'{OUT}/{name}_col.webp', quality=84, method=6)
         if name == 'bus':
             Image.open(f'{tex}/{mr_of(m)}').convert('RGB').resize((512, 512), Image.LANCZOS).save(f'{OUT}/bus_orm.webp', quality=74, method=6); Image.open(f"{tex}/{f.replace('baseColor', 'normal')}").convert('RGB').resize((1024, 1024), Image.LANCZOS).save(f'{OUT}/bus_nor.webp', quality=82, method=6)

@@ -22,7 +22,8 @@ const traceFrag = (rays, steps) => COMMON + `
   uniform sampler2D tColor; uniform mat4 uProj; uniform float uRange, uFrame;
   void main() {
     float zc = linZ(vUv);
-    if (zc > uFar * 0.4) { gl_FragColor = vec4(0.0); return; }
+    float close = smoothstep(0.7, 2.2, zc);          // (right in front of the eye, the roof and doors of the car you sit in, a few rays make blotches: it fades out)
+    if (zc > uFar * 0.4 || close < 0.01) { gl_FragColor = vec4(0.0); return; }
     vec2 tx = 1.0 / uRes;
     vec3 P = viewPos(vUv, zc);
     vec2 uR = vUv + vec2(tx.x, 0.0), uL = vUv - vec2(tx.x, 0.0), uU = vUv + vec2(0.0, tx.y), uD = vUv - vec2(0.0, tx.y);
@@ -57,7 +58,7 @@ const traceFrag = (rays, steps) => COMMON + `
         }
       }
     }
-    gl_FragColor = vec4(acc / float(${rays}), 1.0);
+    gl_FragColor = vec4(acc * close / float(${rays}), 1.0);
   }`;
 const BLUR_FRAG = COMMON + `
   uniform sampler2D tGI;

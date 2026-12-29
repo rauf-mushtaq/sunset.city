@@ -17,7 +17,7 @@ function makeSystem(additive, scene) {
     vertexShader: `attribute float size; attribute vec4 color; varying vec4 vCol; uniform float uScale;
       void main(){ vCol = color; vec4 mv = modelViewMatrix * vec4(position, 1.0); gl_Position = projectionMatrix * mv; gl_PointSize = clamp(size * uScale / max(-mv.z, 0.5), 1.0, 420.0); }`,
     fragmentShader: `uniform sampler2D uMap; varying vec4 vCol;
-      void main(){ vec4 t = texture2D(uMap, gl_PointCoord); float a = t.a * vCol.a; if (a < 0.003) discard; gl_FragColor = vec4(vCol.rgb * ${additive ? 'a' : '1.0'}, ${additive ? '1.0' : 'a'}); }`,
+      void main(){ vec4 t = texture2D(uMap, gl_PointCoord); float a = t.a * vCol.a${additive ? ' * (0.2 + 0.8 * t.a)' : ''}; if (a < 0.003) discard; gl_FragColor = vec4(vCol.rgb * ${additive ? 'a' : '1.0'}, ${additive ? '1.0' : 'a'}); }`,
     transparent: true, depthWrite: false, depthTest: true, blending: additive ? THREE.AdditiveBlending : THREE.NormalBlending,
   });
   const pts = new THREE.Points(geo, mat); pts.frustumCulled = false; pts.renderOrder = additive ? 4 : 3; scene.add(pts);

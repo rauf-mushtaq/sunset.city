@@ -486,7 +486,8 @@ function updateProbe(pose) {
   carMesh.visible = false;
   const prevRT = renderer.getRenderTarget();
   renderer.setRenderTarget(rt, face);
-  withoutSSR(() => renderer.render(scene, cam.children[face]));
+  const back = thinForMirror(70);                                                  // (street furniture further off than this would not show in the paint)
+  try { withoutSSR(() => renderer.render(scene, cam.children[face])); } finally { back(); }
   renderer.setRenderTarget(prevRT);
   carMesh.visible = true; renderer.shadowMap.autoUpdate = auto;
   rt.texture.needsPMREMUpdate = true;
