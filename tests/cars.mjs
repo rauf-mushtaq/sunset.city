@@ -35,9 +35,10 @@ try {
   await step(P, 60 * 14);
   const c = await P.evaluate(() => {
     const g = window.__game, k = g.police.kinds[0], cops = g.police.cops.filter(c => !c.wreck), nearCops = cops.filter(c => Math.hypot(c.x - g.car.x, c.z - g.car.z) < 55);
-    const m = k.md.near; return { cops: cops.length, nearCops: nearCops.length, nn: k.set.nn + g.police.kinds[1].set.nn, decal: !!m.decal, decalTris: m.decal ? m.decal.attributes.position.count / 3 : 0, bodyShown: k.set.near.body.visible || g.police.kinds[1].set.near.body.visible, spin: nearCops.map(c => c._sp).filter(v => v !== undefined).length };
+    const m = k.md.near; return { cops: cops.length, nearCops: nearCops.length, nn: k.set.nn + g.police.kinds[1].set.nn, lettering: !!m.decal || !!(k.md.livery && k.md.mats.paint.map && k.md.mats.paint.map.image.width >= 256), real: !!g.traffic.models[0].mirrorWheels, sorts: g.traffic.models.length, bodyShown: k.set.near.body.visible || g.police.kinds[1].set.near.body.visible, spin: nearCops.map(c => c._sp).filter(v => v !== undefined).length };
   });
-  check('police cars have the same two levels, and lettering on the doors and bonnet', c.decal && c.decalTris >= 3, JSON.stringify(c));
+  check('police cars have the same two levels, and lettering on the doors and bonnet', c.lettering, JSON.stringify(c));
+  check('the street has the real models, a dozen sorts and more', c.real && c.sorts >= 12, JSON.stringify(c));
   check('police cars near you are drawn in full (cabin, glass, wheels that turn)', c.nearCops === 0 || (c.nn > 0 && c.bodyShown && c.spin > 0), JSON.stringify(c));
   check('no script errors', logs.length === 0, logs.slice(0, 4).join(' | '));
 } catch (e) { console.error(e); const { check: c } = await import('./lib.mjs'); c('test ran to the end', false, String(e && e.message)); }

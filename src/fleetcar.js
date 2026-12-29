@@ -7,6 +7,7 @@ import { attachSSR } from './ssr.js';
 import { paintFlakes } from './paintfx.js';
 import { glowTex, carShadowTex } from './textures.js';
 import { buildCockpit } from './cockpit.js';
+import { TOD } from './tod.js';
 
 // What each kind of car is like to drive: mass (kg), peak torque (Nm) and where it peaks, the red line, its top speed (m/s, where
 // the gearing runs out), aero drag (½ρCdA), grip, the share of the drive to the front wheels (0: rear-wheel drive, 1: front),
@@ -21,11 +22,11 @@ const KINDS = {
   cruiser: { mass: 1800, T: 460, peak: 4400, red: 6200, vmax: 67, drag: 0.39, mu: 1.06, front: 0.0, cgH: 0.53, cgAt: 0.53, gears: 6 },
   police4x4: { mass: 2600, T: 540, peak: 4000, red: 6000, vmax: 60, drag: 0.52, mu: 1.0, front: 0.4, cgH: 0.7, cgAt: 0.54, gears: 6 },
 };
-export const CAR_NAMES = { sports: 'SPORTS CAR', hatch: 'HATCHBACK', saloon: 'SALOON', suv: 'SUV', van: 'PICKUP', truck: 'BOX TRUCK', bus: 'BUS', cruiser: 'POLICE CAR', police4x4: 'POLICE 4X4' };
+export const CAR_NAMES = { saloon2: 'SALOON', saloon3: 'MUSCLE CAR', hatch2: 'ESTATE CAR', mini: 'CITY CAR', taxi: 'TAXI', panelvan: 'VAN', sports: 'SPORTS CAR', hatch: 'HATCHBACK', saloon: 'SALOON', suv: 'SUV', van: 'PICKUP', truck: 'BOX TRUCK', bus: 'BUS', cruiser: 'POLICE CAR', police4x4: 'POLICE 4X4' };
 
 // The physics of one of these (the same shape of spec as vehicle.js's SPEC). md: a model from trafficModels() or policeModels().
 export function fleetSpec(md) {
-  const K = KINDS[md.name] || KINDS.saloon, m = K.mass, G = 9.81, k = m / 1650;
+  const K = KINDS[md.name] || KINDS[md.kind] || KINDS.saloon, m = K.mass, G = 9.81, k = m / 1650;
   const wzf = md.wheelAt[0][1], wzr = md.wheelAt[2][1], half = Math.abs(md.wheelAt[0][0]);
   const cg = wzr + (wzf - wzr) * K.cgAt, a = wzf - cg, b = cg - wzr, L = a + b;
   const Ff = m * G * b / L / 2, Fr = m * G * a / L / 2, sag = K.big ? 0.06 : 0.08;
@@ -48,17 +49,20 @@ export function fleetSpec(md) {
   };
 }
 
-const _glow = { t: null };
+const _glow = { t: null }, paintMapOf = mats => mats.paint.map;
 // The car itself, in the shape main.js expects of the game's own car: root (placed by the physics) > body (pitches and rolls)
 // with the shell, glass, trim, lamps, a cockpit and brake lamps that brighten; four wheels that steer and roll.
 // md: the model; color: its paint (a THREE.Color); mats: the shared car materials (carMaterials()); envMap: the reflections, if any.
 export function makeFleetCar(md, color, mats, envMap) {
+  mats = { ...mats, ...md.mats };                                                                          // (a real model, fleetmodels.js, has its own)
+  if (md.livery) color = new THREE.Color(1, 1, 1);
   const D = md.driver, N = md.near, root = new THREE.Group(), body = new THREE.Group(); root.add(body);
-  const keep = new Set([N.body, N.glass, N.lamps, N.wheel, N.decal, mats.glass, mats.lamps, mats.wheel, mats.decal, mats.details]);
-  const paint = attachSSR(new THREE.MeshPhysicalMaterial({ vertexColors: true, color, metalness: 0.45, roughness: 0.3, clearcoat: 1.0, clearcoatRoughness: 0.04, sheen: 0.25, sheenRoughness: 0.5, sheenColor: new THREE.Color(0.8, 0.85, 1), envMapIntensity: 1.35 }), { range: 55, rough: 0.45, view: 120 });
-  paintFlakes(paint, 0.6); if (envMap) paint.envMap = envMap;
+  const keep = new Set([N.body, N.glass, N.lamps, N.wheel, N.decal, N.lens, N.head, N.tail, ...(md.halves || []), md.barMap, paintMapOf(mats), mats.lamps.map, mats.lens, mats.glass, mats.lamps, mats.wheel, mats.decal, mats.details]);
+  const paint = attachSSR(new THREE.MeshPhysicalMaterial({ vertexColors: true, color, map: md.mats ? mats.paint.map : null, metalness: md.livery ? 0.15 : md.mats ? 0.25 : 0.45, roughness: 0.32, clearcoat: 1.0, clearcoatRoughness: 0.04, sheen: 0.25, sheenRoughness: 0.5, sheenColor: new THREE.Color(0.8, 0.85, 1), envMapIntensity: 1.35 }), { range: 55, rough: 0.45, view: 120 });
+  paintFlakes(paint, md.livery ? 0.25 : md.mats ? 0.4 : 0.6); if (envMap) paint.envMap = envMap;
   const mesh = (geo, mat, name, shadow = true) => { const m = new THREE.Mesh(geo, mat); m.name = name; m.castShadow = shadow; m.receiveShadow = true; body.add(m); return m; };
-  mesh(N.body, paint, 'shell'); mesh(md.own(), mats.details, 'trim'); mesh(N.lamps, mats.lamps, 'lamps', false);
+  mesh(N.body, paint, 'shell'); mesh(md.own(), mats.details, 'trim'); if (N.head || !N.tail) mesh(N.head || N.lamps, mats.lamps, 'lamps', false);
+  if (N.lens) mesh(N.lens, mats.lens, 'lens', false).renderOrder = 4;
   if (N.decal) mesh(N.decal, mats.decal, 'decal', false).renderOrder = 3;
   mesh(N.glass, mats.glass, 'glass', false).renderOrder = 4;
   // From inside: the inside of the shell, dark (without it you would see out through the roof). Not in a truck or a bus: their windscreen is
@@ -76,9 +80,10 @@ export function makeFleetCar(md, color, mats, envMap) {
   at(cp.eye); at(cp.seat.hip);
   // Brake lamps (brighter when braking), and their glow.
   const tail = new THREE.MeshStandardMaterial({ color: 0x400404, emissive: 0xff2208, emissiveIntensity: 3.2, roughness: 0.3 });
+  if (N.tail) { tail.map = tail.emissiveMap = mats.lamps.map; tail.color.set(0xffffff); if (!TOD.lampsOn) tail.emissive.multiplyScalar(0.3); mesh(N.tail, tail, 'tails', false); }          // (a real model's own lamps)
   const tailGlow = [], glow = _glow.t || (_glow.t = glowTex());
   for (const s of [-1, 1]) {
-    const lamp = new THREE.Mesh(new THREE.BoxGeometry(0.36, 0.08, 0.02), tail); lamp.position.set(s * D.tail[0], D.tail[1], D.tail[2] - 0.012); body.add(lamp);
+    if (!N.tail) { const lamp = new THREE.Mesh(new THREE.BoxGeometry(0.36, 0.08, 0.02), tail); lamp.position.set(s * D.tail[0], D.tail[1], D.tail[2] - 0.012); body.add(lamp); }
     const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: glow, color: 0xff2a10, transparent: true, opacity: 0.5, depthWrite: false, blending: THREE.AdditiveBlending }));
     sp.position.set(s * D.tail[0], D.tail[1], D.tail[2] - 0.1); sp.scale.set(0.8, 0.45, 1); body.add(sp); tailGlow.push(sp);
   }
@@ -86,7 +91,7 @@ export function makeFleetCar(md, color, mats, envMap) {
   let bar = null;
   if (D.bar) {
     bar = [0xff1408, 0x1a40ff].map((c, i) => {
-      const m = new THREE.Mesh(new THREE.BoxGeometry(0.46, 0.11, 0.2), new THREE.MeshBasicMaterial({ color: 0x220806 })); m.position.set((i ? -1 : 1) * 0.26, D.bar[0], D.bar[1]); body.add(m);
+      const own = md.halves && md.halves[1 - i], m = new THREE.Mesh(own || new THREE.BoxGeometry(0.46, 0.11, 0.2), new THREE.MeshBasicMaterial({ color: 0x220806, map: own ? md.barMap : null })); if (!own) m.position.set((i ? -1 : 1) * 0.26, D.bar[0], D.bar[1]); body.add(m);
       const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: glow, color: c, transparent: true, opacity: 0, depthWrite: false, blending: THREE.AdditiveBlending })); sp.position.set((i ? -1 : 1) * 0.3, D.bar[0] + 0.15, D.bar[1]); sp.scale.set(1.6, 1.0, 1); body.add(sp);
       return { m, sp, on: new THREE.Color(c).multiplyScalar(6), off: new THREE.Color(c === 0xff1408 ? 0x2a0806 : 0x06082a) };
     });
@@ -98,7 +103,9 @@ export function makeFleetCar(md, color, mats, envMap) {
   const wheels = [];
   for (const [x, z, front] of md.wheelAt) {
     const steer = new THREE.Group(); steer.position.set(x, md.wr, z); root.add(steer);
-    const spin = new THREE.Mesh(N.wheel, mats.wheel); spin.castShadow = true; steer.add(spin);
+    const spin = new THREE.Mesh(N.wheel, mats.wheel); spin.castShadow = true;
+    if (md.mirrorWheels && x < 0) spin.rotation.y = Math.PI;          // (its outer face outwards; the roll about the axle, rotation.x, comes after the turn)
+    steer.add(spin);
     wheels.push({ steer, spin, front, side: x > 0 ? 1 : -1, baseY: md.wr });
   }
   const flame = new THREE.Sprite(new THREE.SpriteMaterial({ map: glow, transparent: true, opacity: 0, depthWrite: false })); flame.visible = false; body.add(flame);
@@ -114,6 +121,6 @@ export function disposeFleetCar(root) {
   root.parent && root.parent.remove(root);
   root.traverse(o => {
     if (o.geometry && !keep.has(o.geometry)) o.geometry.dispose();
-    for (const m of [].concat(o.material || [])) if (!keep.has(m)) { for (const k of ['map', 'bumpMap', 'normalMap', 'roughnessMap', 'emissiveMap']) if (m[k] && m[k] !== _glow.t && m[k] !== carShadowTex()) m[k].dispose(); m.dispose(); }          // (the glow and the shadow texture are shared by every car)
+    for (const m of [].concat(o.material || [])) if (!keep.has(m)) { for (const k of ['map', 'bumpMap', 'normalMap', 'roughnessMap', 'emissiveMap']) if (m[k] && !keep.has(m[k]) && m[k] !== _glow.t && m[k] !== carShadowTex()) m[k].dispose(); m.dispose(); }          // (the glow and the shadow texture are shared by every car)
   });
 }

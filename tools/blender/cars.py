@@ -4,7 +4,7 @@
 # plates), inside (seats, dashboard, steering wheel), glass, lens (over the lamps), tail and head (the lamps), one wheel at the origin, bar_l and bar_r (a police
 # car's two halves of light), and far: the whole car again in about a thousand triangles with its colours in the vertices, for the ones down the road.
 # The parts that all the cars of this maker share the pictures of (tyres, lamps, interiors, undersides) are moved on to one sheet, so a street full of different cars
-# is drawn with one set of materials: street.glb (all the cars), street_col.webp, street_orm.webp (the sheet), <name>_col.webp (a livery), street.json (the numbers).
+# is drawn with one set of materials (then: npx @gltf-transform/cli draco street.glb street.glb --quantize-position 14 --quantize-texcoord 13 --quantize-normal 9): street.glb (all the cars), street_col.webp, street_orm.webp (the sheet), <name>_col.webp (a livery), street.json (the numbers).
 import bpy, bmesh, sys, os, re, json, math
 import numpy as np
 from PIL import Image
@@ -44,7 +44,9 @@ def put(tex, m, f):
     if k not in CELL or CELL[k][:2] in have: return
     x, y, s = CELL[k]; have.add(CELL[k][:2]); a = Image.open(f'{tex}/{f}')
     if 'A' in a.getbands(): a = a.convert('RGBA'); b = Image.new('RGBA', a.size, (24, 24, 26, 255) if 'Number' not in k else (200, 200, 200, 255)); b.alpha_composite(a); a = b
-    col.paste(a.convert('RGB').resize((s, s), Image.LANCZOS), (x, y)); g = mr_of(m)
+    a = a.convert('RGB').resize((s, s), Image.LANCZOS)
+    if 'BOTTOM' in k: g = np.asarray(a, np.float32); a = Image.fromarray(((g * .35 + g.mean(2, keepdims=True) * .65) * .5).astype(np.uint8))          # (undersides and wheel arches: in the dark, and not brown)
+    col.paste(a, (x, y)); g = mr_of(m)
     if g: orm.paste(Image.open(f'{tex}/{g}').convert('RGB').resize((s, s), Image.LANCZOS), (x, y))
 def pixels(p):
     if p not in pics: a = np.asarray(Image.open(p).convert('RGB').resize((512, 512)), np.float32) / 255; pics[p] = np.where(a <= .04045, a / 12.92, ((a + .055) / 1.055) ** 2.4)
@@ -80,7 +82,13 @@ def to_sheet(o, tex):
             if not (-.02 < u < 1.02 and -.02 < v < 1.02): bad += 1
             u, v = min(max(u, .002), .998), min(max(v, .002), .998); uv[l].uv = ((x + u * s) / SW, 1 - (y + (1 - v) * s) / SH)
     return bad
-def painted(o, tex, plain=None, livery=False):
+def white_corner(o):
+    """a livery's picture has places the car does not use: the middle of one (it is made white), for everything on the far car that has its colour in its corners"""
+    used = np.zeros((66, 66), bool); uv = o.data.uv_layers.active.data
+    for p in o.data.polygons:
+        q = np.array([tuple(uv[l].uv) for l in p.loop_indices]) % 1.0; a, b = (q.min(0) * 64).astype(int), (q.max(0) * 64).astype(int) + 1; used[max(a[1] - 1, 0):b[1] + 1, max(a[0] - 1, 0):b[0] + 1] = True
+    y, x = np.argwhere(~used[:64, :64])[0]; return (x + .5) / 64, (y + .5) / 64
+def painted(o, tex, plain=None, livery=False, white=(0, 0)):
     """for the far one: the colour of each face from its picture into its corners; a livery keeps its picture (its coordinates stay) and everything else points at white"""
     me = o.data; uv = me.uv_layers.active.data; a = me.color_attributes.new('Col', 'FLOAT_COLOR', 'CORNER'); me.color_attributes.active_color = a
     for p in me.polygons:
@@ -88,7 +96,7 @@ def painted(o, tex, plain=None, livery=False):
         else:
             f, c = image_of(me.materials[p.material_index])
             if f: im = pixels(f'{tex}/{f}'); u = sum(uv[l].uv.x for l in p.loop_indices) / len(p.loop_indices); v = sum(uv[l].uv.y for l in p.loop_indices) / len(p.loop_indices); c = im[int((1 - v % 1) * 511.9), int(u % 1 * 511.9)]
-        for l in p.loop_indices: a.data[l].color = (*[float(x) for x in c], 1); uv[l].uv = uv[l].uv if livery else (-1, -1)
+        for l in p.loop_indices: a.data[l].color = (*[float(x) for x in c], 1); uv[l].uv = uv[l].uv if livery else white
     return o
 
 def build(name):
@@ -180,11 +188,11 @@ def build(name):
     mt['eye'] = [.72, 1.95, round(L / 2 - 1.15, 3)] if sw is None else [round(abs(float(sw[0])), 3), round(float(sw[2]) + .33, 3), round(float(-sw[1]) - .52, 3)]          # (half a metre behind it and a third above)
     zc = mt['eye'][2]; top = bv[(np.abs(bv[:, 0]) < .45) & (np.abs(-bv[:, 1] - zc) < .35)]; mt['roof'] = round(float(top[:, 2].max()) if len(top) else Hh, 3); mt['clear'] = round(float(np.percentile(bv[:, 2], 2)), 3)
     # The far one, before the pictures move: the body in most of its triangles, the wheels as drums, glass dark.
-    far = []
-    f = lighten(copy(parts['body']), 760 if name != 'bus' else 900, 50); far.append(painted(f, tex, None if livery else (1, 1, 1), livery))
-    if 'trim' in parts: far.append(painted(lighten(copy(parts['trim']), 260, 50), tex))
-    far.append(painted(lighten(copy(parts['glass']), 110, 50), tex, (.012, .014, .017)))
-    for x, z, _ in wheels: o = copy(parts['wheel']); lighten(o, 74, 50); o.data.transform(Matrix.Rotation(0 if x > 0 else math.pi, 4, 'Z')); o.data.transform(Matrix.Translation(Vector((x, -z, wr)))); far.append(painted(o, tex))
+    far = []; white = white_corner(parts['body']) if livery else (0, 0)
+    f = lighten(copy(parts['body']), 760 if name != 'bus' else 900, 50); far.append(painted(f, tex, (1, 1, 1), livery))
+    if 'trim' in parts: far.append(painted(lighten(copy(parts['trim']), 260, 50), tex, white=white))
+    far.append(painted(lighten(copy(parts['glass']), 110, 50), tex, (.012, .014, .017), white=white))
+    for x, z, _ in wheels: o = copy(parts['wheel']); lighten(o, 74, 50); o.data.transform(Matrix.Rotation(0 if x > 0 else math.pi, 4, 'Z')); o.data.transform(Matrix.Translation(Vector((x, -z, wr)))); far.append(painted(o, tex, white=white))
     # The near one, lightened where it does not show.
     lighten(parts['wheel'], 820)
     if 'trim' in parts: lighten(parts['trim'], 2900)
@@ -196,7 +204,7 @@ def build(name):
     parts['far'] = join(far, 'far')
     if livery:                                                                                       # (a livery's own pictures; everything on the far one that is not the body points at the white corner)
         m = parts['body'].data.materials[0]; f, _ = image_of(m); a = Image.open(f'{tex}/{f}').convert('RGB').resize((1024, 1024), Image.LANCZOS)
-        a.save(f'{OUT}/{name}_col.webp', quality=84, method=6)
+        x, y = int(white[0] * 1024), int((1 - white[1]) * 1024); a.paste((255, 255, 255), (x - 8, y - 8, x + 8, y + 8)); a.save(f'{OUT}/{name}_col.webp', quality=84, method=6)
         if name == 'bus':
             Image.open(f'{tex}/{mr_of(m)}').convert('RGB').resize((512, 512), Image.LANCZOS).save(f'{OUT}/bus_orm.webp', quality=74, method=6); Image.open(f"{tex}/{f.replace('baseColor', 'normal')}").convert('RGB').resize((1024, 1024), Image.LANCZOS).save(f'{OUT}/bus_nor.webp', quality=82, method=6)
     for k, o in parts.items():
@@ -207,7 +215,7 @@ bpy.ops.wm.read_factory_settings(use_empty=True)
 for n in (sys.argv[3:] or CARS): build(n)
 for o in list(bpy.data.objects):
     if not o.name.startswith('OUT_'): bpy.data.objects.remove(o)
-for o in bpy.data.objects: o.name = o.name[4:]
+for o in list(bpy.data.objects): o.name = o.name[4:]
 bpy.ops.object.select_all(action='SELECT')
 bpy.ops.export_scene.gltf(filepath=f'{OUT}/street.glb', export_format='GLB', export_materials='NONE', export_vertex_color='ACTIVE', export_draco_mesh_compression_enable=True, export_draco_mesh_compression_level=7, export_draco_position_quantization=14, export_draco_texcoord_quantization=13, export_animations=False, export_yup=True)
 col.save(f'{OUT}/street_col.webp', quality=84, method=6); orm.resize((SW // 2, SH // 2), Image.LANCZOS).save(f'{OUT}/street_orm.webp', quality=76, method=6)

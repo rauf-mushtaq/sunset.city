@@ -21,8 +21,9 @@ const WRECK_COLOR = new THREE.Color(0.035, 0.033, 0.032), WHITE = new THREE.Colo
 const CAP = 140;
 
 export class Traffic {
-  constructor(scene, city, shadows) {
-    this.models = trafficModels();
+  // fleet: the real models (fleetmodels.js), or null for the built-in shapes.
+  constructor(scene, city, shadows, fleet = null) {
+    this.models = fleet ? fleet.models.slice() : trafficModels();
     this.rnd = mulberry32(77);
     this.cars = [];
     this.adopted = [];                            // parked cars that have been knocked about, so they move now
@@ -32,6 +33,9 @@ export class Traffic {
     this.scene = scene;
     this.mats = carMaterials(); this.dt = 1 / 60;
     this.meshes = this.models.map(md => this.makeSet(md));
+    // More cars of the same sorts: which ones can stand for each of the first six (a saloon: one of three, or a taxi...).
+    this.sorts = this.models.map((_, i) => [i]);
+    if (fleet) for (const md of fleet.more) { this.models.push(md); this.meshes.push(this.makeSet(md)); const s = this.models.findIndex(m => m.name === md.kind); this.sorts[s].push(this.models.length - 1); }
     // Soft contact shadows under every car (cheaper than shadow-mapping them).
     const st = carShadowTex();
     this.blobs = new THREE.InstancedMesh(new THREE.PlaneGeometry(2.6, 5.6).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ map: st, transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 }), CAP * 2);
@@ -44,10 +48,13 @@ export class Traffic {
   // Police cars parked outside the police stations (city.js marks them with `police`: 0 a cruiser, 1 a 4x4); drawn with the police's own models.
   setPolice(models) { this.policeModels = [models.cruiser, models.truck]; this.policeSets = this.policeModels.map(md => this.makeSet(md, 24)); }
   modelOf(c) { return c.police !== undefined && this.policeModels ? this.policeModels[c.police] : this.models[c.type]; }
-  colorOf(c) { return c.police !== undefined ? WHITE : c.color || (c.color = COLORS[(c.ci || 0) % COLORS.length]); }
+  vary(type, k) { const s = this.sorts[type]; return s ? s[Math.floor(k * s.length) % s.length] : type; }
+  colorOf(c) { if (c.ci !== undefined && !c.sorted) { c.sorted = true; if (c.police === undefined) c.type = this.vary(c.type, Math.abs(Math.sin(c.x * 12.9 + c.z * 78.2) * 437.5) % 1); }          // (a parked car: which one of its sort stands there)
+    return c.police !== undefined ? WHITE : c.color || (c.color = COLORS[(c.ci || 0) % COLORS.length]); }
   // A further kind of car (the detailed sports car), picked for about one car in ten.
   addModel(md, kind = 'sports') { this.models.push(md); this.meshes.push(this.makeSet(md)); this[kind] = this.models.length - 1; }
-  pickType() { const r = this.rnd(); return r < 0.07 ? 4 : r < 0.1 ? 5 : r < 0.2 ? 3 : this.sports && r < 0.3 ? this.sports : (this.rnd() * 3) | 0; }
+  pickType() { const r = this.rnd(); return this.vary(r < 0.07 ? 4 : r < 0.1 ? 5 : r < 0.2 ? 3 : this.sports && r < 0.3 ? this.sports : (this.rnd() * 3) | 0, this.rnd()); }
+  isBig(type) { return !!this.models[type].big || type === 4 || type === 5; }
   setDensity(level, player) {
     const n = COUNTS[level] ?? COUNTS.normal;
     while (this.cars.length > n) this.cars.pop();
@@ -164,7 +171,7 @@ export class Traffic {
     const cum = [0]; for (let q = 1; q < n; q++) cum.push(cum[q - 1] + Math.hypot(pts[q].x - pts[q - 1].x, pts[q].z - pts[q - 1].z));
     const r = this.rnd(), type = r < 0.18 ? 4 : r < 0.22 ? 5 : r < 0.4 ? 3 : r < 0.6 ? 1 : (this.rnd() * 3) | 0;
     Object.assign(c, { type, len: this.models[type].len, mass: this.models[type].mass, rad: this.models[type].rad, hp: 0, hwy: true, axis: null, from: null, to: null, pts, cum, total: cum[n - 1], straightLen: cum[n - 1], turning: false, s: initial ? this.rnd() * 300 : 0, blvd: true, mode: 'drive', wait: 0, knockT: 0 });
-    c.speed = 24; c.vmax = (type >= 4 ? 21 : 29 + this.rnd() * 8) * (0.9 + this.rnd() * 0.2);
+    c.speed = 24; c.vmax = (this.isBig(type) ? 21 : 29 + this.rnd() * 8) * (0.9 + this.rnd() * 0.2);
     c.h = undefined; c.hp = c.maxHp = this.hpOf(c); c.burn = 0; this.place(c);
   }
 
@@ -177,7 +184,7 @@ export class Traffic {
     for (let q = 0; q < n; q++) { const i = clamp(i0 + q * dir, 1, A.n - 2); pts.push({ x: A.x[i] - A.tz[i] * off, z: A.z[i] + A.tx[i] * off }); }
     const cum = [0]; for (let q = 1; q < n; q++) cum.push(cum[q - 1] + Math.hypot(pts[q].x - pts[q - 1].x, pts[q].z - pts[q - 1].z));
     Object.assign(c, { ave: true, hwy: false, axis: null, from: null, to: null, next: null, pts, cum, total: cum[n - 1], straightLen: cum[n - 1], turning: false, round: false, s: initial ? this.rnd() * 300 : 0, blvd: true, mode: 'drive', wait: 0, knockT: 0, settled: null });
-    c.speed = 13; c.vmax = (12.5 + this.rnd() * 4) * (c.type >= 4 ? 0.8 : 1); c.h = undefined; this.place(c);
+    c.speed = 13; c.vmax = (12.5 + this.rnd() * 4) * (this.isBig(c.type) ? 0.8 : 1); c.h = undefined; this.place(c);
     return true;
   }
   // ---- The new city (roadnet.js): cars drive a lane of one street after another, round the roundabouts, slowing to give way out of a side street --------
@@ -213,7 +220,7 @@ export class Traffic {
     }
     c.tailE = nx; c.tailDir = ndir; c.tailLane = nl; c.endNode = endN;
     // How fast here: the arterials faster, a street slower; slow for a roundabout, and out of a side street onto a bigger road.
-    c.vmax = (e.hw > 8 ? 17.5 : e.cls === 'lane' ? 9 : 12.5) * (0.85 + this.rnd() * 0.3) * (c.type >= 4 ? 0.85 : 1);
+    c.vmax = (e.hw > 8 ? 17.5 : e.cls === 'lane' ? 9 : 12.5) * (0.85 + this.rnd() * 0.3) * (this.isBig(c.type) ? 0.85 : 1);
     c.giveWay = endN.kind === 'round' || (endN.kind !== 'bend' && endN.edges.some(id => NE[id].hw > e.hw + 1)) || endN.kind === 'end';
     const cum = [0]; for (let q = 1; q < pts.length; q++) cum.push(cum[q - 1] + Math.hypot(pts[q].x - pts[q - 1].x, pts[q].z - pts[q - 1].z));
     Object.assign(c, { net: true, hwy: false, ave: false, axis: null, round: false, pts, cum, total: cum[cum.length - 1], straightLen: cum[cum.length - 1], turning: false, blvd: e.hw > 8, netE: e, netDir: dir });
@@ -224,7 +231,7 @@ export class Traffic {
   // and comes after them from where it is (police.js takes it over; release() puts a new car in the traffic in its place).
   patrolCount(skip) { let n = 0; for (const o of this.cars) if (o.patrol && o !== skip) n++; return n; }
   setPatrol(c, on) {
-    if (on && this.policeModels) { const md = this.policeModels[0]; c.patrol = true; c.police = 0; c.type = c.type >= 3 ? 0 : c.type; c.len = md.len; c.mass = md.mass || 1750; c.rad = md.rad; }
+    if (on && this.policeModels) { const md = this.policeModels[0]; c.patrol = true; c.police = 0; c.type = this.isBig(c.type) ? 0 : c.type; c.len = md.len; c.mass = md.mass || 1750; c.rad = md.rad; }
     else if (c.patrol) { c.patrol = false; delete c.police; c.len = this.models[c.type].len; c.mass = this.models[c.type].mass; c.rad = this.models[c.type].rad; }
   }
   // The patrol cars within r of (x, z), nearest first.
@@ -235,7 +242,7 @@ export class Traffic {
     {
       const prnd = this.prnd || (this.prnd = mulberry32(4711)), np = this.patrolCount(c), town = Math.abs(player.x) < EDGE + 150 && Math.abs(player.z) < EDGE + 150;   // (its own random numbers: the traffic's are left as they were)
       if (c.patrol && (np >= (this.patrolMax ?? 0) || !town)) this.setPatrol(c, false);
-      else if (!c.patrol && town && np < (this.patrolMax ?? 0) && c.type < 3 && prnd() < 0.18) this.setPatrol(c, true);
+      else if (!c.patrol && town && np < (this.patrolMax ?? 0) && !this.isBig(c.type) && prnd() < 0.18) this.setPatrol(c, true);
     }
     if (NET.on && Math.abs(player.x) < EDGE + 150 && Math.abs(player.z) < EDGE + 150) { if (c.hwy) { c.hwy = false; c.type = this.pickType(); c.len = this.models[c.type].len; c.mass = this.models[c.type].mass; c.rad = this.models[c.type].rad; } c.hp = c.maxHp = this.hpOf(c); c.burn = 0; return this.spawnNet(c, player, minD, maxD, initial); }
     if (Math.abs(player.x) > EDGE + 150 || Math.abs(player.z) > EDGE + 150) return this.spawnHwy(c, player, minD, maxD, initial);
@@ -412,7 +419,7 @@ export class Traffic {
       let i = 0; m.set.begin();
       for (const c of m.list) {
         this.eul.set(-(c.pitch || 0), c.h, c.roll || 0, 'YXZ'); q.setFromEuler(this.eul); v.set(c.x, c.y ?? 0, c.z); m4.compose(v, q, one);
-        const wr = c.mode === 'wreck'; m.set.add(m4, m.set.model.textured ? null : wr ? WRECK_COLOR : c.police !== undefined ? WHITE : c.color, (c.x - player.x) ** 2 + (c.z - player.z) ** 2, c, c.speed || 0, c.h, this.dt, wr);
+        const wr = c.mode === 'wreck'; m.set.add(m4, m.set.model.textured ? null : wr ? WRECK_COLOR : c.police !== undefined || m.set.model.livery ? WHITE : c.color, (c.x - player.x) ** 2 + (c.z - player.z) ** 2, c, c.speed || 0, c.h, this.dt, wr);
         v.y += 0.03 - (c.lift || 0); m4.compose(v, q, one); if (nb < CAP * 2) this.blobs.setMatrixAt(nb++, m4);
         if (++i >= CAP) break;
       }

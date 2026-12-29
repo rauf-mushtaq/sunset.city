@@ -68,17 +68,18 @@ const MISSILE_RELOAD = 7, BOMB_RELOAD = 11;
 export const COOLDOWN = { oil: 7, smoke: 14, shield: 15 };
 
 export class PoliceChase {
-  constructor(scene) {
+  // fleet: the real models (fleetmodels.js), or null for the built-in shapes.
+  constructor(scene, fleet = null) {
     this.scene = scene; this.fx = new Particles(scene); this.rng = 99;
-    this.models = policeModels();
+    this.models = fleet ? fleet.police : policeModels();
     this.active = false; this.result = 'running';
     this.cops = []; this.missiles = []; this.bombs = []; this.oils = []; this.smokes = []; this.messages = [];
     this.reset();
     // Meshes: instanced cruisers and trucks (with their light bars), pools of missiles, bombs and oil slicks.
     const mats = carMaterials();                                          // (the same physically based car materials as the traffic: see cardetail.js)
-    this.kinds = [this.models.cruiser, this.models.truck].map(md => ({ set: new CarSet(scene, md, CAP, mats), md }));
+    this.kinds = [this.models.cruiser, this.models.truck].map(md => ({ set: new CarSet(scene, md.bar ? { ...md, barLit: true } : md, CAP, { ...mats, ...md.mats }), md }));
     const barGeo = new THREE.BoxGeometry(0.46, 0.11, 0.2), barMat = new THREE.MeshBasicMaterial({ color: 0xffffff });
-    this.bars = [0, 1].map(() => [0, 1].map(() => { const m = new THREE.InstancedMesh(barGeo, barMat, CAP); m.count = 0; m.frustumCulled = false; scene.add(m); return m; }));
+    this.bars = [0, 1].map(k => [0, 1].map(i => { const md = this.kinds[k].md, m = new THREE.InstancedMesh(md.halves ? md.halves[i] : barGeo, md.halves ? new THREE.MeshBasicMaterial({ map: md.barMap }) : barMat, CAP); m.count = 0; m.frustumCulled = false; scene.add(m); return m; }));
     this.zero = new THREE.Matrix4().makeScale(0, 0, 0);
     this.blobs = new THREE.InstancedMesh(new THREE.PlaneGeometry(2.6, 5.6).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ map: carShadowTex(), transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 }), CAP);
     this.blobs.count = 0; this.blobs.frustumCulled = false; this.blobs.renderOrder = 1; scene.add(this.blobs);
@@ -689,11 +690,11 @@ export class PoliceChase {
       k.set.add(m4, c.wreck ? col.setRGB(0.12, 0.11, 0.1) : col.setRGB(1, 1, 1), (c.x - p.x) ** 2 + (c.z - p.z) ** 2, c, c.speed || 0, c.h, dt, !!c.wreck);
       if (nb < CAP) { v.y += 0.03; e.set(0, c.h, 0, 'YXZ'); q.setFromEuler(e); m4.compose(v, q, one); this.blobs.setMatrixAt(nb++, m4); }
       // The light bar: red on one side, blue on the other, swapping about three times a second.
-      const phase = ((clock * 3.4 + c.flash) % 1) < 0.5, bz = c.kind ? -0.55 : -0.2, by = c.kind ? 1.84 : 1.5, sn = Math.sin(c.h), cs = Math.cos(c.h);
+      const phase = ((clock * 3.4 + c.flash) % 1) < 0.5, at = k.md.barAt, bz = at ? at[1] : c.kind ? -0.55 : -0.2, by = at ? at[0] : c.kind ? 1.84 : 1.5, sn = Math.sin(c.h), cs = Math.cos(c.h);
       for (const s of [-1, 1]) {
         const mesh = this.bars[c.kind][s < 0 ? 0 : 1], on = !c.wreck && !c.dark && (s < 0 ? phase : !phase);
-        const lx = s * 0.26, wx = c.x + cs * lx + sn * bz, wz = c.z - sn * lx + cs * bz;
-        v.set(wx, c.y + by, wz); e.set(-c.pitch, c.h, c.roll, 'YXZ'); q.setFromEuler(e); m4.compose(v, q, one); mesh.setMatrixAt(i, m4);
+        const lx = s * (at ? at[2] * 0.55 : 0.26), wx = c.x + cs * lx + sn * bz, wz = c.z - sn * lx + cs * bz;
+        if (at) v.set(c.x, c.y, c.z); else v.set(wx, c.y + by, wz); e.set(-c.pitch, c.h, c.roll, 'YXZ'); q.setFromEuler(e); m4.compose(v, q, one); mesh.setMatrixAt(i, m4);
         const base = s < 0 ? [1, 0.06, 0.04] : [0.1, 0.25, 1], br = on ? 7 : 0.25; col.setRGB(base[0] * br, base[1] * br, base[2] * br);
         mesh.setColorAt(i, col);
         if (on) this.fx.glow(wx, c.y + by + 0.25, wz, c.kind ? 1.3 : 1.1, base[0] * 3 * GLOW, base[1] * 3 * GLOW, base[2] * 3 * GLOW, 0.9);

@@ -83,6 +83,7 @@ import { StreetHostage } from './hostage.js';
 import { Gym } from './gym.js';
 import { TrafficStop, SOLO } from './stop.js';
 import { makeFleetCar, fleetSpec, disposeFleetCar, CAR_NAMES } from './fleetcar.js';
+import { loadFleet } from './fleetmodels.js';
 import { Dealer } from './dealer.js';
 import { makeMarque, setMarquePaint, specFor, disposeMarque } from './marques.js';
 import { preloadScans, loadScan, scanReady } from './scancars.js';
@@ -338,7 +339,8 @@ async function build() {
   await terrain.loadAround(START.x, START.z, 1, loadMsg);
   await city.loadAround(START.x, START.z, Math.min(2, Q.loadR), loadMsg);
   loadMsg('Starting the traffic…'); await nextFrame();
-  traffic = new Traffic(scene, city, Q.shadows);
+  const fleet = await loadFleet({ lite: Q.name === 'low', aniso: Q.name === 'low' ? 2 : 6 }).catch(e => { console.warn('The street\'s cars did not load, using the built-in ones', e); return null; });
+  traffic = new Traffic(scene, city, Q.shadows, fleet);
   try { traffic.addModel(await loadFerrariTraffic()); } catch (e) { console.warn('The traffic sports car did not load', e); }
   loadMsg('Unpacking the car…'); await nextFrame();
   let hero = null; try { hero = await loadFerrari(settings.color, Q.name !== 'ultra' && Q.name !== 'high'); } catch (e) { console.warn('The car model did not load, using the built-in one', e); }
@@ -351,7 +353,7 @@ async function build() {
   // A soft contact shadow on the road under your own cars (the street cars you take have their own, fleetcar.js): without it a car seems to hover
   // wherever shadow maps are off or the street is in the shade of the buildings (all evening).
   for (const m of [heroMesh, gtMesh]) { const d = m.userData.dims || HERO_DIMS, cs = new THREE.Mesh(new THREE.PlaneGeometry((d.width || 2) + 0.75, (d.len || 4.6) + 1.1).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ map: carShadowTex(), transparent: true, depthWrite: false })); cs.position.set(0, 0.025, 0); cs.renderOrder = 2; cs.name = 'contact'; m.add(cs); }
-  police = new PoliceChase(scene); police.beams = null; traffic.setPolice(police.models);          // (the police cars parked outside the stations are drawn with the traffic)
+  police = new PoliceChase(scene, fleet); police.beams = null; traffic.setPolice(police.models);          // (the police cars parked outside the stations are drawn with the traffic)
   police.onBoom = (x, z, power) => { peds.scare(x, z, 70, 7); audio.boom(Math.max(0.5, power), x, groundAt(x, z).y + 1, z); };
   police.onCopGun = (v, x, y, z) => audio.copShot(v, x, y, z);
   police.onGun = () => audio.gun(); police.onMissile = () => audio.whoosh(); police.onBeep = f => audio.beep(f, 0.12, 0.22);
