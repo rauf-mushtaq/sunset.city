@@ -19,7 +19,7 @@ const COMMON = `
   vec3 viewPos(vec2 uv, float z) { vec2 n = uv * 2.0 - 1.0; return vec3(n.x * z * uTanY * uAspect, n.y * z * uTanY, -z); }
 `;
 const traceFrag = (rays, steps) => COMMON + `
-  uniform sampler2D tColor; uniform mat4 uProj; uniform float uRange, uFrame;
+  uniform sampler2D tColor; uniform mat4 uProj; uniform float uRange, uFrame, uCap;
   void main() {
     float zc = linZ(vUv);
     float close = smoothstep(0.7, 2.2, zc);          // (right in front of the eye, the roof and doors of the car you sit in, a few rays make blotches: it fades out)
@@ -52,8 +52,8 @@ const traceFrag = (rays, steps) => COMMON + `
         if (uv.x < 0.0 || uv.y < 0.0 || uv.x > 1.0 || uv.y > 1.0) break;
         float diff = -S.z - linZ(uv);
         if (diff > 0.04 && diff < 0.25 + 0.04 * zc + 0.5 * t) {
-          vec3 col = min(texture2D(tColor, uv).rgb, vec3(3.0));
-          acc += col * (1.0 - t / range);
+          vec3 col = min(texture2D(tColor, uv).rgb, vec3(uCap));
+          vec2 e = min(uv, 1.0 - uv); acc += col * (1.0 - t / range) * smoothstep(0.0, 0.12, min(e.x, e.y));          // (what lies near the edge of the picture counts for less and less: no steps where it runs out)
           break;
         }
       }
@@ -79,10 +79,12 @@ export class GIPass extends Pass {
     const mk = () => new THREE.WebGLRenderTarget(4, 4, { type: THREE.HalfFloatType, minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter, depthBuffer: false });
     this.rtGI = mk(); this.rtBlur = mk(); this.texture = this.rtBlur.texture;
     const u = () => ({ tDepth: { value: null }, uRes: { value: new THREE.Vector2(4, 4) }, uNear: { value: camera.near }, uFar: { value: camera.far }, uTanY: { value: 1 }, uAspect: { value: 1 } });
-    this.traceMat = new THREE.ShaderMaterial({ uniforms: { ...u(), tColor: { value: null }, uProj: { value: new THREE.Matrix4() }, uRange: { value: opts.range ?? 7 }, uFrame: { value: 0 } }, vertexShader: VERT, fragmentShader: traceFrag(opts.rays ?? 4, opts.steps ?? 8), depthTest: false, depthWrite: false });
+    this.traceMat = new THREE.ShaderMaterial({ uniforms: { ...u(), tColor: { value: null }, uProj: { value: new THREE.Matrix4() }, uRange: { value: opts.range ?? 7 }, uFrame: { value: 0 }, uCap: { value: 3 } }, vertexShader: VERT, fragmentShader: traceFrag(opts.rays ?? 4, opts.steps ?? 8), depthTest: false, depthWrite: false });
     this.blurMat = new THREE.ShaderMaterial({ uniforms: { ...u(), tGI: { value: this.rtGI.texture } }, vertexShader: VERT, fragmentShader: BLUR_FRAG, depthTest: false, depthWrite: false });
     this.quad = new FullScreenQuad(this.traceMat);
   }
+  // The brightest a surface may count for. Indoors low: the picture of the street in a window is far brighter than the room, and a few rays hitting it draw streaks on the ceiling.
+  set cap(v) { this.traceMat.uniforms.uCap.value = v; }
   setSize(w, h) {
     const hw = Math.max(2, Math.floor(w / 2)), hh = Math.max(2, Math.floor(h / 2));
     this.rtGI.setSize(hw, hh); this.rtBlur.setSize(hw, hh);

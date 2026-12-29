@@ -322,6 +322,14 @@ export function booth(R, x, z, f, w, col) {
   const m = new THREE.Mesh(mergeGeoms(S), boothMat.get(key)); m.castShadow = true; m.position.set(R.ox + x, R.oy + R.lift, R.oz + z); m.rotation.y = f; R.loose.push(m);
   const b = (k, u0, w0, u1, w1, y0, y1, c) => { const [ax, az] = at(x, z, f, u0, w0), [bx, bz] = at(x, z, f, u1, w1); R.box(k, Math.min(ax, bx), Math.min(az, bz), Math.max(ax, bx), Math.max(az, bz), y0, y1, c); }; b('prop', -w / 2, -0.33, w / 2, -0.26, 0, 1.2, BLACK); b('prop', -w / 2 + 0.02, -0.3, w / 2 - 0.02, 0.22, 0, 0.34, C(0x1c1c1f)); b('metal', -w / 2 + 0.01, 0.22, w / 2 - 0.01, 0.23, 0.05, 0.1, STEEL); solid(R, x, z, f, w, 0.6, 1.1);
 }
+// Lit lettering on a panel, w by h metres, its middle at (x, z) and its foot at y, facing (fx, fz): what a place is called. serif: for the smart ones.
+export function sign(R, words, x, y, z, w, h, fx, fz, { fg = '#ffe2a0', bg = '#121214', serif = false, k = 1.5 } = {}) {
+  const cv = document.createElement('canvas'), H = 160; cv.height = H; cv.width = Math.min(2048, Math.round(H * w / h)); const W = cv.width, g = cv.getContext('2d'); g.fillStyle = bg; g.fillRect(0, 0, W, H);
+  g.fillStyle = fg; g.textAlign = 'center'; g.textBaseline = 'middle'; let s = H * 0.66; const face = () => { g.font = serif ? `600 ${s}px Georgia, 'Times New Roman', serif` : `800 ${s}px 'Barlow Condensed', Barlow, sans-serif`; if ('letterSpacing' in g) g.letterSpacing = `${s * (serif ? 0.16 : 0.08)}px`; }; face(); while (g.measureText(words).width > W * 0.92 && s > 12) { s -= 4; face(); }
+  g.shadowColor = fg; g.shadowBlur = 16; g.globalAlpha = 0.7; g.fillText(words, W / 2, H * 0.53); g.shadowBlur = 0; g.globalAlpha = 1; g.fillText(words, W / 2, H * 0.53);
+  const t = new THREE.CanvasTexture(cv); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 4; const m = new THREE.Mesh(new THREE.PlaneGeometry(w, h), new THREE.MeshStandardMaterial({ map: t, emissiveMap: t, emissive: 0xffffff, emissiveIntensity: k, roughness: 0.4, envMapIntensity: 0.6 }));
+  m.position.set(R.ox + x + fx * 0.012, R.oy + R.lift + y + h / 2, R.oz + z + fz * 0.012); m.rotation.y = Math.atan2(fx, fz); R.loose.push(m); return m;
+}
 // Cartons: each [x, y (its foot), z, w, h, d, turn]: brown card, taped along the top, with labels and arrows (one picture for every side of every box).
 let cartonMat = null;
 export function cartons(R, list) {

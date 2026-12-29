@@ -2218,6 +2218,7 @@ function tickBody(dt) {
     grade.uniforms.uBlur.value = game.camMode <= 1 && st !== 'menu' ? blur * (motionPass && motionPass.enabled ? 0.3 : 1) : 0;
     if (motionPass) { motionPass.enabled = motionGuard && settings.motion !== false; if (motionPass.enabled) movers(dt, pose, foot); }
     if (dofPass) { const px = foot ? walker.x : pose.x, py = foot ? walker.y + 1.0 : carY + 0.6, pz = foot ? walker.z : pose.z; dofPass.setFocus(Math.hypot(camera.position.x - px, camera.position.y - py, camera.position.z - pz), dt); dofPass.enabled = dofGuard && !walker.interior; }
+    if (giPass) giPass.cap = walker.interior ? 0.55 : 3;
     if (airPass) { const S = walker.interior && interior.sun; airPass.inside = S || null; airPass.sunOn = walker.interior ? !!(S && S.on) : !TOD.night; }
     ssrBegin(camera);
     if (mirror) { if (walker.interior) { if (interior.mir > 0) mirror.render(interior.room.oy, interior.mir, thinForRoom); else mirror.off(); } else { const g = groundAt(foot ? walker.x : pose.x, foot ? walker.z : pose.z).y; mirror.render(Math.abs(g) < 0.4 ? 0 : g, weather.wet, thinForMirror); } }

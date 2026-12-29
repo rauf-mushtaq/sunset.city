@@ -8,7 +8,7 @@ export { leafGeom, plant, plantMesh, LEAF_GREENS };
 import { mergeGeoms, mergeGeomsUV } from './geom.js';
 import { VISIT_PLANS, sofa, rug, pendant, tree } from './rooms-visit.js';
 import { SHOP_PLANS } from './rooms-shops.js';
-import { gondola, shelves, fridge as realFridge, till, safe, posters, chair, stool, table, roundTable, lowTable, desk, clutter, plant as pot, painting, paintingWide, copies, crown, crate, rack, stores, espresso, rail, dummy, slots, at } from './fittings.js';
+import { gondola, shelves, fridge as realFridge, till, safe, posters, chair, stool, table, roundTable, lowTable, desk, clutter, plant as pot, painting, paintingWide, copies, crown, crate, rack, stores, espresso, rail, dummy, slots, sign, at } from './fittings.js';
 import { single } from './furniture.js';
 import { jewels, notes, bars } from './jewels.js';
 import { GUN_MODELS } from './weapons.js';
@@ -86,7 +86,7 @@ export const PLANS = {
     // The counter across the back, two tills on it, the lit wall of the house behind it.
     R.slab('prop', -10, 34, 10, 35, 0, 1.1, wood, C(0x151317), true);
     for (const x of [-4, 4]) { till(R, x, 34.5, 1.1); R.item({ id: 'till' + x, type: 'till', x, z: 35.4, y: 1.15, r: 2.0, label: 'EMPTY THE TILL', dur: 2.0, value: 1500 + Math.round(rnd() * 1500), staff: true }); }
-    R.box('prop', -12, D - 0.12, 12, D, 0.9, 5.2, C(0x151317)); R.box('emit', -8, D - 0.14, 8, D - 0.12, 2.6, 4.2, C(0xf2d27a).multiplyScalar(1.6));
+    R.box('prop', -12, D - 0.12, 12, D, 0.9, 5.2, C(0x151317)); sign(R, 'FINE JEWELLERY', 0, 2.3, D - 0.12, 15, 2.0, 0, -1, { serif: true, bg: '#151317' }); for (const y of [2.2, 4.4]) R.box('emit', -8, D - 0.14, 8, D - 0.12, y, y + 0.05, C(0xf2d27a).multiplyScalar(1.8));
     // A lounge in each back corner: a rug, two sofas facing, a low table, a tree.
     for (const s of [-1, 1]) { const x = s * 19; rug(R, x - 3.2, 30.6, x + 3.2, 36.4, C(0x3a1420)); sofa(R, x, 31.6, 0, 3.0, C(0x2a1a22)); sofa(R, x, 35.4, Math.PI, 3.0, C(0x2a1a22)); R.put('brass_vase_01', x, 33.5, 0, { y: lowTable(R, x, 33.5, 1.6, 1.0, 'carved'), s: 0.8 }); R.put('vintage_grandfather_clock_01', s * 27.7, 34, -s * Math.PI / 2, { solid: true }); tree(R, s * 25.5, 37.5, 4.2); }
     for (const x of [-3, 3]) { R.drum('prop', x, 1.6, 0.16, 0, 0.04, gold, false, 20); R.drum('prop', x, 1.6, 0.03, 0, 1.0, gold, true, 12); R.drum('prop', x, 1.6, 0.05, 0.96, 1.02, gold, false, 12); }                    // stanchions at the door
@@ -116,7 +116,7 @@ export const PLANS = {
       glassBox(R, x - 2.9, 13.9, x - 0.4, 14.1, 1.1, 2.6); glassBox(R, x + 0.4, 13.9, x + 2.9, 14.1, 1.1, 2.6);
       till(R, x, 14.1, 1.1, true); R.item({ id: 'drawer' + x, type: 'drawer', x, z: 15.1, y: 1.0, r: 1.6, label: 'EMPTY THE DRAWER', dur: 2.0, value: 3000 + Math.round(rnd() * 2600), staff: true });
     }
-    R.box('emit', -6, 14.45, 6, 14.5, 3.0, 3.6, C(0xf2d27a).multiplyScalar(1.9));
+    R.box('prop', -6, 14.45, 6, 14.55, 3.0, 3.9, C(0x0f3b2a)); sign(R, 'SUNSET CITY BANK', 0, 3.05, 14.45, 11.8, 0.8, 0, -1, { serif: true, bg: '#0f3b2a' });
     for (let q = 0; q < 6; q++) R.drum('prop', -5 + q * 2, 10.5, 0.07, 0, 0.95, gold, false, 8);
     for (let q = 0; q < 5; q++) R.box('prop', -5 + q * 2, 10.49, -3 + q * 2, 10.51, 0.84, 0.9, C(0x6a1420)); for (let q = 0; q < 6; q++) R.drum('prop', -5 + q * 2, 10.5, 0.17, 0, 0.03, gold, false, 20);          // (belts between the posts)
     for (const x of [-21, 21]) { const s = Math.sign(x); rug(R, x - 2.6, 2.6, x + 2.6, 10.4, C(0x2a4a3a)); sofa(R, x, 4.0, 0, 3.4, C(0x2a1a12)); sofa(R, x, 9.0, Math.PI, 3.4, C(0x2a1a12)); lowTable(R, x, 6.5, 1.6, 0.8, 'black'); painting(R, x < 0 ? 7 : 2, s * (W / 2 - 0.02), 3.2, 9.5, -s, 0, 1.6); }
@@ -252,7 +252,7 @@ export const PLANS = {
     till(R, 4.2, 2.45, 1.05, true); R.item({ id: 'till', type: 'till', x: 4.2, z: 1.5, y: 1.0, r: 1.8, label: 'EMPTY THE TILL', dur: 2.4, value: 800 + Math.round(rnd() * 900), staff: true });
     // The dispensary: a raised counter with glass over it, shelves of boxes behind, and the safe.
     R.slab('prop', 0.8, 8.2, 7.6, 9.0, 0, 1.15, C(0xf2f4f2), C(0x2a2e32), true); glassBox(R, 0.8, 8.5, 7.6, 8.6, 1.15, 2.2);
-    R.box('prop', 0.8, 8.0, 7.6, 8.2, 2.2, 2.6, green); R.box('emit', 3.2, 7.98, 5.2, 8.0, 2.28, 2.52, C(0x9dffb8).multiplyScalar(1.6));
+    R.box('prop', 0.8, 8.0, 7.6, 8.2, 2.2, 2.6, green); sign(R, 'PRESCRIPTIONS', 4.2, 2.23, 8.0, 3.2, 0.34, 0, -1, { fg: '#ffffff', bg: '#14713c' });
     shelves(R, 0.85, D - 0.4, 6.5, D - 0.02, 2.5, 0, -1, 'pharm'); shelves(R, W / 2 - 0.4, 9.2, W / 2 - 0.02, 10.6, 2.5, -1, 0, 'pharm');
     safe(R, 6.6, 10.8, 7.7, 11.9, 1.4);
     R.item({ id: 'safe', type: 'safe', x: 7.0, z: 10.2, y: 0.7, r: 1.6, label: 'OPEN THE DRUG SAFE', dur: 8, value: 5000 + Math.round(rnd() * 4000), loud: false, obj: null });
@@ -732,7 +732,7 @@ PLANS.gym = function (R, v, rnd) {
   counter(-17, 2.4, -9, 3.2, 1.1); R.box('prop', -17, 2.36, -9, 2.4, 0.04, 0.1, C(0x101113));
   till(R, -13, 2.8, 1.1, true); till(R, -10.4, 2.8, 1.1, true);
   R.box('wall', -19, 5.6, -7, 5.8, 0, M - 0.3, C(0x2a2b2f), true); for (let x = -18.9; x < -7.1; x += 0.16) R.box('wood', x, 5.52, x + 0.09, 5.6, 0, M - 0.3, oak);
-  R.box('prop', -15, 5.48, -11, 5.52, 1.6, 2.6, C(0x111113)); R.box('emit', -14.8, 5.47, -11.2, 5.48, 1.75, 2.45, ACC.clone().multiplyScalar(1.5));
+  R.box('prop', -15, 5.48, -11, 5.52, 1.6, 2.6, C(0x111113)); sign(R, 'IRON CITY GYM', -13, 1.68, 5.48, 3.8, 0.84, 0, -1, { fg: '#ffd23a', bg: '#111113' });
   R.item({ id: 'desk', type: 'desk', x: -13, z: 1.9, y: 1.0, r: 2.0, label: 'MEMBERSHIP', dur: 0 }); R.spot('staff', -13, 4.0, Math.PI);
   counter(9, 3, 17, 3.7, 1.08); R.slab('prop', 9, 7.6, 17, 8.4, 0, 0.92, C(0x2a2b2f), stone);
   for (const y of [1.5, 1.95]) { R.box('wood', 9, 8.2, 17, 8.4, y, y + 0.04, oak); for (let x = 9.1; x < 16.9; x += 0.17) if ((x * 13 | 0) % 4) R.box('prop', x, 8.25, x + 0.08, 8.35, y + 0.04, y + 0.04 + 0.18 + ((x * 7 | 0) % 3) * 0.04, C([0x2f6f3a, 0xc9a24a, 0x8a2a26, 0xe8e2d0, 0x3a5a8a][(x * 11 | 0) % 5])); }
@@ -901,12 +901,12 @@ PLANS.police = function (R, v, rnd) {
   // ---- The lobby: the front desk behind glass, a bench, a notice board, posters.
   R.slab('prop', -2.8, 3.3, 2.8, 4.1, 0, 1.08, navy, C(0xd8d4c8)); glassBox(R, -2.8, 3.62, 2.8, 3.7, 1.08, 2.35); R.box('metal', -2.85, 3.6, 2.85, 3.72, 2.35, 2.42, steel);
   R.box('metal', -0.35, 3.58, 0.35, 3.74, 1.08, 1.12, steel);                                                                    // (the slot under the glass)
-  till(R, -1.3, 3.92, 1.08, true); R.put('desk_lamp_arm_01', 2.3, 3.9, 2.6, { y: 1.08, s: 0.55 }); R.put('binder_notebook', 1.3, 3.92, 0.1, { y: 1.08, s: 0.7 }); R.put('clipboard', -2.2, 3.9, 0.4, { y: 1.08 }); for (const x of [-7.3, -6.1, -4.9]) R.put('drawer_cabinet', x, 5.32, Math.PI, { solid: true }); desk(R, 5.9, 3.2, Math.PI, screen); R.put('metal_trash_can', 3.8, 0.55, 0, { solid: true }); R.put('Megaphone_01', -6.1, 5.3, 2.8, { y: 1.88 }); R.put('cardboard_box_01', -4.9, 5.3, 0.1, { y: 1.88 });
+  till(R, -1.3, 3.92, 1.08, true); R.put('desk_lamp_arm_01', 2.3, 3.9, 2.6, { y: 1.08, s: 0.55 }); R.put('binder_notebook', 1.3, 3.92, 0.1, { y: 1.08, s: 0.7 }); R.put('clipboard', -2.2, 3.9, 0.4, { y: 1.08 }); for (const x of [-7.3, -6.1, -4.9]) R.put('drawer_cabinet', x, 5.32, Math.PI, { solid: true }); desk(R, 5.9, 3.2, Math.PI, screen); R.put('metal_trash_can', 3.8, 0.55, 0, { solid: true }); R.put('Megaphone_01', -6.1, 5.3, 2.8, { y: 1.765 }); R.put('cardboard_box_01', -4.9, 5.3, 0.1, { y: 1.765 });
   R.item({ id: 'desk', type: 'desk', x: 0, z: 2.75, y: 1.1, r: 1.7, label: 'FRONT DESK', dur: 0 });
   R.slab('prop', -7.65, 1.0, -7.05, 4.4, 0, 0.46, C(0x2b3a52), C(0x3a4a66));                                                       // the bench
   R.box('prop', -7.99, 1.3, -7.96, 3.9, 1.25, 2.3, C(0x8a6a3a)); for (let k = 0; k < 7; k++) { const z = 1.45 + k * 0.34 + rnd() * 0.05, y = 1.4 + (k % 2) * 0.42; R.box('prop', -7.96, z, -7.95, z + 0.22, y, y + 0.3, C(k % 3 ? 0xf2f0e8 : 0xf4e27a)); }
   for (let k = 0; k < 3; k++) { const z = 1.6 + k * 1.1; R.box('prop', 7.95, z, 7.99, z + 0.62, 1.35, 2.2, C(0xf4f1e6)); R.box('prop', 7.94, z + 0.08, 7.95, z + 0.54, 1.75, 2.1, C(0x3a3d44)); R.box('prop', 7.94, z + 0.06, 7.95, z + 0.56, 1.42, 1.52, C(0xb0121a)); }      // WANTED posters
-  R.box('prop', -0.75, 5.5, 0.75, 5.55, 2.0, 2.85, navy); R.box('emit', -0.6, 5.48, 0.6, 5.5, 2.1, 2.75, C(0x6f9cff).multiplyScalar(1.1));                 // the force's crest, lit
+  R.box('prop', -0.75, 5.5, 0.75, 5.55, 2.0, 2.85, navy); sign(R, 'POLICE', 0, 2.05, 5.5, 1.4, 0.75, 0, -1, { fg: '#e6eeff', bg: '#1d3a78', k: 1.1 });                 // the force's crest, lit
   R.spot('sergeant', 0.6, 4.75, Math.PI); R.spot('visitor', -6.6, 3.0, -Math.PI / 2);
   // ---- The partition, and the custody door in it (locked: it opens when you are let out).
   R.box('wall', -W / 2, 5.6, 4.6, 5.85, 0, H, cream, true); R.box('wall', 5.8, 5.6, W / 2, 5.85, 0, H, cream, true); R.box('wall', 4.6, 5.6, 5.8, 5.85, 2.3, H, cream);

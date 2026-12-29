@@ -457,15 +457,15 @@ function softRect(out, x0, z0, x1, z1, y, m, a, rgb, inward = false) {
   if (!inward) out.idx.push(base, base + 1, base + 2, base, base + 2, base + 3);
   for (let k = 0; k < 4; k++) { const k2 = (k + 1) % 4; out.idx.push(base + k, base + k2, base + 4 + k2, base + k, base + 4 + k2, base + 4 + k); }
 }
-function softMeshes(R, mats) {
+function softMeshes(R, mats, real) {          // (real: the sun and the lamps light the floor themselves)
   const sh = { pos: [], col: [], idx: [] }, gl = { pos: [], col: [], idx: [] }, y = R.oy + 0.012, b = R.bounds, m = [];
   for (const q of R.boxes) { const h = q.y1 - q.y0; if (q.y0 > R.oy + 0.2 || h < 0.3 || q.dead) continue; softRect(sh, q.x0 - 0.03, q.z0 - 0.03, q.x1 + 0.03, q.z1 + 0.03, y, Math.min(0.5, 0.18 + 0.2 * h), 0.3 + 0.2 * Math.min(h, 1.5) / 1.5, [0.02, 0.015, 0.01]); }
   for (const c of R.circs) softRect(sh, c.x - c.r, c.z - c.r, c.x + c.r, c.z + c.r, y, 0.3, 0.4, [0.02, 0.015, 0.01]);
   softRect(sh, b.x0, b.z0, b.x1, b.z1, y, 0.9, 0.38, [0.02, 0.015, 0.01], true);                                                              // the foot of every wall is a little darker
   softRect(sh, b.x0, b.z0, b.x1, b.z1, b.y1 - 0.012, 0.8, 0.3, [0.02, 0.015, 0.01], true);                                                    // and so are the corners of the ceiling
-  // Daylight through the door, lying on the floor and spreading as it goes in.
-  { const i0 = gl.pos.length / 3, x = R.ox, z = R.oz, yy = R.oy + 0.016, L = 3.4; for (const [px, pz, a] of [[x - 1.1, z + 0.08, 0.32], [x + 1.1, z + 0.08, 0.32], [x + 2.4, z + L, 0], [x - 2.4, z + L, 0]]) { gl.pos.push(px, yy, pz); gl.col.push(0.78, 0.9, 1.0, a); } gl.idx.push(i0, i0 + 1, i0 + 2, i0, i0 + 2, i0 + 3); }
-  for (const l of R.lights) softRect(gl, l.x - 0.4, l.z - 0.4, l.x + 0.4, l.z + 0.4, R.oy + 0.02, 1.7, 0.12 * l.k, [1.0, 0.86, 0.6]);                // a pool of warm light under each lamp
+  // Daylight through the door, lying on the floor and spreading as it goes in (where no real sun shines in).
+  if (!real) { const i0 = gl.pos.length / 3, x = R.ox, z = R.oz, yy = R.oy + 0.016, L = 3.4; for (const [px, pz, a] of [[x - 1.1, z + 0.08, 0.32], [x + 1.1, z + 0.08, 0.32], [x + 2.4, z + L, 0], [x - 2.4, z + L, 0]]) { gl.pos.push(px, yy, pz); gl.col.push(0.78, 0.9, 1.0, a); } gl.idx.push(i0, i0 + 1, i0 + 2, i0, i0 + 2, i0 + 3); }
+  if (!real) for (const l of R.lights) softRect(gl, l.x - 0.4, l.z - 0.4, l.x + 0.4, l.z + 0.4, R.oy + 0.02, 1.7, 0.12 * l.k, [1.0, 0.86, 0.6]);                // a pool of warm light under each lamp
   for (const [d, mat] of [[sh, mats.shade], [gl, mats.glow]]) {
     if (!d.idx.length) continue; const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(d.pos, 3)); g.setAttribute('color', new THREE.Float32BufferAttribute(d.col, 4)); g.setIndex(d.idx);
     const mesh = new THREE.Mesh(g, mat); mesh.frustumCulled = false; mesh.renderOrder = 2; m.push(mesh);
@@ -559,7 +559,7 @@ export class Interior {
       mesh.receiveShadow = k !== 'emit' && k !== 'view'; mesh.castShadow = k === 'prop' || k === 'metal' || k === 'wood'; g.add(mesh);
     }
     for (const o of R.loose) { o.traverse(m => { if (m.isMesh && m.material !== this.mats.glass) { m.receiveShadow = true; if (m.castShadow === false && !m.material.transparent && !m.userData.noShadow) m.castShadow = true; } }); g.add(o); }
-    for (const m of softMeshes(R, this.mats)) g.add(m);
+    for (const m of softMeshes(R, this.mats, !!this.sun)) g.add(m);
     if (this.sun) { const m = this.sun.build(R); if (m) g.add(m); }
     this.full = placeKit(R, g, () => this.group === g, () => { if (this.key) this.key.shadow.needsUpdate = true; });
     this.dust = makeDust(R); g.add(this.dust.points);
