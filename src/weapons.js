@@ -176,6 +176,7 @@ function makeGrenade() {
 }
 
 // A gun for someone else to hold (the police officers): 'pistol' or 'smg', without the silencer.
+export const GUN_MODELS = { pistol: () => makePistol(false), smg: () => makeSMG(false), shotgun: makeShotgun, launcher: makeLauncher, knife: makeKnife, revolver: makeRevolver, rifle: makeRifle, sniper: makeSniper };          // (for the gun shop's racks)
 export function makeGun(kind) { return kind === 'smg' ? makeSMG(false) : makePistol(false); }
 // Put a gun in a walker's hand once its pose is final: where the arms' IK put the palm, drawn to the real hand, pointing the way the aim frame says.
 // While reloading (W.reload, W.kind), the empty magazine is dropped and the new one (or a shell, or a rocket) is in the left hand: see person.js reloadKeys.

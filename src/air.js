@@ -24,16 +24,16 @@ export const AIRLAMPS = {
 };
 export class AirPass extends Pass {
   constructor(camera) {
-    super(); this.camera = camera; this.needsSwap = false; this.maps = []; this.vp = new THREE.Matrix4(); this.sunOn = !TOD.night;
+    super(); this.camera = camera; this.needsSwap = false; this.maps = []; this.vp = new THREE.Matrix4(); this.sunOn = !TOD.night; this.inside = null;
     const rt = () => new THREE.WebGLRenderTarget(4, 4, { type: THREE.HalfFloatType, depthBuffer: false }); this.a = rt(); this.b = rt(); this.texture = this.b.texture;
-    const A = TOD.air || {}, sun = new THREE.Color(TOD.sunColor).multiplyScalar(TOD.sunI * (A.sun ?? 0.0006));
+    const A = TOD.air || {}, sun = new THREE.Color(TOD.sunColor).multiplyScalar(TOD.sunI * (A.sun ?? 0.0006)); this.street = sun; this.toSun = LIGHT_DIR.clone().normalize();
     this.mat = new THREE.ShaderMaterial({
       uniforms: { tDepth: { value: null }, uInv: { value: new THREE.Matrix4() }, uCam: { value: new THREE.Vector3() }, uFwd: { value: new THREE.Vector3() }, tS0: { value: null }, tS1: { value: null }, tS2: { value: null }, uM: { value: [new THREE.Matrix4(), new THREE.Matrix4(), new THREE.Matrix4()] }, uB: { value: new THREE.Vector3(1, 0, 0) },
-        uSun: { value: sun }, uDir: { value: LIGHT_DIR.clone().normalize() }, uSunOn: { value: 1 }, uLN: { value: 0 }, uLP: { value: Array.from({ length: LAMPS }, () => new THREE.Vector4()) }, uLC: { value: Array.from({ length: LAMPS }, () => new THREE.Vector4()) }, uLD: { value: Array.from({ length: LAMPS }, () => new THREE.Vector3()) } },
+        uSun: { value: sun }, uDir: { value: LIGHT_DIR.clone().normalize() }, uSunOn: { value: 1 }, uY: { value: 0 }, uLN: { value: 0 }, uLP: { value: Array.from({ length: LAMPS }, () => new THREE.Vector4()) }, uLC: { value: Array.from({ length: LAMPS }, () => new THREE.Vector4()) }, uLD: { value: Array.from({ length: LAMPS }, () => new THREE.Vector3()) } },
       vertexShader: VERT, depthTest: false, depthWrite: false,
       fragmentShader: `
         #include <packing>
-        uniform sampler2D tDepth, tS0, tS1, tS2; uniform mat4 uInv, uM[3]; uniform vec3 uCam, uFwd, uSun, uDir, uB; uniform float uSunOn; uniform int uLN; uniform vec4 uLP[${LAMPS}], uLC[${LAMPS}]; uniform vec3 uLD[${LAMPS}]; varying vec2 vUv;
+        uniform sampler2D tDepth, tS0, tS1, tS2; uniform mat4 uInv, uM[3]; uniform vec3 uCam, uFwd, uSun, uDir, uB; uniform float uSunOn, uY; uniform int uLN; uniform vec4 uLP[${LAMPS}], uLC[${LAMPS}]; uniform vec3 uLD[${LAMPS}]; varying vec2 vUv;
         float lit(sampler2D m, mat4 M, vec3 p) { vec3 c = (M * vec4(p, 1.0)).xyz; if (min(c.x, c.y) < 0.0 || max(c.x, c.y) > 1.0) return 1.0; return step(c.z - 0.0004, unpackRGBAToDepth(textureLod(m, c.xy, 0.0))); }
         void main() {
           float d = texture2D(tDepth, vUv).r; vec4 w = uInv * vec4(vUv * 2.0 - 1.0, d * 2.0 - 1.0, 1.0); vec3 r = w.xyz / w.w - uCam; float D = length(r); r /= D; float lin = D * dot(r, uFwd); vec3 acc = vec3(0.0);
@@ -42,7 +42,7 @@ export class AirPass extends Pass {
             for (int i = 0; i < ${STEPS}; i++) {
               float f = (float(i) + j) / ${STEPS}.0, t = L * f * sqrt(f), z = t * cz; vec3 p = uCam + r * t; float v;
               if (z < uB.x) v = lit(tS0, uM[0], p); else if (z < uB.y) v = lit(tS1, uM[1], p); else if (z < uB.z) v = lit(tS2, uM[2], p); else v = 0.6;
-              s += v * (t - pf) * exp(-max(p.y, 0.0) * 0.018); pf = t;
+              s += v * (t - pf) * exp(-max(p.y - uY, 0.0) * 0.018); pf = t;
             }
             float c = dot(r, uDir), g = 0.72, ph = 0.25 + 0.75 * (1.0 - g * g) / pow(1.0 + g * g - 2.0 * g * c, 1.5) * 0.28;
             acc = uSun * s * ph;
@@ -69,13 +69,14 @@ export class AirPass extends Pass {
     this.q1 = new FullScreenQuad(this.mat); this.q2 = new FullScreenQuad(this.sm);
   }
   setSize(w, h) { for (const t of [this.a, this.b]) t.setSize(Math.max(2, Math.ceil(w / SCALE)), Math.max(2, Math.ceil(h / SCALE))); }
+  // (inside: in a room, the sun through its windows, roomlight.js; null out of doors)
   // The sun's shadow maps: the lights (nearest first) and how far from the camera each reaches.
   sun(lights, reach) { this.lights = lights; this.reach = reach; }
   render(renderer, writeBuffer, readBuffer) {
-    const U = this.mat.uniforms, cam = this.camera, L = this.lights || []; U.tDepth.value = readBuffer.depthTexture; if (!readBuffer.depthTexture) return;
+    const U = this.mat.uniforms, cam = this.camera, I = this.inside, L = (I || this).lights || []; U.uSun.value = I ? I.color : this.street; U.uDir.value = I ? I.dir : this.toSun; U.uY.value = I ? I.y : 0; U.tDepth.value = readBuffer.depthTexture; if (!readBuffer.depthTexture) return;
     U.uInv.value.copy(this.vp.multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse)).invert(); cam.getWorldPosition(U.uCam.value); cam.getWorldDirection(U.uFwd.value);
     const ok = this.sunOn && L.length && L.every(l => l.shadow.map); U.uSunOn.value = ok ? 1 : 0;
-    if (ok) { for (let i = 0; i < 3; i++) { const l = L[Math.min(i, L.length - 1)]; U['tS' + i].value = l.shadow.map.texture; U.uM.value[i].copy(l.shadow.matrix); } const r = this.reach(); U.uB.value.set(r[0] || 0, r[1] || 0, r[2] || 0); }
+    if (ok) { for (let i = 0; i < 3; i++) { const l = L[Math.min(i, L.length - 1)]; U['tS' + i].value = l.shadow.map.texture; U.uM.value[i].copy(l.shadow.matrix); } const r = (I || this).reach(); U.uB.value.set(r[0] || 0, r[1] || 0, r[2] || 0); }
     const A = AIRLAMPS, use = A.list.slice(0, A.n).sort((p, q) => q.k - p.k); U.uLN.value = Math.min(LAMPS, use.length);
     for (let i = 0; i < U.uLN.value; i++) { const o = use[i]; U.uLP.value[i].set(o.x, o.y, o.z, o.reach); U.uLC.value[i].set(o.r, o.g, o.b, o.cone); U.uLD.value[i].set(o.dx, o.dy, o.dz); }
     renderer.setRenderTarget(this.a); this.q1.render(renderer); renderer.setRenderTarget(this.b); this.q2.render(renderer);

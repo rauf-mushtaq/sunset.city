@@ -14,11 +14,18 @@ wallconcrete: "Concrete Wall 008" (concrete_wall_008) by Dario Barresi, Charlott
 wallstone: "Large Sandstone Blocks" (large_sandstone_blocks) by Rob Tuytel
 propgrain: "Leather White" (leather_white) by Rob Tuytel
 metalwear: "Blue Metal Plate" (blue_metal_plate) by Rob Tuytel
-in_vinyl: "Floor Tiles 08" (floor_tiles_08) by Rob Tuytel
+in_vinyl: "Granite Tile 03" (granite_tile_03) by Charlotte Baglioni
+in_terrazzo: "Terrazzo Tiles" (terrazzo_tiles) by Amal Kumar
+in_checker: "Floor Tiles 06" (floor_tiles_06) by Rob Tuytel
 in_marble: "Marble 01" (marble_01) by Rob Tuytel
 in_granite: "Granite Tile" (granite_tile) by Charlotte Baglioni
 in_rubber: "Rubber Tiles" (rubber_tiles) by Amal Kumar
 in_flags: "Floor Tiles 02" (floor_tiles_02) by Rob Tuytel
-in_ashlar: "White Sandstone Blocks 02" (white_sandstone_blocks_02) by Rob Tuytel
 in_slab: "Concrete Floor 02" (concrete_floor_02) by Rob Tuytel
+in_epoxy: "Painted Concrete 02" (painted_concrete_02) by Rob Tuytel
 in_oak: "Oak Wood Planks" (oak_wood_planks) by Dimitrios Savva
+in_parquet: "Herringbone Parquet" (herringbone_parquet) by Jenelle van Heerden, Sergej Majboroda
+in_laminate: "Laminate Floor 02" (laminate_floor_02) by Dario Barresi, Charlotte Baglioni
+in_plaster: "White Stucco" (white_stucco) by Amal Kumar
+in_brick: "White Sandstone Blocks 02" (white_sandstone_blocks_02) by Rob Tuytel
+in_woodgrain: "Oak Veneer 01" (oak_veneer_01) by Jenelle van Heerden

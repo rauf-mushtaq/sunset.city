@@ -9,6 +9,10 @@ import { scanProp } from './props.js';
 import { GB, circlePoly, mergeGeoms } from './geom.js';
 import { clamp, mulberry32 } from './util.js';
 import { attachSSR } from './ssr.js';
+import { attachMirror } from './mirror.js';
+import { roomEnv, viewMaterial, WindowSun } from './roomlight.js';
+import { SIZE, placeKit, restKit } from './furniture.js';
+import { posters, plant as pottedPlant } from './fittings.js';
 import { softLight } from './softshadow.js';
 import { CONTACT } from './walker.js';
 
@@ -118,8 +122,8 @@ const SURFACES = {
   // A suspended ceiling: tiles of 0.57 m with a grid between them and the pits of acoustic board.
   ceiling: () => surfaceTex(512, (u, v, x, y) => {
     const tu = (u * 7) % 1, tv = (v * 7) % 1, e = Math.min(tu, 1 - tu, tv, 1 - tv), grid = e < 0.018, pit = hash(x, y) > 0.97;
-    const g = grid ? 0.9 : 0.97 - (pit ? 0.05 : 0) + 0.02 * noise(u, v, 40); return [g * 244, g * 243, g * 238, grid ? 0.0 : 0.6 - (pit ? 0.06 : 0) + Math.min(0, e - 0.04) * 4, grid ? 0.5 : 0.95];
-  }, 0.8),
+    const g = grid ? 1 : 0.95 - (e < 0.03 ? 0.12 : 0) - (pit ? 0.06 : 0) + 0.02 * noise(u, v, 40); return [g * 244, g * 243, g * 238, grid ? 0.5 : 0.5 - (pit ? 0.06 : 0) + Math.min(0, e - 0.035) * 3, grid ? 0.45 : 0.95];
+  }, 0.6),
   // Bare concrete overhead (the gym's high ceiling, painted dark).
   concrete: () => surfaceTex(256, (u, v) => { const n = fbm(u, v, 7), g = 0.85 + 0.15 * n; return [g * 200, g * 200, g * 198, n, 0.9]; }, 1.5),
   // A police station's floor: concrete painted grey-green and sealed, worn paler where people walk, scuffed black by shoes, a saw cut every two metres.
@@ -134,35 +138,38 @@ const SURFACES = {
     const g = (joint ? 0.86 : 0.95 + 0.04 * hash(c, r)) - chip; return [g * 240, g * 238, g * 230, joint ? 0.05 : 0.5 + 0.35 * Math.max(0, round) - pits + 0.05 * fbm(u, v, 40), joint ? 0.7 : 0.55 + pits];
   }, 3),
 };
-// Each surface is drawn here, then the photo-scan of the real material takes its place when it has loaded (scans.js; those with one).
-const SCANNED = new Set(['vinyl', 'marble', 'granite', 'rubber', 'gymfloor', 'flags', 'ashlar', 'slab', 'showroom', 'oak', 'plaster', 'brick', 'concrete']);
-const POLISHED = new Set(['marble', 'granite', 'showroom']);          // (polished: the scan's colour and relief, but the drawn floor's mirror shine, not the scan's)
+// Each surface is drawn here, then the photo-scan of the real material takes its place when it has loaded (scans.js; those with one), at its real size:
+// how many metres one copy of the scan covers (tools/scans/textures.py).
+const SURF_M = { vinyl: 1.8, terrazzo: 2, checker: 3, marble: 1.5, granite: 2.3, showroom: 2.3, rubber: 1.6, gymfloor: 1.6, flags: 4, slab: 2, epoxy: 4, oak: 1.2, parquet: 3.4, laminate: 1.7, plaster: 2, ashlar: 1.5, brick: 2, concrete: 2.71, woodgrain: 1.2 };
+const LIKE = { checker: 'vinyl', parquet: 'oak', laminate: 'oak', woodgrain: 'oak' };          // (drawn as, until its scan comes)
 export function surface(name) {
   if (SURF[name]) return SURF[name];
-  const S = SURFACES[name](); if (!SCANNED.has(name)) return (SURF[name] = S);
-  return (SURF[name] = POLISHED.has(name) ? { ...scanSet({ map: S.map, normalMap: S.normalMap }, 'in_' + name), roughnessMap: S.roughnessMap } : scanSet(S, 'in_' + name));
+  const S = SURFACES[LIKE[name] || name](); if (!SURF_M[name]) return (SURF[name] = S);
+  SURF[name] = scanSet(S, 'in_' + name); for (const t of [S.map, S.normalMap, S.roughnessMap]) t.anisotropy = 8; return SURF[name];
 }
+// A surface laid on something whose texture coordinates run one unit to every m metres.
+function lay(name, m) { const S = surface(name), k = SCANS.on && SURF_M[name] ? m / SURF_M[name] : 1; for (const t of [S.map, S.normalMap, S.roughnessMap]) t.repeat.set(k, k); return S; }
 // Which surfaces a kind of place has: [floor, walls, ceiling], and how the floor shines.
 // (clearcoat: how much the floor shines, as the real thing does: a lacquered showroom or a polished stone banking hall a good deal, a shop's vinyl or an
-// oiled oak floor only a little, a warehouse's concrete hardly at all; cr: how blurred its reflections are)
+// oiled oak floor only a little, a warehouse's concrete hardly at all; cr: how blurred its reflections are; mir: how much of a mirror it is, mirror.js)
 const LOOK = {
-  petrol: ['vinyl', 'plaster', 'ceiling', { clearcoat: 0.12, cr: 0.35, rough: 1 }], shop: ['vinyl', 'plaster', 'ceiling', { clearcoat: 0.12, cr: 0.35, rough: 1 }],
-  jeweller: ['granite', 'plaster', 'ceiling', { clearcoat: 0.38, cr: 0.22, rough: 0.65 }], bank: ['marble', 'ashlar', 'plaster', { clearcoat: 0.4, cr: 0.22, rough: 0.65, glow: 0.25 }],
-  museum: ['oak', 'plaster', 'ceiling', { clearcoat: 0.15, cr: 0.4, rough: 0.9 }], gym: ['gymfloor', 'plaster', 'concrete', { clearcoat: 0.05, cr: 0.5, rough: 1 }],
-  police: ['epoxy', 'block', 'concrete', { clearcoat: 0.22, cr: 0.3, rough: 0.9 }],
-  liquor: ['vinyl', 'plaster', 'ceiling', { clearcoat: 0.12, cr: 0.35, rough: 1 }], electronics: ['epoxy', 'plaster', 'ceiling', { clearcoat: 0.25, cr: 0.3, rough: 0.8 }],
-  exchange: ['terrazzo', 'plaster', 'ceiling', { clearcoat: 0.35, cr: 0.25, rough: 0.7 }], clothes: ['oak', 'plaster', 'ceiling', { clearcoat: 0.15, cr: 0.4, rough: 0.9 }], guns: ['epoxy', 'block', 'ceiling', { clearcoat: 0.2, cr: 0.35, rough: 0.9 }], gallery: ['oak', 'plaster', 'ceiling', { clearcoat: 0.15, cr: 0.4, rough: 0.9 }],
+  petrol: ['vinyl', 'plaster', 'ceiling', { mir: 0.5, clearcoat: 0.12, cr: 0.35, rough: 1 }], shop: ['vinyl', 'plaster', 'ceiling', { mir: 0.5, clearcoat: 0.12, cr: 0.35, rough: 1 }],
+  jeweller: ['granite', 'plaster', 'plaster', { mir: 0.85, clearcoat: 0.38, cr: 0.22, rough: 1 }], bank: ['marble', 'ashlar', 'plaster', { mir: 0.85, clearcoat: 0.4, cr: 0.22, rough: 1, glow: 0.25 }],
+  museum: ['parquet', 'plaster', 'plaster', { mir: 0.22, clearcoat: 0.15, cr: 0.4, rough: 0.9 }], gym: ['gymfloor', 'plaster', 'concrete', { glow: 0.06, clearcoat: 0.05, cr: 0.5, rough: 1 }],
+  police: ['epoxy', 'block', 'concrete', { glow: 0.06, mir: 0.45, clearcoat: 0.22, cr: 0.3, rough: 0.9 }],
+  liquor: ['vinyl', 'plaster', 'ceiling', { mir: 0.5, clearcoat: 0.12, cr: 0.35, rough: 1 }], electronics: ['terrazzo', 'plaster', 'ceiling', { mir: 0.45, clearcoat: 0.25, cr: 0.3, rough: 0.8 }],
+  exchange: ['terrazzo', 'plaster', 'ceiling', { mir: 0.8, clearcoat: 0.35, cr: 0.25, rough: 1 }], clothes: ['laminate', 'plaster', 'ceiling', { mir: 0.22, clearcoat: 0.15, cr: 0.4, rough: 0.9 }], guns: ['epoxy', 'block', 'ceiling', { mir: 0.45, clearcoat: 0.2, cr: 0.35, rough: 0.9 }], gallery: ['laminate', 'plaster', 'ceiling', { mir: 0.22, clearcoat: 0.15, cr: 0.4, rough: 0.9 }],
   // The buildings you can walk into to look round (rooms-visit.js).
   // (glow: the light a white ceiling gets back from a bright room, which the room's few lamps, all below it, do not give it)
-  office: ['terrazzo', 'plaster', 'ceiling', { clearcoat: 0.35, cr: 0.25, rough: 0.6, glow: 0.45 }], flats: ['oak', 'plaster', 'plaster', { clearcoat: 0.15, cr: 0.4, rough: 0.85, glow: 0.4 }],
-  home: ['oak', 'plaster', 'plaster', { clearcoat: 0.15, cr: 0.4, rough: 0.85, glow: 0.38 }], store: ['vinyl', 'plaster', 'ceiling', { clearcoat: 0.15, cr: 0.35, rough: 0.95, glow: 0.42 }],
-  hotel: ['marble', 'plaster', 'plaster', { clearcoat: 0.4, cr: 0.22, rough: 0.6, glow: 0.32 }], cinema: ['carpet', 'plaster', 'concrete', { clearcoat: 0, rough: 1 }],
+  office: ['terrazzo', 'plaster', 'ceiling', { mir: 0.8, clearcoat: 0.35, cr: 0.25, rough: 1, glow: 0.45 }], flats: ['oak', 'plaster', 'plaster', { mir: 0.22, clearcoat: 0.15, cr: 0.4, rough: 0.85, glow: 0.4 }],
+  home: ['oak', 'plaster', 'plaster', { mir: 0.22, clearcoat: 0.15, cr: 0.4, rough: 0.85, glow: 0.38 }], store: ['vinyl', 'plaster', 'ceiling', { mir: 0.5, clearcoat: 0.15, cr: 0.35, rough: 0.95, glow: 0.42 }],
+  hotel: ['marble', 'plaster', 'plaster', { mir: 0.85, clearcoat: 0.4, cr: 0.22, rough: 1, glow: 0.32 }], cinema: ['carpet', 'plaster', 'concrete', { glow: 0.06, clearcoat: 0, rough: 1 }],
   church: ['flags', 'ashlar', 'ashlar', { clearcoat: 0.04, cr: 0.5, rough: 0.95, glow: 0.22 }], warehouse: ['slab', 'block', 'concrete', { clearcoat: 0.06, cr: 0.5, rough: 0.95, glow: 0.15 }],
-  dealer: ['showroom', 'plaster', 'ceiling', { clearcoat: 0.65, cr: 0.12, rough: 0.35, glow: 0.5 }],
+  dealer: ['showroom', 'plaster', 'ceiling', { mir: 1, clearcoat: 0.65, cr: 0.12, rough: 0.9, glow: 0.5 }],
   // The small businesses along the streets (rooms-shops.js).
-  diner: ['vinyl', 'plaster', 'ceiling', { clearcoat: 0.3, cr: 0.25, rough: 0.8, glow: 0.38 }], cafe: ['oak', 'brick', 'plaster', { clearcoat: 0.18, cr: 0.4, rough: 0.85, glow: 0.3 }],
-  laundry: ['vinyl', 'plaster', 'ceiling', { clearcoat: 0.2, cr: 0.3, rough: 0.9, glow: 0.45 }], bowling: ['carpet', 'block', 'concrete', { clearcoat: 0, rough: 1, glow: 0.05 }],
-  garage: ['epoxy', 'block', 'concrete', { clearcoat: 0.25, cr: 0.35, rough: 0.8, glow: 0.2 }], motel: ['carpet', 'plaster', 'ceiling', { clearcoat: 0, rough: 1, glow: 0.3 }],
+  diner: ['checker', 'plaster', 'ceiling', { mir: 0.5, clearcoat: 0.3, cr: 0.25, rough: 0.8, glow: 0.38 }], cafe: ['oak', 'brick', 'plaster', { mir: 0.22, clearcoat: 0.18, cr: 0.4, rough: 0.85, glow: 0.3 }],
+  laundry: ['vinyl', 'plaster', 'ceiling', { mir: 0.5, clearcoat: 0.2, cr: 0.3, rough: 0.9, glow: 0.45 }], bowling: ['carpet', 'block', 'concrete', { clearcoat: 0, rough: 1, glow: 0.05 }],
+  garage: ['epoxy', 'block', 'concrete', { mir: 0.45, clearcoat: 0.25, cr: 0.35, rough: 0.8, glow: 0.2 }], motel: ['carpet', 'plaster', 'ceiling', { clearcoat: 0, rough: 1, glow: 0.3 }],
 };
 export const TEX = {};
 // Shading that light gives a real room and a few lamps do not (no shader works it out from the room itself): the floor darker towards the walls, the walls
@@ -265,26 +272,50 @@ function scanFurniture(R) {
   }
 }
 
+const SHELF = ['goods', 'books', 'drinks', 'wines', 'pharm', 'parts', 'folded'];                      // (what can be on a shelf)
 // ---- A room under construction --------------------------------------------------------------------------------------------------------------------------
 // Everything is given in the room's own metres: the door is in the middle of the front wall (x = 0, z = 0) and the room runs back along +z.
 export const C = h => new THREE.Color(h);
 export class Room {
   constructor(kind, ox, oz) {
     this.kind = kind; this.ox = ox; this.oz = oz; this.oy = STAGE_Y;
-    this.gb = { floor: new GB(true), wall: new GB(true), ceil: new GB(true), prop: new GB(true), metal: new GB(true), emit: new GB(true), wood: new GB(true), turf: new GB(true), goods: new GB(true), books: new GB(true), screen: new GB(true), art: [] };      // (wood: oak boards and timber; turf: artificial grass; goods: packets on shelves; screen: a picture that glows)
-    this.boxes = []; this.circs = []; this.scanned = {}; this.items = []; this.spots = []; this.cams = []; this.lasers = []; this.loose = []; this.lights = [];
+    this.gb = { floor: new GB(true), wall: new GB(true), ceil: new GB(true), prop: new GB(true), metal: new GB(true), emit: new GB(true), wood: new GB(true), turf: new GB(true), goods: new GB(true), books: new GB(true), drinks: new GB(true), wines: new GB(true), pharm: new GB(true), parts: new GB(true), folded: new GB(true), screen: new GB(true), art: [] };      // (wood: oak boards and timber; turf: artificial grass; goods: packets on shelves; screen: a picture that glows)
+    this.boxes = []; this.circs = []; this.scanned = {}; this.kit = {}; this.windows = []; this.lamps = []; this.gb.view = new GB(true); this.items = []; this.spots = []; this.cams = []; this.lasers = []; this.loose = []; this.lights = [];
     this.W = 10; this.D = 8; this.H = 3; this.lift = 0;              // (lift: everything boxed or drummed in goes up by this much: furniture on a gallery)
   }
   // Boxes: x0, z0, x1, z1 across the floor, y0..y1 up. `solid` makes it a thing to walk round (and to be shot at).
   box(kind, x0, z0, x1, z1, y0, y1, col, solid = false) {
-    y0 += this.lift; y1 += this.lift;
+    y0 += this.lift; y1 += this.lift; if (kind === 'view') { if (x1 - x0 < z1 - z0) { x0 -= 0.012; x1 += 0.012; } else { z0 -= 0.012; z1 += 0.012; } }          // (just proud of the wall it is in)
     const m = Math.min(x1 - x0, z1 - z0, y1 - y0);
     if (BEVEL.has(kind) && m > 0.03) this.gb[kind].bevelBox(this.ox + x0, this.oz + z0, this.ox + x1, this.oz + z1, this.oy + y0, this.oy + y1, Math.min(0.018, m * 0.1), 1.2, col);      // (furniture: soft edges)
     else this.gb[kind].box(this.ox + x0, this.oz + z0, this.ox + x1, this.oz + z1, this.oy + y0, this.oy + y1, 1.2, col);
     if (solid) this.boxes.push({ x0: this.ox + x0, x1: this.ox + x1, z0: this.oz + z0, z1: this.oz + z1, y0: this.oy + y0, y1: this.oy + y1 });
   }
+  // A real piece of furniture (furniture.js), its middle at (x, z) and its foot at y, facing f (0: towards the back of the room, +z). o.s: how many times its own size (a number,
+  // or [wide, high, deep]); o.fit: [w, h, d] in metres (0: in proportion); o.col: a tint; o.solid: something to walk round. False if there are to be no scans: draw something.
+  put(name, x, z, f = 0, o = {}) {
+    const S = SIZE[name]; if (!S || !SCANS.on) return false; let s = o.s ?? 1;
+    if (o.fit) { const k = o.fit.map((m, i) => m ? m / S[i] : 0), one = Math.min(...k.filter(Boolean)); s = k.map(q => q || one); }
+    const [sx, sy, sz] = Array.isArray(s) ? s : [s, s, s], y = (o.y || 0) + this.lift; (this.kit[name] || (this.kit[name] = [])).push({ x: this.ox + x, y: this.oy + y, z: this.oz + z, f, s, col: o.col });
+    if (o.solid) {
+      const w = S[0] * sx / 2, d = S[2] * sz / 2, c = Math.abs(Math.cos(f)), n = Math.abs(Math.sin(f)), y0 = this.oy + y, y1 = y0 + S[1] * sy;
+      if (Math.min(c, n) < 0.1) { const hx = c > n ? w : d, hz = c > n ? d : w; this.boxes.push({ x0: this.ox + x - hx, x1: this.ox + x + hx, z0: this.oz + z - hz, z1: this.oz + z + hz, y0, y1 }); }
+      else this.circs.push({ x: this.ox + x, z: this.oz + z, r: Math.min(Math.max(w, d), Math.min(w, d) * 1.3), y0, y1 });
+    }
+    return true;
+  }
+  // A lamp the air glows round: cone: the cosine of half the angle it shines down in (-1: all round).
+  glow(x, y, z, col, reach = 3, cone = -1) { this.lamps.push({ x: this.ox + x, y: this.oy + this.lift + y, z: this.oz + z, c: col, reach, cone }); }
   // A box with a different colour on top (a counter with a worktop).
-  slab(kind, x0, z0, x1, z1, y0, y1, col, top, solid = true) { this.box(kind, x0, z0, x1, z1, y0, y1 - 0.05, col, solid); this.box(kind, x0 - 0.04, z0 - 0.04, x1 + 0.04, z1 + 0.04, y1 - 0.05, y1, top); }
+  // (one the height of a counter is joined like one: a dark foot set back, and framed panels along each face)
+  slab(kind, x0, z0, x1, z1, y0, y1, col, top, solid = true) {
+    const h = y1 - y0, W = x1 - x0, L = z1 - z0, joined = h > 0.7 && h < 1.3 && Math.max(W, L) > 0.8;
+    this.box(kind, x0, z0, x1, z1, y0 + (joined ? 0.09 : 0), y1 - 0.05, col, solid); this.box(kind, x0 - 0.04, z0 - 0.04, x1 + 0.04, z1 + 0.04, y1 - 0.05, y1, top); if (!joined) return;
+    this.box('prop', x0 + 0.05, z0 + 0.05, x1 - 0.05, z1 - 0.05, y0, y0 + 0.09, C(0x17181b)); const a = y0 + 0.09, b = y1 - 0.05, e = 0.012, w = 0.055, c2 = col.clone().multiplyScalar(1.12);
+    const face = (p, q, put) => { const n = Math.max(1, Math.round((q - p) / 0.95)); put(p, q, a, a + 0.07); put(p, q, b - 0.06, b); for (let k = 0; k <= n; k++) { const m = p + (q - p - w) * k / n; put(m, m + w, a + 0.07, b - 0.06); } };
+    if (W > 0.5) { face(x0, x1, (p, q, h0, h1) => this.box(kind, p, z0 - e, q, z0 + 0.004, h0, h1, c2)); face(x0, x1, (p, q, h0, h1) => this.box(kind, p, z1 - 0.004, q, z1 + e, h0, h1, c2)); }
+    if (L > 0.5) { face(z0, z1, (p, q, h0, h1) => this.box(kind, x0 - e, p, x0 + 0.004, q, h0, h1, c2)); face(z0, z1, (p, q, h0, h1) => this.box(kind, x1 - 0.004, p, x1 + e, q, h0, h1, c2)); }
+  }
   floor(x0, z0, x1, z1, col, s = 4) { this.gb.floor.flat(this.ox + x0, this.oz + z0, this.ox + x1, this.oz + z1, this.oy, s, col); }
   ceil(x0, z0, x1, z1, y, col) { this.gb.ceil.ceil(this.ox + x0, this.oz + z0, this.ox + x1, this.oz + z1, this.oy + y, 4, col); }
   // A round column or drum.
@@ -298,13 +329,13 @@ export class Room {
   panel(x, z, w, d, y, col = C(0xfff3dc), k = 3.2) { const c = col.clone().multiplyScalar(k); this.gb.emit.ceil(this.ox + x - w / 2, this.oz + z - d / 2, this.ox + x + w / 2, this.oz + z + d / 2, this.oy + y - 0.02, 1, c); }
   // The four walls, floor and ceiling of the room. The front wall has the way out: a glass door, bright with the day.
   shell(W, D, H, o) {
-    this.W = W; this.D = D; this.H = H; const t = 0.3, wall = o.wall ?? C(0xe8e2d6), trim = o.trim ?? C(0xb8aea0);
+    this.W = W; this.D = D; this.H = H; this.floorS = o.floorS ?? 2.4; const t = 0.3, wall = o.wall ?? C(0xe8e2d6), trim = o.trim ?? C(0xb8aea0);
     this.floor(-W / 2, 0, W / 2, D, o.floor ?? C(0xffffff), o.floorS ?? 2.4); this.ceil(-W / 2, 0, W / 2, D, H, o.ceil ?? C(0xf4f0e8));
     this.box('wall', -W / 2 - t, D, W / 2 + t, D + t, 0, H, wall);                                                   // the back
     this.box('wall', -W / 2 - t, -t, -W / 2, D + t, 0, H, wall); this.box('wall', W / 2, -t, W / 2 + t, D + t, 0, H, wall);          // the sides
     const dw = 1.1;                                                                                                   // the front, round the door
     this.box('wall', -W / 2 - t, -t, -dw, 0, 0, H, wall); this.box('wall', dw, -t, W / 2 + t, 0, 0, H, wall); this.box('wall', -dw, -t, dw, 0, 2.5, H, wall);
-    this.box('emit', -dw + 0.05, -0.05, dw - 0.05, -0.02, 0, 2.5, C(0xcfe6ff).multiplyScalar(2.6));                    // the daylight through the door
+    this.box('view', -dw + 0.05, -0.05, dw - 0.05, -0.02, 0, 2.5, C(0xffffff).multiplyScalar(2)); this.windows.push({ side: 'front', a0: -dw + 0.05, a1: dw - 0.05, y0: 0, y1: 2.5, door: true });          // the street through the door
     this.box('metal', -dw - 0.06, -0.08, -dw + 0.05, 0.1, 0, 2.55, C(0x2b2d30)); this.box('metal', dw - 0.05, -0.08, dw + 0.06, 0.1, 0, 2.55, C(0x2b2d30)); this.box('metal', -dw, -0.08, dw, 0.1, 2.5, 2.6, C(0x2b2d30));
     // Skirting and a picture rail all round, in the trim colour.
     this.box('prop', -W / 2, 0.02, -W / 2 + 0.04, D, 0, 0.14, trim); this.box('prop', W / 2 - 0.04, 0.02, W / 2, D, 0, 0.14, trim); this.box('prop', -W / 2, D - 0.04, W / 2, D, 0, 0.14, trim);
@@ -351,13 +382,18 @@ export class Room {
       if (zDir) this.block(lineA - 0.06, Math.min(z0, z1), lineA + 0.06, Math.max(z0, z1), 0, h1 + 1.1); else this.block(Math.min(x0, x1), lineA - 0.06, Math.max(x0, x1), lineA + 0.06, 0, h1 + 1.1);
     }
   }
-  // Goods on shelves: a face of packets (a texture of rows of them), x0..x1 or z0..z1 along a line, from y0 to y1, facing (fx, fz).
+  // Goods on shelves: what is on them (a picture of real things set out in rows, with its relief: tools/blender/shelves.py) from x0..x1 or z0..z1 along a line, y0 to y1, facing (fx, fz),
+  // and in front of it the shelves themselves, with a strip for the prices along the edge. kind: goods | drinks | wines | pharm | parts | folded | books.
   goods(x0, z0, x1, z1, y0, y1, fx, fz, kind = 'goods') {
-    const L = Math.hypot(x1 - x0, z1 - z0), U = [x1 - x0, 0, z1 - z0], V = [0, y1 - y0, 0], o = [this.ox + x0, this.oy + y0, this.oz + z0];
-    // (the quad faces along U x V: flip it if that is not the way asked)
-    const nx = U[1] * V[2] - U[2] * V[1], nz = U[0] * V[1] - U[1] * V[0], rows = Math.max(1, Math.round((y1 - y0) / 0.42)), u = L / 1.6;
-    if (nx * fx + nz * fz >= 0) this.gb[kind].quad(o, U, V, 0, 0, u, rows / 4, C(0xffffff));
-    else this.gb[kind].quad([this.ox + x1, this.oy + y0, this.oz + z1], [-U[0], 0, -U[2]], V, 0, 0, u, rows / 4, C(0xffffff));
+    const L = Math.hypot(x1 - x0, z1 - z0), U = [x1 - x0, 0, z1 - z0], V = [0, y1 - y0, 0], y = this.oy + this.lift + y0, o = [this.ox + x0, y, this.oz + z0];
+    // (the quad faces along U x V: flip it if that is not the way asked; and no two runs of shelves start at the same place in the picture)
+    const nx = U[1] * V[2] - U[2] * V[1], nz = U[0] * V[1] - U[1] * V[0], rows = Math.max(1, Math.round((y1 - y0) / 0.42)), u = L / 1.6, h = Math.abs(Math.sin(x0 * 12.9 + z0 * 78.2 + fx * 3.1 + fz * 5.7)) * 97, u0 = Math.floor(h % 8) / 8, v0 = Math.floor(h * 3.7 % 4) / 4;
+    if (nx * fx + nz * fz >= 0) this.gb[kind].quad(o, U, V, u0, v0, u0 + u, v0 + rows / 4, C(0xffffff));
+    else this.gb[kind].quad([this.ox + x1, y, this.oz + z1], [-U[0], 0, -U[2]], V, u0, v0, u0 + u, v0 + rows / 4, C(0xffffff));
+    if (!SCANS.on) return;
+    const wood = kind === 'wines' || kind === 'books' || kind === 'folded', mat = wood ? 'wood' : 'metal', col = C(wood ? (kind === 'wines' ? 0x6a4a30 : 0xb89468) : kind === 'parts' ? 0x7a8088 : 0xe2e5e8), d = 0.105, rh = (y1 - y0) / rows, xa = Math.min(x0, x1), xb = Math.max(x0, x1), za = Math.min(z0, z1), zb = Math.max(z0, z1);
+    const slab = (e0, e1, h0, h1, m, c) => this.box(m, xa + Math.min(fx * e0, fx * e1), za + Math.min(fz * e0, fz * e1), xb + Math.max(fx * e0, fx * e1), zb + Math.max(fz * e0, fz * e1), h0, h1, c);
+    for (let k = 0; k < rows; k++) { const h0 = y0 + k * rh; slab(0, d, h0 - 0.022, h0 + 0.002, mat, col); if (!wood && kind !== 'parts') slab(d, d + 0.006, h0 - 0.03, h0 + 0.006, 'prop', C(kind === 'pharm' ? 0x2a8a5a : 0xf2d24a)); }
   }
   spot(role, x, z, face = Math.PI, o = {}) { this.spots.push({ role, x: this.ox + x, z: this.oz + z, face, ...o }); }
 }
@@ -390,24 +426,26 @@ export function plantMesh(R) {
   m.castShadow = true; m.frustumCulled = false; R.loose.push(m); for (const g of R.plantLeaves) g.dispose(); R.plantLeaves = null;
 }
 // ---- Dressing every room: the finishing touches (a doormat, an exit sign, a clock, smoke detectors, plants, posters, a fire extinguisher) --------------------
+let exitTex = null;
+function exitSign(R, x, y, z) {
+  if (!exitTex) { const c = document.createElement('canvas'); c.width = 256; c.height = 84; const g = c.getContext('2d'); g.fillStyle = '#0b5a2c'; g.fillRect(0, 0, 256, 84); g.fillStyle = '#eafff0'; g.font = 'bold 62px Arial'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText('EXIT', 128, 45); exitTex = new THREE.CanvasTexture(c); exitTex.colorSpace = THREE.SRGBColorSpace; }
+  const m = new THREE.Mesh(new THREE.PlaneGeometry(0.6, 0.18), new THREE.MeshBasicMaterial({ map: exitTex, color: new THREE.Color(1.3, 1.3, 1.3) })); m.position.set(R.ox + x, R.oy + y, R.oz + z); return m;
+}
 function decorate(R, venue) {
   const rnd = mulberry32((venue.seed | 0) * 131 + 7), W = R.W, D = R.D, H = R.H, dark = C(0x1c1d20), white = C(0xf2f0e8);
   R.box('prop', -0.95, 0.12, 0.95, 0.9, 0, 0.014, C(0x26272b));                                                                            // the doormat
-  R.box('prop', -0.34, 0.0, 0.34, 0.07, H - 0.4, H - 0.2, dark); R.box('emit', -0.3, 0.07, 0.3, 0.09, H - 0.37, H - 0.23, C(0x5dff8a).multiplyScalar(2.2));   // the exit sign over the door
+  R.box('prop', -0.34, 0.0, 0.34, 0.07, H - 0.4, H - 0.2, dark); R.loose.push(exitSign(R, 0, H - 0.3, 0.075));   // the exit sign over the door
   const cx = W * 0.22, cy = Math.min(H - 0.55, 2.3), CD = venue.kind === 'police' ? 5.6 : D;                                                  // (a police station's is on the lobby's back wall, not in a cell)
+  if (!R.put('wall_clock', cx, CD - 0.005, Math.PI, { y: cy, s: 1.45 })) {
   R.box('prop', cx - 0.23, CD - 0.06, cx + 0.23, CD, cy - 0.23, cy + 0.23, dark); R.box('prop', cx - 0.2, CD - 0.075, cx + 0.2, CD - 0.06, cy - 0.2, cy + 0.2, white);   // a wall clock,
-  R.box('metal', cx - 0.012, CD - 0.085, cx + 0.012, CD - 0.075, cy, cy + 0.15, dark); R.box('metal', cx, CD - 0.085, cx + 0.1, CD - 0.075, cy - 0.012, cy + 0.012, dark);   // with its hands
+  R.box('metal', cx - 0.012, CD - 0.085, cx + 0.012, CD - 0.075, cy, cy + 0.15, dark); R.box('metal', cx, CD - 0.085, cx + 0.1, CD - 0.075, cy - 0.012, cy + 0.012, dark); }  // with its hands
   for (const [x, z] of [[-W / 4, D * 0.3], [W / 4, D * 0.3], [-W / 4, D * 0.72], [W / 4, D * 0.72]]) R.box('prop', x - 0.08, z - 0.08, x + 0.08, z + 0.08, H - 0.05, H, white);    // smoke detectors
   for (const x of [-W / 2 + 1.0, W / 2 - 1.0]) R.box('prop', x - 0.3, D * 0.5 - 0.3, x + 0.3, D * 0.5 + 0.3, H - 0.03, H, C(0xcfd2d4));                                         // air vents
   // Plants in the front corners.
-  for (const sx of [-1, 1]) plant(R, sx * (W / 2 - 0.45), 0.55, 1.3 + (sx > 0 ? 0.2 : 0));
+  for (const sx of [-1, 1]) pottedPlant(R, sx * (W / 2 - 0.45), 0.55, 1.3 + (sx > 0 ? 0.2 : 0), plant);
   // A fire extinguisher by the door (a red drum on a white plate), and, in the shops, posters on the walls.
-  R.box('prop', W / 2 - 0.03, 0.8, W / 2, 1.1, 0.6, 1.2, white); R.drum('prop', W / 2 - 0.12, 0.95, 0.07, 0.62, 1.12, C(0xc4302a), false, 10);
-  if (venue.kind === 'petrol' || venue.kind === 'shop') for (const sx of [-1, 1]) for (let k = 0; k < 3; k++) {
-    const z0 = 1.8 + k * (D - 3) / 3 + rnd() * 0.3, h = 0.9 + rnd() * 0.3, y0 = 1.25 + rnd() * 0.3, col = [0xd23a3a, 0x3a78d2, 0xe8c030, 0x3aa860, 0xe27a30][(rnd() * 5) | 0];
-    R.box('prop', sx * W / 2 - (sx > 0 ? 0.035 : -0.0), z0, sx * W / 2 + (sx > 0 ? 0 : 0.035), z0 + 0.7, y0, y0 + h, C(0xf2f0e8));
-    R.box('prop', sx * W / 2 - (sx > 0 ? 0.045 : -0.0), z0 + 0.05, sx * W / 2 + (sx > 0 ? 0 : 0.045), z0 + 0.65, y0 + 0.05, y0 + h - 0.05, C(col));
-  }
+  R.box('prop', W / 2 - 0.03, 0.8, W / 2, 1.1, 0.6, 1.2, white); if (!R.put('korean_fire_extinguisher_01', W / 2 - 0.2, 0.95, -Math.PI / 2, { y: 0.62, s: 0.9 })) R.drum('prop', W / 2 - 0.12, 0.95, 0.07, 0.62, 1.12, C(0xc4302a), false, 10);
+  if (venue.kind === 'petrol' || venue.kind === 'shop') posters(R, [-1, 1].flatMap(sx => [0, 1, 2].map(k => [sx * W / 2, 1.95, 2.15 + k * (D - 3) / 3 + rnd() * 0.3, -sx, 0])));
 }
 
 // ---- Soft things drawn flat: shadows, the corners of the room, daylight at the door and pools of light ------------------------------------------------------
@@ -461,10 +499,9 @@ export class Interior {
       emit: m(THREE.MeshBasicMaterial, { vertexColors: true }),
       wood: m(THREE.MeshPhysicalMaterial, { vertexColors: true, roughness: 0.62, clearcoat: 0.12, clearcoatRoughness: 0.45, envMapIntensity: 0.6 }),
       turf: m(THREE.MeshStandardMaterial, { map: TEX.turf, vertexColors: true, roughness: 1, envMapIntensity: 0.3 }),
-      goods: m(THREE.MeshStandardMaterial, { map: TEX.goods, vertexColors: true, roughness: 0.6, envMapIntensity: 0.7 }),
-      books: m(THREE.MeshStandardMaterial, { map: TEX.books, vertexColors: true, roughness: 0.75, envMapIntensity: 0.5 }),
+      ...Object.fromEntries(SHELF.map(k => [k, m(THREE.MeshStandardMaterial, { map: k === 'books' ? TEX.books : TEX.goods, vertexColors: true, roughness: k === 'books' ? 0.75 : 0.6, envMapIntensity: 0.7 })])),
       screen: m(THREE.MeshBasicMaterial, { map: TEX.film, vertexColors: true, toneMapped: false }),
-      glass: m(THREE.MeshPhysicalMaterial, { color: 0xd6ecf4, transparent: true, opacity: 0.2, roughness: 0.04, metalness: 0, envMapIntensity: 1.6, side: THREE.DoubleSide, depthWrite: false }),
+      glass: m(THREE.MeshPhysicalMaterial, { color: 0x000000, transparent: true, opacity: 1, roughness: 0.03, metalness: 0, envMapIntensity: 1.5, side: THREE.DoubleSide, depthWrite: false, blending: THREE.AdditiveBlending }),          // (clear: it adds what it reflects to what is behind it, and nothing else)
       gem: m(THREE.MeshStandardMaterial, { color: 0xffffff, roughness: 0.02, metalness: 0.2, emissive: 0x6688aa, emissiveIntensity: 0.5, envMapIntensity: 2.4 }),
     };
     // The furniture, the counters and the gym's machines: a scan's grain (leather, neutral grey) under each thing's own colour; the steel: the wear of a
@@ -477,7 +514,8 @@ export class Interior {
     attachSSR(this.mats.floor, { range: 22, rough: 0.35, view: 30 });
     // The room's own shading (roomAO, on all the light the surface sends back, its shine too): darker where the floor meets the walls, where the walls meet the ceiling and in the corners, as light is in a real room.
     this.aoU = { uAoBox: { value: new THREE.Vector4(0, 0, 0, 0) }, uAoY: { value: new THREE.Vector2(0, 0) } };
-    for (const k of ['floor', 'wall', 'ceil']) roomAO(this.mats[k], this.aoU);                              // (a polished floor shows the lights, the counters and the people)
+    for (const k of ['floor', 'wall', 'ceil']) roomAO(this.mats[k], this.aoU);
+    attachMirror(this.mats.floor, 'vAoW'); this.mats.view = viewMaterial();                              // (a polished floor shows the lights, the counters and the people)
     // Soft shadows under furniture and along the walls, the daylight spilling in at the door and the pools of light under the lamps (drawn with a transparency of their own at every corner).
     this.mats.shade = new THREE.MeshBasicMaterial({ vertexColors: true, transparent: true, depthWrite: false, side: THREE.DoubleSide });
     this.mats.glow = new THREE.MeshBasicMaterial({ vertexColors: true, transparent: true, depthWrite: false, side: THREE.DoubleSide, blending: THREE.AdditiveBlending });
@@ -490,7 +528,8 @@ export class Interior {
       K.shadow.mapSize.set(env.shadows >= 2 ? 2048 : 1024, env.shadows >= 2 ? 2048 : 1024); K.shadow.bias = -0.0004; K.shadow.normalBias = 0.03; K.shadow.radius = 4;
       env.scene.add(K); env.scene.add(K.target);
     }
-    this.env0 = null; this.saved = null; this.fade = 0;
+    if (env.shadows) this.sun = new WindowSun(env.scene, env.shadows >= 2);
+    this.env0 = null; this.saved = null; this.fade = 0; this.mir = 0;
   }
   get ready() { return !!this.room; }
   // The room's own reflections: a plain bright room, put through the same filter the sky is.
@@ -502,25 +541,34 @@ export class Interior {
     const w = new THREE.Mesh(new THREE.BoxGeometry(0.2, 4, 10), new THREE.MeshBasicMaterial({ color: new THREE.Color(0.8, 0.9, 1).multiplyScalar(4) })); w.position.set(-9.8, 1.5, 0); s.add(w);
     const pm = new THREE.PMREMGenerator(r); this.roomEnv = pm.fromScene(s, 0.03).texture; pm.dispose(); box.geometry.dispose(); return this.roomEnv;
   }
+  // The pictures of what is on the shelves (a fridge's are lit from inside), the first time a room with them is built; off the graphics card when it is left (dispose).
+  stock(k) {
+    const m = this.mats[k]; if (!SCANS.on || m.userData.real) return; m.userData.real = true;
+    const f = '../rooms/shelf_' + k; m.map = scanTex(f + '_diff.webp'); m.normalMap = scanTex(f + '_nor.webp', false, '#8080ff'); m.roughnessMap = scanTex(f + '_rough.webp', false); m.roughness = 1; for (const t of [m.map, m.normalMap]) t.anisotropy = 8;
+    if (k === 'drinks') { m.emissive.set(0xffffff); m.emissiveMap = m.map; m.emissiveIntensity = 0.55; } m.needsUpdate = true;
+  }
   // Builds the room for a venue ({ kind, x, z, seed }) at the stage above its door.
   build(venue, plan) {
     this.dispose();
     const R = new Room(venue.kind, Math.round(venue.x), Math.round(venue.z)); R.mats = this.mats; R.art = [TEX.art0, TEX.art1, TEX.art2, TEX.art3]; plan(R, venue); decorate(R, venue); plantMesh(R); scanFurniture(R); this.room = R;
     const g = new THREE.Group(); g.visible = false;
-    if (R.gb.wood.count && !this.mats.wood.map) { const O = surface('oak'), wm = this.mats.wood; wm.map = O.map; wm.normalMap = O.normalMap; wm.roughnessMap = O.roughnessMap; wm.needsUpdate = true; }
-    for (const k of ['floor', 'wall', 'ceil', 'prop', 'metal', 'emit', 'wood', 'turf', 'goods', 'books', 'screen']) {
+    if (R.gb.wood.count && !this.mats.wood.map) { const O = lay('woodgrain', 1.2), wm = this.mats.wood; wm.map = O.map; wm.normalMap = O.normalMap; wm.roughnessMap = O.roughnessMap; wm.needsUpdate = true; }
+    for (const k of SHELF) if (R.gb[k].count) this.stock(k);
+    for (const k of ['floor', 'wall', 'ceil', 'prop', 'metal', 'emit', 'wood', 'turf', ...SHELF, 'screen', 'view']) {
       const gb = R.gb[k]; if (!gb.count) continue; const mesh = new THREE.Mesh(gb.geometry(), this.mats[k]); mesh.frustumCulled = false;
-      mesh.receiveShadow = k !== 'emit'; mesh.castShadow = k === 'prop' || k === 'metal' || k === 'wood'; g.add(mesh);
+      mesh.receiveShadow = k !== 'emit' && k !== 'view'; mesh.castShadow = k === 'prop' || k === 'metal' || k === 'wood'; g.add(mesh);
     }
-    for (const o of R.loose) { o.traverse(m => { if (m.isMesh && m.material !== this.mats.glass) { m.receiveShadow = true; if (m.castShadow === false && !m.material.transparent) m.castShadow = true; } }); g.add(o); }
+    for (const o of R.loose) { o.traverse(m => { if (m.isMesh && m.material !== this.mats.glass) { m.receiveShadow = true; if (m.castShadow === false && !m.material.transparent && !m.userData.noShadow) m.castShadow = true; } }); g.add(o); }
     for (const m of softMeshes(R, this.mats)) g.add(m);
+    if (this.sun) { const m = this.sun.build(R); if (m) g.add(m); }
+    this.full = placeKit(R, g, () => this.group === g, () => { if (this.key) this.key.shadow.needsUpdate = true; });
     this.dust = makeDust(R); g.add(this.dust.points);
     g.traverse(o => o.layers.set(1)); this.env.scene.add(g); this.group = g; this.venue = venue;
     // The surfaces of this kind of place.
-    const look = LOOK[venue.kind] || LOOK.shop, F = surface(look[0]), Wl = surface(look[1]), Cl = surface(look[2]), fm = this.mats.floor;
-    fm.map = F.map; fm.normalMap = F.normalMap; fm.roughnessMap = F.roughnessMap; fm.roughness = look[3].rough; fm.clearcoat = look[3].clearcoat; fm.clearcoatRoughness = look[3].cr ?? 0.3; fm.normalScale.set(1, 1); fm.needsUpdate = true;
+    const look = LOOK[venue.kind] || LOOK.shop, F = lay(look[0], R.floorS || 2.4), Wl = lay(look[1], 1.2), Cl = lay(look[2], look[2] === look[1] ? 1.2 : 4), fm = this.mats.floor;
+    fm.map = F.map; fm.normalMap = F.normalMap; fm.roughnessMap = F.roughnessMap; fm.roughness = look[3].rough; fm.clearcoat = look[3].clearcoat; fm.clearcoatRoughness = look[3].cr ?? 0.3; fm.normalScale.set(1, 1); fm.ior = look[3].mir > 0.7 ? 1.75 : 1.5; this.mir = (look[3].mir || 0) / 1.5; fm.needsUpdate = true;
     const wm = this.mats.wall; wm.map = Wl.map; wm.normalMap = Wl.normalMap; wm.roughnessMap = Wl.roughnessMap; wm.roughness = 1; wm.needsUpdate = true;
-    const cm = this.mats.ceil; cm.map = Cl.map; cm.normalMap = Cl.normalMap; cm.roughnessMap = Cl.roughnessMap; cm.roughness = 1; cm.emissiveMap = Cl.map; cm.emissive.setScalar(1); cm.emissiveIntensity = look[3].glow || 0; cm.needsUpdate = true;
+    const cm = this.mats.ceil; cm.map = Cl.map; cm.normalMap = Cl.normalMap; cm.roughnessMap = Cl.roughnessMap; cm.roughness = 1; cm.emissiveMap = Cl.map; cm.emissive.setScalar(1); cm.emissiveIntensity = look[3].glow ?? 0.32; cm.needsUpdate = true;
     // Shadows: one light from overhead (a soft directional, square over the room) that casts them, with the room's other lamps filling in.
     if (this.key) {
       const b = R.bounds, cx = (b.x0 + b.x1) / 2, cz = (b.z0 + b.z1) / 2, half = Math.max(b.x1 - b.x0, b.z1 - b.z0) / 2 + 1, K = this.key, sc = K.shadow.camera;
@@ -533,9 +581,11 @@ export class Interior {
     }
     { const b = R.bounds; this.aoU.uAoBox.value.set(b.x0, b.x1, b.z0 - 0.08, b.z1); this.aoU.uAoY.value.set(b.y0, b.y1); }
     R.lights.forEach((l, i) => { const L = this.lights[i]; if (!L) return; L.position.set(l.x, l.y, l.z); L.color.set(l.col); L.intensity = 14 * l.k; L.distance = Math.max(R.W, R.D) * 1.3; });
+    if (this.key) { this.key.shadow.autoUpdate = this.sun.light.shadow.autoUpdate = false; this.key.shadow.needsUpdate = this.sun.light.shadow.needsUpdate = true; }
     return R;
   }
   dispose() {
+    if (this.room) { restKit(this.room); for (const k of SHELF) if (this.mats[k].userData.real) for (const t of ['map', 'normalMap', 'roughnessMap']) this.mats[k][t].dispose(); }
     if (this.group) { this.env.scene.remove(this.group); this.group.traverse(o => { if (o.geometry) o.geometry.dispose(); }); this.group = null; }
     this.room = null; this.dust = null;
   }
@@ -543,17 +593,23 @@ export class Interior {
   enter() {
     const { scene, camera, walker } = this.env, R = this.room;
     this.saved = { env: scene.environment, exposure: this.env.renderer.toneMappingExposure, layers: camera.layers.mask };
-    scene.environment = this.makeEnv(); camera.layers.set(1); this.group.visible = true; for (const L of this.lights) L.visible = true; if (this.key) this.key.visible = true;
+    if (this.env.view) this.env.view(this.venue);                                             // (the street as it is now, for the windows)
+    scene.environment = roomEnv(this.env.renderer, this.venue.kind, t => { if (this.active) scene.environment = t; }) || this.makeEnv(); camera.layers.set(1); this.group.visible = true; for (const L of this.lights) L.visible = true; if (this.key) this.key.visible = true; if (this.sun) this.sun.light.visible = this.sun.on;
     for (let i = R.lights.length; i < this.lights.length; i++) this.lights[i].intensity = 0;
     walker.interior = this; this.active = true; this.t = 0; CONTACT.in = true;
     walker.place(R.exit.x, R.exit.z + 1.0, 0); walker.y = STAGE_Y; this.floorY = STAGE_Y;
   }
   exit() {
     const { scene, camera, walker } = this.env;
-    scene.environment = this.saved.env; camera.layers.mask = this.saved.layers; this.group.visible = false; for (const L of this.lights) L.visible = false; if (this.key) this.key.visible = false;
+    scene.environment = this.saved.env; camera.layers.mask = this.saved.layers; this.group.visible = false; for (const L of this.lights) L.visible = false; if (this.key) this.key.visible = false; if (this.sun) this.sun.light.visible = false;
     walker.interior = null; this.active = false; CONTACT.in = false;
   }
-  update(dt) { this.t += dt; if (this.dust) this.dust.step(dt); }
+  // The air round the lamps (air.js), this frame.
+  airLamps(A) { for (const l of this.room.lamps) A.add(l.x, l.y, l.z, l.c.r * 0.012, l.c.g * 0.012, l.c.b * 0.012, l.reach, 0, -1, 0, l.cone); }
+  update(dt) {
+    this.t += dt; if (this.dust) this.dust.step(dt);
+    if (this.key) (this.turn = !this.turn) ? this.key.shadow.needsUpdate = true : this.sun.light.shadow.needsUpdate = this.sun.on;          // (the two lights that cast shadows take turns)
+  }
   // ---- What the walker and the camera ask of it ------------------------------------------------------------------------------------------------
   // The floor, or a raised deck (a boxing ring, a step of a staircase, a gallery). y (if given) is where the feet are: the highest deck under the point that is
   // no more than a step above them (so you walk up stairs, and under a gallery you stay on the floor).

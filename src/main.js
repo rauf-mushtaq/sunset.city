@@ -78,6 +78,9 @@ import { Officers } from './officers.js';
 import { Brawlers } from './brawl.js';
 import { Melee } from './melee.js';
 import { Interior } from './interior.js';
+import { roomCars } from './fittings.js';
+import { takeView } from './roomlight.js';
+import { fetchKind } from './furniture.js';
 import { planFor } from './rooms.js';
 import { Heist, wearBag } from './heist.js';
 import { StreetHostage } from './hostage.js';
@@ -388,7 +391,7 @@ async function build() {
   });
   arsenal.restore(settings.arsenal);                                                    // (the ammunition and grenades you had, bought ones included)
   walker.placeWeapon = w => arsenal.place(w);
-  interior = new Interior({ scene, camera, renderer, walker, audio, get hud() { return hud; }, shadows: Q.shadows ? (Q.shadow >= 2048 ? 2 : 1) : 0 });
+  interior = new Interior({ scene, camera, renderer, walker, audio, get hud() { return hud; }, shadows: Q.shadows ? (Q.shadow >= 2048 ? 2 : 1) : 0, view: v => takeView(renderer, scene, v, camera, groundAt(v.x, v.z).y, thinForView) });
   life = new Life({ settings, save, toast: (t, s) => hud.toast(t, s), audio, get gym() { return gym; }, get arsenal() { return arsenal; }, saveArsenal: () => { settings.arsenal = arsenal.snapshot(); save(); }, dress: () => dressAll(), canStripLegs: () => !walker.person || canStripLegs(walker.person) });          // (money, houses, drinks, what you wear: life.js)
   walker.onPerson = () => dressAll(); if (seated) seated.onPerson = () => dressAll(); dressAll();
   // The car radio (radio.js) and the sounds of the city (ambience.js).
@@ -451,6 +454,7 @@ async function build() {
     makeWalker: key => new Walker(scene, key, { lite: true }), dropWalker: w => { w.show(false); scene.remove(w.mesh); scene.remove(w.blob); },
     lend: kind => { const r = rides.list.find(q => q.kind === kind); if (r) r.stolen = true; },
   });
+  roomCars.make = (model, color) => { const md = traffic.models.find(m => m.name === model && m.near) || traffic.models.find(m => m.near && m.driver && m.driver.small); return md ? makeFleetCar(md, new THREE.Color(color), traffic.mats, null) : null; };          // (the cars up on a garage's lifts)
   car.reset(START.x, START.z, START.h);
   { const id = settings.myCar, g = settings.garage || {}; if (id && id !== STARTER && CAR_BY_ID[id] && g[id]) { await Promise.race([loadScan(id).catch(() => {}), new Promise(r => setTimeout(r, 15000))]); chooseCar(id, g[id].paint); } }      // (the car you bought last time: its real model first)
   scans.then(() => { const id = settings.myCar; if (id && garageCars.has(id) && !garageCars.get(id).userData.real && game.state === 'menu') chooseCar(id, (settings.garage[id] || {}).paint); });      // (in case it came after)
@@ -480,7 +484,7 @@ function setupProbe() {
   carMesh.visible = false; cam.position.set(car.x, carY + 0.9, car.z); withoutSSR(() => cam.update(renderer, scene)); carMesh.visible = true;
 }
 function updateProbe(pose) {
-  if (!probe) return;
+  if (!probe || game.inside) return;                                                          // (in a room there is nothing to see it in)
   if (probe.frame++ % (Q.probeEvery * (fpsGoal() > 100 ? 2 : 1))) return;          // (half as often when aiming above 100 frames a second)
   const { cam, rt } = probe;
   cam.position.set(pose.x, carY + 0.9, pose.z); cam.updateMatrixWorld(true);
@@ -1976,7 +1980,7 @@ function updatePrompt() {
     else if (game.onFoot && (game.climb || walker.gettingOut)) txt = '';                                     // (climbing, or getting in or out of the car: nothing to press)
     else if (game.onFoot && walker.roof) { const T = carToTake(); if (T) txt = promptFor(T); else { const w = wayDown(walker.roof, walker.x, walker.z); txt = w === 'ladder' ? 'CLIMB DOWN THE LADDER' : w === 'lift' ? 'TAKE THE LIFT DOWN' : w === 'stair' ? 'TAKE THE STAIRS DOWN' : ''; } }
     else if (game.onFoot && !nearCar() && ladderNear(walker.x, walker.z)) txt = 'CLIMB THE LADDER';
-    else if (game.onFoot) { if (nearCar()) txt = 'GET IN'; else { const v = venueNear(walker.x, walker.z, 3.6); if (v && VENUE_TYPES[v.kind]) txt = 'ENTER ' + VENUE_TYPES[v.kind].name; else { const T = carToTake(); if (T) txt = promptFor(T); else { const b = buildingNear(); if (b) txt = 'ENTER ' + VENUE_TYPES[b.kind].name; } } } }
+    else if (game.onFoot) { if (nearCar()) txt = 'GET IN'; else { const v = venueNear(walker.x, walker.z, 3.6); if (v && VENUE_TYPES[v.kind]) { fetchKind(v.kind); txt = 'ENTER ' + VENUE_TYPES[v.kind].name; } else { const T = carToTake(); if (T) txt = promptFor(T); else { const b = buildingNear(); if (b) { fetchKind(b.kind); txt = 'ENTER ' + VENUE_TYPES[b.kind].name; } } } } }
     else if (car.speed < 6.5) txt = 'GET OUT';
   }       // (leaveCar needs under 7 m/s)
   const el = $('prompt'); el.classList.toggle('hidden', !txt); if (txt && $('prompt-txt').textContent !== txt) $('prompt-txt').textContent = txt;
@@ -2145,7 +2149,7 @@ function tickBody(dt) {
   prof.mark('world');
   if (st === 'menu' && game.garage && walker.active) { walker.t += dt; walker.pose(dt); }          // the character idles beside the car in the Garage
   const alpha = st === 'paused' || st === 'map' ? 1 : acc / STEP;
-  if (beams) beams.begin(); AIRLAMPS.begin(camera); if (TOD.lampsOn && airPass && airPass.enabled) city.airLamps(AIRLAMPS, camera.position);
+  if (beams) beams.begin(); AIRLAMPS.begin(camera); if (walker.interior && airPass && airPass.enabled) interior.airLamps(AIRLAMPS); else if (TOD.lampsOn && airPass && airPass.enabled) city.airLamps(AIRLAMPS, camera.position);
   const pose = updateCarMesh(dt, alpha);
   if (seated && craft) { const show = !craft.ud.noRider; seated.show(show); if (show) seated.update(st === 'paused' || st === 'map' ? 0 : dt, { steer: (raw.foot && raw.foot.mx) || 0, w: craft.w, throttle: Math.max(0, (raw.foot && raw.foot.my) || 0), brake: 0 }); }
   else if (seated) { const show = !game.onFoot && st !== 'menu' && st !== 'loading' && game.camMode !== 2 && carMesh.visible; seated.show(show); if (show) seated.update(st === 'paused' || st === 'map' ? 0 : dt, { steer: car.steer / (car.s.steerMax || 0.6), w: car.w, throttle: car.throttle, brake: car.brakeIn }); }
@@ -2212,17 +2216,24 @@ function tickBody(dt) {
   if (composer) {
     const blur = clamp((car.speed - 35) / 55, 0, 1) * 0.8 + (car.nitroOn ? 0.5 : 0);
     grade.uniforms.uBlur.value = game.camMode <= 1 && st !== 'menu' ? blur * (motionPass && motionPass.enabled ? 0.3 : 1) : 0;
-    if (motionPass) { motionPass.enabled = motionGuard && settings.motion !== false && !walker.interior; if (motionPass.enabled) movers(dt, pose, foot); }
+    if (motionPass) { motionPass.enabled = motionGuard && settings.motion !== false; if (motionPass.enabled) movers(dt, pose, foot); }
     if (dofPass) { const px = foot ? walker.x : pose.x, py = foot ? walker.y + 1.0 : carY + 0.6, pz = foot ? walker.z : pose.z; dofPass.setFocus(Math.hypot(camera.position.x - px, camera.position.y - py, camera.position.z - pz), dt); dofPass.enabled = dofGuard && !walker.interior; }
-    if (airPass) airPass.sunOn = !TOD.night && !walker.interior;
+    if (airPass) { const S = walker.interior && interior.sun; airPass.inside = S || null; airPass.sunOn = walker.interior ? !!(S && S.on) : !TOD.night; }
     ssrBegin(camera);
-    if (mirror) { if (walker.interior) mirror.off(); else { const g = groundAt(foot ? walker.x : pose.x, foot ? walker.z : pose.z).y; mirror.render(Math.abs(g) < 0.4 ? 0 : g, weather.wet, thinForMirror); } }
+    if (mirror) { if (walker.interior) { if (interior.mir > 0) mirror.render(interior.room.oy, interior.mir, thinForRoom); else mirror.off(); } else { const g = groundAt(foot ? walker.x : pose.x, foot ? walker.z : pose.z).y; mirror.render(Math.abs(g) < 0.4 ? 0 : g, weather.wet, thinForMirror); } }
     composer.render(dt);
     ssrEnd(camera);
   } else renderer.render(scene, camera);
   prof.mark('draw');
 }
 
+// What the picture of the street for a room's windows leaves out: everything that moves (it would stand still in the glass), and you.
+function thinForView() {
+  const hid = [], hide = o => { if (o && o.visible) { o.visible = false; hid.push(o); } };
+  hide(walker.mesh); hide(rain); hide(motes); hide(birds); if (beams) hide(beams.mesh); return () => { for (const o of hid) o.visible = true; };
+}
+// (a room's polished floor: everything in the room is in its reflection but the specks of dust)
+function thinForRoom() { const d = interior.dust && interior.dust.points; if (d) d.visible = false; return () => { if (d) d.visible = true; }; }
 // What a reflection in the road does not need: street furniture and trees a good way off, grass, rain, specks in the air, the depth of the windows.
 function thinForMirror(far) {
   const hid = [], hide = o => { if (o && o.visible) { o.visible = false; hid.push(o); } }, pom = FACADE.pom.value;
@@ -2234,6 +2245,10 @@ const _near = [];
 function movers(dt, pose, foot) {
   motionPass.begin(dt);
   if (!foot) motionPass.add(car, pose.x, carY + 0.85, pose.z, pose.h ?? car.h, 2.3, 2.1, 5.3); else motionPass.add(walker, walker.x, walker.y + 0.95, walker.z, walker.h || 0, 1.5, 2.1, 1.5);
+  if (walker.interior) {                                                 // (in a room: the people in it)
+    for (const a of heist.active ? heist.actors : visit && visit.active ? visit.people : jail && jail.people || []) { const w = a.w || a; motionPass.add(a, w.x, (w.y ?? walker.y) + 0.95, w.z, w.h || 0, 1.3, 2.1, 1.3); }
+    return;
+  }
   _near.length = 0; const cx = camera.position.x, cz = camera.position.z;
   const look = c => { const d = (c.x - cx) ** 2 + (c.z - cz) ** 2; if (d < 90 * 90 && (c.speed || 0) > 0.5) { c._d = d; _near.push(c); } };
   if (game.chaseOn || game.stopOn) for (const c of police.cops) look(c);

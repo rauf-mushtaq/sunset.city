@@ -45,7 +45,8 @@ export class RoadMirror {
 }
 
 // Gives a road or pavement material the mirror. The material's shader must already have the world position as vPdW (puddles(), city.js).
-export function attachMirror(mat) {
+// at: the name of the varying the shader has the world position in.
+export function attachMirror(mat, at = 'vPdW') {
   if (!SIZE) return mat;
   const prev = mat.onBeforeCompile, key = mat.customProgramCacheKey();
   mat.onBeforeCompile = (sh, r) => {
@@ -57,14 +58,17 @@ export function attachMirror(mat) {
       .replace('#include <lights_fragment_maps>', `#include <lights_fragment_maps>
       #if defined( USE_ENVMAP ) && defined( RE_IndirectSpecular )
       if (uMirAmt > 0.0) {
-        gMirK = uMirAmt * (1.0 - smoothstep(0.7, 1.8, abs(vPdW.y - uMirY))) * smoothstep(0.75, 0.5, material.roughness);
+        gMirK = uMirAmt * (1.0 - smoothstep(0.7, 1.8, abs(${at}.y - uMirY))) * smoothstep(0.75, 0.5, material.roughness);
         if (gMirK > 0.0) {
           mat3 camR = transpose(mat3(viewMatrix));
           // (the grain of the tarmac only shivers the picture a little; the spread of a rough surface is made by reading it blurred, and taller than wide)
           vec3 mn = normalize(camR * mix(nonPerturbedNormal, geometryNormal, 0.22)), mr = reflect(-(camR * geometryViewDir), mn); mr.y = max(mr.y, 0.02);
           float mg = clamp((material.roughness - 0.03) * 1.6, 0.0, 1.0), lod = 0.3 + mg * 5.0; vec3 up = vec3(0.0, mg * 0.42, 0.0);
-          vec3 mc = mirAt(vPdW, mr, lod) * 0.4 + (mirAt(vPdW, normalize(mr + up), lod) + mirAt(vPdW, normalize(vec3(mr.x, max(mr.y - up.y * 0.5, 0.01), mr.z)), lod)) * 0.22 + mirAt(vPdW, normalize(mr + up * 2.2), lod + 0.6) * 0.16;
+          vec3 mc = mirAt(${at}, mr, lod) * 0.4 + (mirAt(${at}, normalize(mr + up), lod) + mirAt(${at}, normalize(vec3(mr.x, max(mr.y - up.y * 0.5, 0.01), mr.z)), lod)) * 0.22 + mirAt(${at}, normalize(mr + up * 2.2), lod + 0.6) * 0.16;
           radiance = mix(radiance, mc * 1.25, gMirK);
+          #ifdef USE_CLEARCOAT
+          clearcoatRadiance = mix(clearcoatRadiance, mirAt(${at}, reflect(-(camR * geometryViewDir), normalize(camR * geometryClearcoatNormal)), 0.4 + material.clearcoatRoughness * 4.0), gMirK);
+          #endif
         }
       }
       #endif`);
