@@ -1,4 +1,4 @@
-// The finish of the rooms you can walk into: a suspended ceiling, soft shadows under the furniture and along the walls, daylight at the door, pools of light under the lamps,
+// The finish of the rooms you can walk into: a suspended ceiling, soft shadows under the furniture and along the walls, the light of the sun and the lamps (painted on the floor on Low),
 // dust in the air, and the small things on the walls (exit sign, clock, plants, fire extinguisher, smoke detectors). Every room gets them.
 import { check, open, step, finish } from './lib.mjs';
 
@@ -20,9 +20,10 @@ try {
       const moved = p0 && p0.some((v, i) => Math.abs(v - p1[i]) > 1e-4);
       let alphaOk = true; I.group.traverse(o => { if (o.material === I.mats.shade || o.material === I.mats.glow) { const c = o.geometry.attributes.color; if (c.itemSize !== 4) alphaOk = false; } });
       const layers = []; I.group.traverse(o => { if (o.layers.mask !== 2) layers.push(o.type); });
-      return { ceil, shade, glow, points, moved, alphaOk, layersWrong: layers.length, boxes: R.boxes.length, lights: R.lights.length, floorSSR: !!I.mats.floor.onBeforeCompile };
+      return { ceil, shade, glow, points, moved, alphaOk, layersWrong: layers.length, boxes: R.boxes.length, lights: R.lights.length, sun: !!I.sun, lit: I.lights.filter(l => l.visible && l.intensity > 0).length, floorSSR: !!I.mats.floor.onBeforeCompile };
     }, kind);
-    check(kind + ': a suspended ceiling, soft shadows, pools of light and dust', r.ceil > 0 && r.shade > 20 && r.glow > 5 && r.points >= 60 && r.moved && r.alphaOk, JSON.stringify(r));
+    // (the pools of light and the daylight at the door are painted on only where no real sun and lamps cast shadows)
+    check(kind + ': a suspended ceiling, soft shadows, light on the floor and dust', r.ceil > 0 && r.shade > 20 && (r.sun ? r.glow === 0 && r.lit > 0 : r.glow > 5) && r.points >= 60 && r.moved && r.alphaOk, JSON.stringify(r));
     check(kind + ': everything of it is on the room\'s own camera layer (so the street is not drawn)', r.layersWrong === 0, JSON.stringify(r));
     await P.evaluate(() => { const g = window.__game; g.leaveVenue(true); });
   }

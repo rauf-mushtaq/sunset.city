@@ -198,7 +198,8 @@ try {
   check('staying inside for over a minute does not make them give up, or arrest you through the wall', still.result === 'running' && still.hidden <= 0.5 && still.bust === 0 && still.inside, JSON.stringify(still));
   // Busted with the bag: it is lost.
   await ev(() => { const g = window.__game; g.game.carried = 5000; g.police.result = 'busted'; g.police.endT = 5; }); await step(P, 90);
-  const bs = await ev(() => { const g = window.__game; return { inside: !!g.game.inside, carried: g.game.carried || 0, state: g.game.state, chase: !!g.game.chaseOn }; });
+  // (on a slow machine you may be in the police station's cells by now: that is not the shop)
+  const bs = await ev(() => { const g = window.__game; return { inside: !!g.game.inside && g.game.inside.kind !== 'police', carried: g.game.carried || 0, state: g.game.state, chase: !!g.game.chaseOn }; });
   check('busted: taken out of the building, the loot lost, the chase over', !bs.inside && !bs.carried && !bs.chase && bs.state === 'free', JSON.stringify(bs));
   await P.waitForFunction(() => window.__game.jail.active && window.__game.jail.locked, null, { timeout: 30000 }).catch(() => {});
   const cells = await ev(() => { const g = window.__game; return { jail: g.jail.active, locked: g.jail.locked, days: g.jail.days, charges: (g.jail.V && g.jail.V.list || []).map(c => c.name) }; });

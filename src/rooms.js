@@ -25,6 +25,13 @@ const pile = (R, x, y, z, gold) => {
   if (gold) { for (let l = 0; l < 5; l++) for (let i = 0; i < 6 - (l >> 1); i++) if (l % 2) list.push([x, y + l * 0.038, z - 0.2 + i * 0.09, Math.PI / 2]); else for (const j of [-0.115, 0.115]) list.push([x - 0.22 + i * 0.085 + (l >> 1) * 0.04, y + l * 0.038, z + j, 0]); return bars(R, list); }
   for (let l = 0; l < 9; l++) for (let i = 0; i < 3; i++) for (let j = 0; j < 4; j++) if (l < 8 || (i + j) % 2) list.push([x - 0.17 + i * 0.165 + (l % 2) * 0.004, y + l * 0.03, z - 0.11 + j * 0.073, ((i * 7 + j * 3 + l) % 5 - 2) * 0.012]); return notes(R, list);
 };
+// A way through a wall for the staff: the piece over it, its frame, and the door standing open. (x0, z0)-(x1, z1) is the hole in the wall; the leaf is hung at its
+// first corner and stands open to side `to` (+1 or -1 across the wall). The hole itself is left by the wall's own pieces.
+const staffDoor = (R, x0, z0, x1, z1, to, wall, wood = C(0x5a4030), top = R.H) => {
+  const along = x1 - x0 > z1 - z0, f = 0.05, steel = C(0x8a8f94), h = 2.1; if (top > h) R.box('wall', x0, z0, x1, z1, h, top, wall);
+  if (along) { for (const x of [x0, x1 - f]) R.box('metal', x, z0 - 0.02, x + f, z1 + 0.02, 0, h, steel); R.box('metal', x0, z0 - 0.02, x1, z1 + 0.02, h - f, h, steel); const w = x1 - x0 - 0.12, z = to > 0 ? z1 : z0 - w; R.box('wood', x0 + 0.05, z, x0 + 0.095, z + w, 0.01, h - f, wood); R.box('metal', x0 + 0.095, to > 0 ? z + w - 0.12 : z + 0.04, x0 + 0.13, to > 0 ? z + w - 0.04 : z + 0.12, 0.98, 1.06, steel); }
+  else { for (const z of [z0, z1 - f]) R.box('metal', x0 - 0.02, z, x1 + 0.02, z + f, 0, h, steel); R.box('metal', x0 - 0.02, z0, x1 + 0.02, z1, h - f, h, steel); const w = z1 - z0 - 0.12, x = to > 0 ? x1 : x0 - w; R.box('wood', x, z0 + 0.05, x + w, z0 + 0.095, 0.01, h - f, wood); R.box('metal', to > 0 ? x + w - 0.12 : x + 0.04, z0 + 0.095, to > 0 ? x + w - 0.04 : x + 0.12, z0 + 0.13, 0.98, 1.06, steel); }
+};
 const ceilLights = (R, xs, zs, w = 1.4, d = 0.25, k = 3) => { for (const x of xs) for (const z of zs) R.panel(x, z, w, d, R.H, C(0xfff3dc), k); };
 
 export const PLANS = {
@@ -123,7 +130,7 @@ export const PLANS = {
     for (const x of [-26.8, 26.8]) tree(R, x, 5.5, 4.5);
     // Behind the counter: desks, and the manager's glass office in the left corner (the key card is in the manager's pocket).
     for (const x of [-12, -4, 4, 12]) { desk(R, x, 19, 0, screen); chair(R, x, 20.1, Math.PI); }
-    for (const x of [-8, 0, 8]) shelves(R, x - 1.6, 23.6, x + 1.6, 23.98, 2.2, 0, -1, 'books'); for (const x of [-16, 16]) R.put('drawer_cabinet', x, 23.7, Math.PI, { solid: true });
+    for (const x of [-8, 8]) shelves(R, x - 1.6, 23.6, x + 1.6, 23.98, 2.2, 0, -1, 'books'); for (const x of [-16, 16]) R.put('drawer_cabinet', x, 23.7, Math.PI, { solid: true });
     R.box('prop', -28, 15.5, -20, 15.6, 0, 0.9, C(0x5a4636), true); glassBox(R, -28, 15.5, -20, 15.6, 0.9, 2.8); R.box('prop', -20.1, 15.5, -20, 21.5, 0, 0.9, C(0x5a4636), true); glassBox(R, -20.1, 15.5, -20, 21.5, 0.9, 2.8);
     desk(R, -24.2, 20.0, Math.PI, screen); for (const x of [-25, -23.4]) chair(R, x, 18.0, 0, null, 'easy'); shelves(R, -27.95, 16.2, -27.6, 21, 2.2, 1, 0, 'books'); painting(R, 4, -24, 3.6, 23.98, 0, -1, 1.2);
     // The wall between the hall and the vaults (24 m back), with a barred gate standing open in the middle.
@@ -256,7 +263,7 @@ export const PLANS = {
     shelves(R, 0.85, D - 0.4, 6.5, D - 0.02, 2.5, 0, -1, 'pharm'); shelves(R, W / 2 - 0.4, 9.2, W / 2 - 0.02, 10.6, 2.5, -1, 0, 'pharm');
     safe(R, 6.6, 10.8, 7.7, 11.9, 1.4);
     R.item({ id: 'safe', type: 'safe', x: 7.0, z: 10.2, y: 0.7, r: 1.6, label: 'OPEN THE DRUG SAFE', dur: 8, value: 5000 + Math.round(rnd() * 4000), loud: false, obj: null });
-    R.box('wall', 0.6, 8.2, 0.8, D, 0, 1.15, C(0xe0e4e0), true);                                                               // (the end of the dispensary counter; the way behind is round it)
+    R.box('wall', 0.6, 8.2, 0.8, 10.5, 0, 1.15, C(0xe0e4e0), true);                                                               // (the end of the dispensary counter; the way behind is round it)
     ceilLights(R, [-5, -1.5, 2, 5.5], [2.4, 5.4, 8.6, 11.4], 1.8, 0.3, 3.4); R.light(-4, 3.0, 4, 1.1); R.light(4, 3.0, 4, 1.1); R.light(-4, 3.0, 10, 1.0); R.light(4, 3.0, 10.5, 1.0);
     for (const [x, z, yaw] of [[-W / 2 + 0.5, 0.5, 0.7], [W / 2 - 0.5, D - 0.5, -2.4]]) R.cams.push({ x: R.ox + x, y: R.oy + H - 0.3, z: R.oz + z, yaw, sweep: 0.7, range: 16, fov: 0.6 });
     // The pharmacist at the dispensary, a cashier, a security guard by the door, two customers.
@@ -269,12 +276,12 @@ export const PLANS = {
     const W = 13, D = 10, H = 3.2, wine = C(0x6a1420);
     R.shell(W, D, H, { floor: C(0xffffff), wall: C(0xe8e0d0), trim: wine });
     const dark = C(0x6a4a30); shelves(R, -W / 2 + 0.02, 1.0, -W / 2 + 0.42, D - 1.2, 2.55, 1, 0, 'wines', dark); for (const x of [-3.4, -1.4]) gondola(R, x, 2.6, x + 0.7, 7.4, 1.38, 'wines', dark);
-    fridge(R, 0.6, 3.4, D - 0.75, 0.7); for (const [x, z] of [[-5.9, 9.3], [-5.1, 9.45], [1.3, 1.2]]) R.put('wine_barrel_01', x, z, x, { solid: true }); ['wine_bordeaux', 'wine_burgundy', 'wine_champagne', 'wine_alsace'].forEach((n, k) => R.put(n, 1.15 + (k % 2) * 0.28, 1.1 + (k >> 1) * 0.24, 0, { y: 0.89 })); stores(R, -4.4, 8.9, 2, ['wooden_crate_01'], 0.3);
+    fridge(R, 0.6, 3.4, D - 0.75, 0.7); for (const [x, z] of [[-5.9, 9.3], [-5.1, 9.45], [6.0, 0.6]]) R.put('wine_barrel_01', x, z, x, { solid: true }); ['wine_bordeaux', 'wine_burgundy', 'wine_champagne', 'wine_alsace'].forEach((n, k) => R.put(n, 5.86 + (k % 2) * 0.28, 0.48 + (k >> 1) * 0.24, 0, { y: 0.89 })); stores(R, -4.4, 8.9, 2, ['wooden_crate_01'], 0.3);
     for (const [x, k] of [[-3.05, 0], [-1.05, 1]]) for (let i = 0; i < 9; i++) R.put(['wine_bordeaux', 'wine_burgundy', 'wine_alsace', 'wine_champagne'][(i + k) % 4], x + (i % 2 ? 0.12 : -0.12), 3.0 + i * 0.5, 0, { y: 1.41 });
     R.slab('prop', 2.0, 1.6, 6.2, 2.6, 0, 1.05, wine, C(0x2a2622), true); till(R, 4.4, 2.1, 1.05);
     R.item({ id: 'till', type: 'till', x: 4.4, z: 1.4, y: 1.05, r: 1.9, label: 'EMPTY THE TILL', dur: 2.6, value: 700 + Math.round(rnd() * 1000), staff: true });
     shelves(R, 2.0, 3.96, 6.2, 4.3, 2.55, 0, -1, 'wines', dark);                     // the spirits behind the counter
-    R.box('wall', 3.8, 6.4, 6.5, 6.6, 0, H, C(0xd8d0c0), true); R.box('wall', 3.6, 6.4, 3.8, D, 0, H, C(0xd8d0c0), true);            // the back office (its door on the right)
+    R.box('wall', 3.8, 6.4, 4.2, 6.6, 0, H, C(0xd8d0c0), true); R.box('wall', 5.3, 6.4, 6.5, 6.6, 0, H, C(0xd8d0c0), true); staffDoor(R, 4.2, 6.4, 5.3, 6.6, 1, C(0xd8d0c0)); R.box('wall', 3.6, 6.4, 3.8, D, 0, H, C(0xd8d0c0), true);            // the back office, and its door
     safe(R, 4.6, 8.4, 5.6, 9.4, 1.1);
     R.item({ id: 'safe', type: 'safe', x: 5.1, z: 7.9, y: 0.6, r: 1.6, label: 'CRACK THE SAFE', dur: 7, value: 2500 + Math.round(rnd() * 2500), loud: false, obj: null });
     ceilLights(R, [-3.5, 0, 3.5], [2.4, 5.5, 8.2]); R.light(-3, 2.9, 3, 1); R.light(3, 2.9, 3, 1); R.light(-3, 2.9, 7.5, 0.9); R.light(5, 2.9, 8, 0.5);
@@ -320,7 +327,7 @@ export const PLANS = {
     const COLS = [0x1f2a44, 0xe8e2d4, 0x7a1e22, 0x2f4a32, 0x9a8a70, 0x1a1a1c, 0xc7b39a, 0x4a6a8a, 0xb24a2a, 0x6a6e74, 0xd8c7a2, 0x2b3a5c];
     const garment = () => C(COLS[(rnd() * COLS.length) | 0]);
     // Rails: a steel bar on two posts, garments hanging from it (each a jacket, a shirt or a dress, side on), their hems at different heights.
-    for (const z of [4.2, 6.6, 9.0]) { rail(R, -6.2, -2.2, z, COLS, rnd); rail(R, 0.0, 4.0, z, COLS, rnd); }
+    for (const z of [4.2, 6.6, 9.0]) { if (z < 8) rail(R, -6.2, -2.2, z, COLS, rnd); rail(R, 0.0, 4.0, z, COLS, rnd); }          // (none in front of the office door)
     // The shelves along the left wall: folded jeans and jumpers in stacks.
     shelves(R, -W / 2 + 0.02, 2.0, -W / 2 + 0.42, D - 3.4, 2.5, 1, 0, 'folded', oak);
     // The wall of caps and hats on the right, above a low cabinet.
@@ -370,7 +377,7 @@ export const PLANS = {
     R.slab('prop', 4, 14, 11, 15, 0, 1.05, blue, C(0x1a1c20), true);
     for (const x of [5.5, 9.5]) { till(R, x, 14.5, 1.05, true); R.item({ id: 'till' + x, type: 'till', x, z: 13.5, y: 1.05, r: 1.9, label: 'EMPTY THE TILL', dur: 2.2, value: 1200 + Math.round(rnd() * 1200), staff: true }); }
     R.box('wall', -W / 2, 15.6, -2, 15.8, 0, H, C(0xe2e6ea), true); R.box('wall', -2, 15.6, -0.6, 15.8, 2.4, H, C(0xe2e6ea));                  // the stockroom (a door in its wall)
-    for (const x of [-8.6, -7.0, -5.4]) rack(R, 'steel_frame_shelves_01', x, D - 0.35, Math.PI, [['cardboard_box_01'], ['television_02', 'gaming_console'], ['cardboard_box_01'], ['classic_laptop', 'boombox'], ['cardboard_box_01']]); stores(R, -3.4, 17.0, 3, ['cardboard_box_01'], 0.6);          // the stock
+    for (const x of [-8.6, -7.0, -5.4]) rack(R, 'steel_frame_shelves_01', x, D - 0.35, Math.PI, [['cardboard_box_01'], ['television_02', 'gaming_console'], ['cardboard_box_01'], ['classic_laptop', 'boombox'], ['cardboard_box_01']]); stores(R, -3.1, 17.45, 3, ['cardboard_box_01'], 0.3);          // the stock
     shelves(R, W / 2 - 0.42, 3, W / 2 - 0.02, 12.6, 2.2, -1, 0, 'parts', white); for (const z of [4.4, 6.2, 8.0, 9.8, 11.6]) R.put(['boombox', 'television_02', 'Television_01', 'boombox', 'vintage_radio_transceiver'][(z * 5 | 0) % 5], W / 2 - 0.24, z, -Math.PI / 2, { y: 2.24, s: 0.9 }); for (const x of [-5.5, 0, 5.5]) { R.box('prop', x - 1.1, 12.6, x + 1.1, 13.2, 0, 0.42, white, true); R.put('gamepad', x - 0.4, 12.9, 0.3, { y: 0.42 }); R.put('gaming_console', x + 0.4, 12.9, 0, { y: 0.42 }); }
     safe(R, -11.6, 16.6, -10.4, 17.8, 1.3);
     R.item({ id: 'safe', type: 'safe', x: -11.0, z: 16.1, y: 0.7, r: 1.4, label: 'CRACK THE STOCKROOM SAFE', dur: 8, value: 6000 + Math.round(rnd() * 4000), loud: false, obj: null });
@@ -385,7 +392,9 @@ export const PLANS = {
     const W = 16, D = 13, H = 3.4, gold = C(0xc9a24a), green = C(0x1e5a3a);
     R.shell(W, D, H, { floor: C(0xffffff), wall: C(0xe6e2d6), trim: green });
     for (const x of [-5.6, -3.9]) R.put('painted_wooden_bench', x, 0.75, 0, { solid: true }); R.put('metal_trash_can', -6.9, 0.7, 0, { solid: true }); painting(R, 8, -W / 2 + 0.02, 2.0, 2.8, 1, 0, 0.9); painting(R, 0, W / 2 - 0.02, 2.0, 2.8, -1, 0, 0.9); for (const x of [-2, 2]) desk(R, x, 7.9, 0, screen); shelves(R, -7.96, 6.6, -7.6, 8.8, 2.2, 1, 0, 'books'); R.put('drawer_cabinet', 7.3, 8.6, Math.PI, { solid: true });                                           // benches to wait on
-    R.slab('prop', -W / 2, 5.2, W / 2, 6.0, 0, 1.1, green, C(0x2a2a26), true); glassBox(R, -W / 2 + 0.1, 5.5, W / 2 - 0.1, 5.6, 1.1, H - 0.2);     // the counter and its glass
+    R.slab('prop', -W / 2, 5.2, W / 2 - 1.5, 6.0, 0, 1.1, green, C(0x2a2a26), true); glassBox(R, -W / 2 + 0.1, 5.5, W / 2 - 1.5, 5.6, 1.1, H - 0.2);     // the counter and its glass
+    for (const x of [W / 2 - 1.5, W / 2 - 0.06]) R.box('metal', x, 5.5, x + 0.06, 5.6, 0, H - 0.2, gold); R.box('metal', W / 2 - 1.5, 5.5, W / 2, 5.6, 2.15, 2.21, gold); glassBox(R, W / 2 - 1.44, 5.52, W / 2 - 0.06, 5.58, 2.21, H - 0.2);
+    glassBox(R, W / 2 - 0.12, 5.62, W / 2 - 0.08, 6.95, 0.04, 2.12); for (const y of [0.04, 1.05, 2.09]) R.box('metal', W / 2 - 0.13, 5.62, W / 2 - 0.07, 6.95, y, y + 0.05, gold);          // the staff's glass door at the end of it, folded back against the wall
     for (const x of [-4, 0, 4]) { till(R, x, 5.82, 1.1, true); R.item({ id: 'drawer' + x, type: 'drawer', x, z: 4.4, y: 1.1, r: 1.8, label: 'TELLER: EMPTY THE DRAWER', dur: 3, value: 2500 + Math.round(rnd() * 2500), staff: true }); R.box('prop', x - 0.4, 5.15, x + 0.4, 5.2, 0.9, 1.0, gold); }
     R.box('wall', -W / 2, 9.0, 3.4, 9.2, 0, H, C(0xd6d2c6), true); R.box('wall', 4.8, 9.0, W / 2, 9.2, 0, H, C(0xd6d2c6), true); R.box('wall', 3.4, 9.0, 4.8, 9.2, 2.3, H, C(0xd6d2c6));     // the back room
     R.slab('prop', -6, 11.2, -1, 12.2, 0, 0.95, C(0x2a2a2e), C(0x1a1a1c), true);
@@ -416,7 +425,7 @@ export const PLANS = {
     for (const [x, z] of [[-5, 5.5], [5, 5.5], [-5, 16.5], [5, 16.5]]) { R.drum('prop', x, z, 0.42, 0, 1.1, C(0xf0ece4), true, 32); const [n, sc] = [['horse_head', 1.5], ['bronze_shark_statue', 1.1], ['bull_head', 1.6], ['lion_head', 1.5]][(x > 0 ? 1 : 0) + (z > 10 ? 2 : 0)], g = single(R, n, { s: sc, f: Math.PI, col: C(0x9a6a3a), metal: true, rough: 0.38 }); g.position.set(R.ox + x, R.oy + 1.1, R.oz + z); R.loose.push(g);
       R.item({ id: 'sc' + x + z, type: 'art', x, z, y: 1.4, r: 1.2, label: 'TAKE THE BRONZE', dur: 2.4, value: 6000 + Math.round(rnd() * 6000), obj: g, loud: true }); }
     for (const [k, x, z, f] of [[8, -8, 10.98, -1], [9, 8, 10.98, -1], [10, -9, 11.32, 1], [11, 9, 11.32, 1], [2, -9, D - 0.02, -1], [6, 9, D - 0.02, -1]]) painting(R, k, x, 2.4, z, 0, f, 1.7); for (const [x, z] of [[0, 5.5], [0, 16.5]]) { R.put('Ottoman_01', x - 0.55, z, 0, { solid: true }); R.put('Ottoman_01', x + 0.55, z, 0, { solid: true }); } R.put('marble_bust_01', -2.2, D - 0.9, Math.PI, { y: 1.1, s: 1.4 }); R.put('marble_bust_01', 2.2, D - 0.9, Math.PI, { y: 1.1, s: 1.4 }); for (const x of [-2.2, 2.2]) R.drum('prop', x, D - 0.9, 0.32, 0, 1.1, C(0xf0ece4), true, 32);          // (more pictures on the walls that face you, and somewhere to sit)
-    R.box('wall', 9, 0.1, 9.3, 3.2, 0, H, C(0xe6e2da), true); R.box('wall', 9, 3.2, W / 2, 3.5, 0, H, C(0xe6e2da), true);                    // the security room, front right
+    R.box('wall', 9, 0.1, 9.3, 1.7, 0, H, C(0xe6e2da), true); R.box('wall', 9, 2.8, 9.3, 3.2, 0, H, C(0xe6e2da), true); staffDoor(R, 9, 1.7, 9.3, 2.8, 1, C(0xe6e2da)); R.box('wall', 9, 3.2, W / 2, 3.5, 0, H, C(0xe6e2da), true);                    // the security room, front right
     R.box('prop', 12.4, 0.3, 13.6, 0.9, 0, 1.6, C(0x24272c), true); R.box('emit', 12.5, 0.9, 13.5, 0.95, 0.9, 1.5, C(0x7fe3a8).multiplyScalar(1.6));
     R.item({ id: 'panel', type: 'panel', x: 13.0, z: 1.6, y: 1.2, r: 1.5, label: 'SWITCH OFF THE SECURITY', dur: 6, value: 0, loud: false });
     ceilLights(R, [-9, -3, 3, 9], [3, 8, 14, 19], 2.4, 0.3, 2.6); R.light(-8, H - 0.4, 6, 1.3); R.light(8, H - 0.4, 6, 1.3); R.light(-8, H - 0.4, 17, 1.3); R.light(8, H - 0.4, 17, 1.3);
@@ -448,7 +457,7 @@ export const PLANS = {
     R.slab('prop', -14, 29, 4, 30, 0, 1.1, C(0x2a1408), C(0x14141a), true); glassBox(R, -14, 29.4, 4, 29.6, 1.1, 2.8); R.box('prop', -14, 29.3, 4, 29.7, 2.8, 3.1, gold);
     for (const x of [-10, -5, 0]) { till(R, x, 29.8, 1.1, true); R.item({ id: 'cage' + x, type: 'drawer', x, z: 30.6, y: 1.0, r: 1.6, label: 'EMPTY THE CAGE', dur: 2.2, value: 5000 + Math.round(rnd() * 4000), staff: true }); R.spot('teller', x, 31.0, Math.PI); }
     R.box('wall', -W / 2, 33, -2, 33.5, 0, H, steel, true); R.box('wall', 2, 33, W / 2, 33.5, 0, H, steel, true); R.box('wall', -2, 33, 2, 33.5, 3.0, H, steel);
-    R.box('wall', -14.2, 29, -14, 33, 0, H, C(0x2a0e14), true); R.box('wall', 4, 29, 4.2, 33, 0, H, C(0x2a0e14), true);
+    R.box('wall', -14.2, 29, -14, 33, 0, H, C(0x2a0e14), true); R.box('wall', 4, 29, 4.2, 31.4, 0, H, C(0x2a0e14), true); R.box('wall', 4, 32.5, 4.2, 33, 0, H, C(0x2a0e14), true); staffDoor(R, 4, 31.4, 4.2, 32.5, -1, C(0x2a0e14), C(0x3a1c14));
     // The vault: a round steel door into the strong room at the very back, cash and gold on pallets inside.
     const doorMat = new THREE.MeshStandardMaterial({ color: 0x9aa2aa, metalness: 0.95, roughness: 0.3, envMapIntensity: 1.4 }), wheelMat = new THREE.MeshStandardMaterial({ color: 0xc9a24a, metalness: 0.9, roughness: 0.3 });
     const front = 36.5, cx = 0;
