@@ -11,6 +11,8 @@ async function getLoader() {
   const [{ GLTFLoader }, { DRACOLoader }] = await Promise.all([import('three/addons/loaders/GLTFLoader.js'), import('three/addons/loaders/DRACOLoader.js')]);
   const L = new GLTFLoader(), d = new DRACOLoader(); d.setDecoderPath(new URL('../assets/draco/', import.meta.url).href); d.setWorkerLimit(2); L.setDRACOLoader(d); return L;
 }
+// Bulbs that are lit (the others' own pictures already say where they shine), and how strongly.
+const LIT = { Chandelier_03_glass: 3.2, lamps_classic_chandelier_1: 3, mounted_fluorescent_lights_glass: 2.5, industrial_wall_sconce_bulb: 3 };
 // One piece: { parts: [{ geo, mat }] } when it has come (null if it could not be had).
 export function piece(name) {
   let p = KIT.get(name); if (p) return p;
@@ -18,7 +20,7 @@ export function piece(name) {
   p.ready = (loader || (loader = getLoader())).then(L => L.loadAsync(DIR + name + '.glb')).then(g => {
     const parts = []; g.scene.updateMatrixWorld(true);
     g.scene.traverse(o => {
-      if (!o.isMesh) return; const geo = o.geometry.applyMatrix4(o.matrixWorld), m = o.material; m.envMapIntensity = 0.75; m.userData.envDim = true;
+      if (!o.isMesh) return; const geo = o.geometry.applyMatrix4(o.matrixWorld), m = o.material; m.envMapIntensity = 0.75; m.userData.envDim = true; const lit = LIT[m.name]; if (lit) { m.emissive.set(0xffb070); m.emissiveMap = null; m.emissiveIntensity = lit; if (m.transparent) m.opacity = Math.max(m.opacity, 0.85); }
       // (leaves and lace are cut out, not blended: nothing to sort, and they cast their own shadows)
       if (m.transparent && !/glass/i.test(m.name)) { m.transparent = false; m.alphaTest = 0.4; m.depthWrite = true; m.side = THREE.DoubleSide; }
       for (const k of ['map', 'normalMap', 'roughnessMap']) if (m[k]) m[k].anisotropy = 4;

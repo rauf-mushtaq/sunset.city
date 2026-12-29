@@ -179,6 +179,7 @@ function home(R, v, rnd) {
   shelfUnit(R, -12, 11.5, -6.5, 11.95, 2.4, 0, -1);
   R.put('modern_wooden_cabinet', -9, 0.36, 0, { solid: true }); R.put('gaming_console', -8.3, 0.36, 0, { y: 0.68 }); R.box('prop', -10.4, 0.25, -7.6, 0.3, 0.95, 2.1, BLACK); screen(R, -10.35, 0.31, -7.65, 0.31, 1.0, 2.05, 0, 1);
   R.spot('family', s1[1][0], s1[1][1], -Math.PI / 2, { sit: 'sofa', seat: 0.5 });
+  for (const [k, x, z, fx, y] of [[8, -3.01, 2.3, -1, 1.75], [3, -3.01, 8.6, -1, 1.75], [0, -2.84, 9.6, 1, 1.75], [10, -2.84, 2.2, 1, 1.75], [9, 3.01, 2.4, 1, 1.75], [4, 3.01, 9.0, 1, 1.75]]) F.painting(R, k, x, y, z, fx, 0, 0.75); for (const [k, x] of [[2, -10.5], [11, 10.5]]) F.painting(R, k, x, 1.75, 12.16, 0, 1, 0.8);          // (pictures on the walls)
   // The study (front right): a desk, shelves, an armchair.
   const st = desk(R, 9, 2, 0); shelfUnit(R, 4, 11.5, 13, 11.95, 2.4, 0, -1); chair(R, 12, 7, -Math.PI / 2, null, 'easy'); rug(R, 6, 4, 13, 10, C(0x3a4a6a)); R.put('side_table_tall_01', 12.2, 5.8, 0, { solid: true }); R.put('potted_plant_04', 12.2, 5.8, 0, { y: 0.76 }); R.put('Ukulele_01', 14.96, 11.0, -Math.PI / 2, { y: 1.3, s: 1.6 }); F.painting(R, 4, 3.02, 1.75, 9.2, 1, 0, 0.8); R.put('GothicCommode_01', 5.2, 0.4, 0, { solid: true }); R.put('vintage_radio_transceiver', 5.2, 0.4, 0, { y: 1.21, s: 0.9 }); R.put('chess_set', 9.8, 8.0, 0.4, { y: F.lowTable(R, 9.8, 8.0, 0.95, 0.95, 'round') });
   R.spot('family', st[0], st[1], 0, { sit: 'desk', seat: 0.46 });

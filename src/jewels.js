@@ -23,7 +23,18 @@ function part(list, g, col, metal, rough, glow = 0, flat = false) {
 const brilliant = (r, n = 6) => new THREE.LatheGeometry([[0, -0.78], [1, 0], [1, 0.06], [0.56, 0.36], [0, 0.36]].map(p => new THREE.Vector2(p[0] * r, p[1] * r)), n);
 const stone = (L, r, x, y, z, col, n) => fine && part(L, brilliant(r, n).translate(x, y, z), col, col === STONES[0] ? 0.95 : 0.75, 0.03, 0.12, true);
 const velvet = (L, g, col) => part(L, g, col, 0, 0.95);
-const BUST = [[0, 0], [0.05, 0], [0.06, 0.012], [0.058, 0.03], [0.074, 0.07], [0.066, 0.11], [0.036, 0.135], [0.027, 0.17], [0.026, 0.2], [0.02, 0.206], [0, 0.206]].map(p => new THREE.Vector2(...p));
+// A display bust: slim at the neck, sloping out over the shoulders to a chest that leans forward a little (front: -z). skin(y, a): the point of its
+// surface at height y, going round (a: 0 to the right, PI / 2 the front), so that what is hung on it lies on it.
+const RIM = [[0, 0.055, 0.03], [0.02, 0.066, 0.034], [0.06, 0.078, 0.04], [0.1, 0.079, 0.041], [0.128, 0.068, 0.036], [0.148, 0.046, 0.03], [0.165, 0.032, 0.0265], [0.19, 0.027, 0.025], [0.222, 0.0265, 0.0245]];
+function skin(y, a, out = 0) {
+  let i = 1; while (i < RIM.length - 1 && RIM[i][0] < y) i++; const p = RIM[Math.max(0, i - 2)], q = RIM[i - 1], r = RIM[i], s = RIM[Math.min(RIM.length - 1, i + 1)], t = Math.min(1, Math.max(0, (y - q[0]) / (r[0] - q[0])));
+  const cr = k => 0.5 * (2 * q[k] + (r[k] - p[k]) * t + (2 * p[k] - 5 * q[k] + 4 * r[k] - s[k]) * t * t + (3 * q[k] - p[k] - 3 * r[k] + s[k]) * t * t * t), lean = 0.016 * Math.sin(Math.min(1, y / 0.17) * Math.PI), front = Math.sin(a) > 0 ? 1.12 : 0.8;
+  return [Math.cos(a) * (cr(1) + out), y, -Math.sin(a) * (cr(2) * front + out) - lean];
+}
+function bustGeo(nu, nv) {
+  const pos = [], ix = []; for (let j = 0; j <= nv; j++) for (let i = 0; i <= nu; i++) pos.push(...skin(j / nv * 0.222, i / nu * Math.PI * 2)); const top = pos.length / 3; pos.push(0, 0.226, 0); for (let j = 0; j < nv; j++) for (let i = 0; i < nu; i++) { const a = j * (nu + 1) + i, b = a + nu + 1; ix.push(a, a + 1, b, a + 1, b + 1, b); }
+  for (let i = 0; i < nu; i++) ix.push(nv * (nu + 1) + i, nv * (nu + 1) + i + 1, top); const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('uv', new THREE.Float32BufferAttribute(new Float32Array(pos.length / 3 * 2), 2)); g.setIndex(ix); g.computeVertexNormals(); return g;
+}
 let fine = true;          // (fine: as seen from beside the case; otherwise as seen from across the room)
 const PIECES = {
   // A roll of dark velvet with rings standing in it.
@@ -33,18 +44,19 @@ const PIECES = {
   },
   // A necklace on a bust: a string of pearls or a gold chain, with a stone hanging at the front.
   necklace(L, x, z, k) {
-    velvet(L, new THREE.LatheGeometry(BUST, fine ? 16 : 8).scale(1.12, 1.1, 0.8).translate(x, 0, z), k % 2 ? 0xe9e2d6 : 0x17171d); const pearls = k % 3 === 0, n = !fine ? 14 : pearls ? 34 : 38, m = k % 3 === 1 ? GOLD : SILVER;
+    velvet(L, bustGeo(fine ? 28 : 12, fine ? 18 : 8).translate(x, 0, z), k % 2 ? 0xe9e2d6 : 0x17171d); const pearls = k % 3 === 0, n = !fine ? 18 : pearls ? 46 : 56, m = k % 3 === 1 ? GOLD : SILVER, low = pearls ? 0.098 : 0.078;
+    const at = a => { const s = Math.max(0, Math.sin(a)) ** 1.5 * 0.94 + 0.06 * (0.5 + 0.5 * Math.sin(a)); return skin(0.172 - (0.172 - low) * s, a, pearls ? 0.004 : 0.0018); };          // (from the nape down over the collarbones to the breast)
     for (let i = 0; i < n; i++) {
-      const a = i / n * Math.PI * 2, s = Math.sin(a) * 0.5 + 0.5, y = 0.158 - 0.075 * Math.pow(s, 1.6), r = 0.036 + (0.158 - y) * 0.56, px = x + Math.cos(a) * r * 1.12, pz = z - Math.sin(a) * r * 0.84;
-      if (pearls) part(L, new THREE.SphereGeometry(fine ? 0.0048 : 0.007, 5, 4).translate(px, y, pz), PEARL, 0.1, 0.2); else part(L, new THREE.TorusGeometry(fine ? 0.0046 : 0.0075, 0.0013, 3, 6).rotateY(a + (i % 2) * 1.5).translate(px, y, pz), m, 1, 0.18);
+      const [px, y, pz] = at(i / n * Math.PI * 2);
+      if (pearls) part(L, new THREE.SphereGeometry(fine ? 0.0046 : 0.007, fine ? 7 : 5, fine ? 5 : 4).translate(x + px, y, z + pz), PEARL, 0.1, 0.2); else part(L, new THREE.TorusGeometry(fine ? 0.0036 : 0.0065, 0.0011, 3, 6).rotateY(i / n * Math.PI * 2 + (i % 2) * 1.5).translate(x + px, y, z + pz), m, 1, 0.18);
     }
-    const fz = z - (0.036 + 0.075 * 0.56) * 0.84 - 0.003; if (!pearls) { part(L, new THREE.TorusGeometry(0.0095, 0.0016, 6, 20).translate(x, 0.07, fz - 0.002), m, 1, 0.15); part(L, brilliant(0.0085, 8).rotateX(-Math.PI / 2).translate(x, 0.07, fz - 0.003), STONES[k % 6], 0.8, 0.03, 0.12, true); }
+    if (!pearls) { const [, y, fz] = skin(low - 0.013, Math.PI / 2, 0.004); part(L, new THREE.TorusGeometry(0.0095, 0.0016, 6, 20).translate(x, y, z + fz), m, 1, 0.15); part(L, brilliant(0.0085, 8).rotateX(-Math.PI / 2).translate(x, y, z + fz - 0.001), STONES[k % 6], 0.8, 0.03, 0.12, true); }
   },
   // A watch round a cushion.
   watch(L, x, z, k) {
     const m = [SILVER, GOLD, 0x2a2c30, ROSE][k % 4], y = 0.052; velvet(L, new THREE.CylinderGeometry(0.0235, 0.0235, 0.062, 12).rotateZ(Math.PI / 2).scale(1, 1, 0.86).translate(x, y - 0.005, z), 0xe6dfd2); velvet(L, new THREE.BoxGeometry(0.07, 0.03, 0.05).translate(x, 0.015, z), 0x1a1a20);
-    if (!fine) part(L, new THREE.TorusGeometry(0.026, 0.003, 3, 12).rotateY(Math.PI / 2).scale(4, 1, 0.9).translate(x, y - 0.005, z), m, 1, 0.25); else for (let i = 0; i < 22; i++) { const a = i / 22 * Math.PI * 2; if (Math.abs(Math.atan2(Math.sin(a - 2.2), Math.cos(a - 2.2))) < 0.5) continue; part(L, new THREE.BoxGeometry(0.018, 0.0028, 0.0064).translate(0, 0.026, 0).rotateX(a - Math.PI / 2).scale(1, 1, 0.9).translate(x, y - 0.005, z), m, 1, 0.22 + 0.12 * (i % 2)); }
-    const face = g => g.translate(0, 0.0285, 0).rotateX(2.2 - Math.PI / 2 - Math.PI).rotateX(0).translate(x, y - 0.005, z);
+    if (!fine) part(L, new THREE.TorusGeometry(0.026, 0.003, 3, 12).rotateY(Math.PI / 2).scale(4, 1, 0.9).translate(x, y - 0.005, z), m, 1, 0.25); else for (let i = 0; i < 22; i++) { const a = i / 22 * Math.PI * 2; if (Math.abs(Math.atan2(Math.sin(a + 0.75), Math.cos(a + 0.75))) < 0.55) continue; part(L, new THREE.BoxGeometry(0.018, 0.0028, 0.0064).translate(0, 0.026, 0).rotateX(a).scale(1, 1, 0.95).translate(x, y - 0.005, z), m, 1, 0.22 + 0.12 * (i % 2)); }
+    const face = g => g.translate(0, 0.0285, 0).rotateX(-0.75).translate(x, y - 0.005, z);
     part(L, face(new THREE.CylinderGeometry(0.0195, 0.0205, 0.0085, fine ? 18 : 8)), m, 1, 0.18); part(L, face(new THREE.CylinderGeometry(0.0165, 0.0165, 0.0095, fine ? 18 : 8)), [0x10203a, 0xf4f1e8, 0x0c0c0e, 0x14301f][(k >> 1) % 4], 0.3, 0.15);
     if (fine) for (const [len, w, a] of [[0.011, 0.0016, 0.9], [0.014, 0.0011, -0.6]]) part(L, face(new THREE.BoxGeometry(w, 0.0102, len).translate(0, 0, len / 2).rotateY(a)), 0xf2f2f2, 1, 0.2, 0.05);
     if (fine) for (let i = 0; i < 12; i++) part(L, face(new THREE.BoxGeometry(0.0009, 0.0099, 0.0026).translate(0, 0, 0.0142).rotateY(i * Math.PI / 6)), 0xf4e6b0, 1, 0.2, 0.05);
@@ -62,11 +74,21 @@ const PIECES = {
 };
 const made = new Map();
 // A tray of it, w metres long and d deep, its front to -z.
-function tray(w, d, k, big, tall, near) {
-  fine = near; const key = [w.toFixed(2), d.toFixed(2), k, big, tall, near].join(), had = made.get(key); if (had) return had; const L = [];
+function tray(w, d, k, big, tall, near, both) {
+  fine = near; const key = [w.toFixed(2), d.toFixed(2), k, big, tall, near, both].join(), had = made.get(key); if (had) return had; const L = [];
   if (big) {
     velvet(L, new THREE.CylinderGeometry(0.1, 0.2, 0.26, 32).translate(0, 0.13, 0), 0x17171d); part(L, new THREE.TorusGeometry(0.1, 0.006, 8, 40).rotateX(Math.PI / 2).translate(0, 0.262, 0), GOLD, 1, 0.15); for (let i = 0; i < 4; i++) part(L, new THREE.CylinderGeometry(0.003, 0.003, 0.09, 8).rotateX(0.5).translate(0, 0.3, 0.05).rotateY(i * Math.PI / 2), GOLD, 1, 0.15);
     part(L, brilliant(0.085, 16).translate(0, 0.345, 0), 0xeaf4ff, 0.92, 0.02, 0.35, true); for (let i = 0; i < 6; i++) { const a = i / 6 * Math.PI * 2 + 0.5; PIECES.necklace(L, Math.cos(a) * d * 0.33, Math.sin(a) * d * 0.33, i); }
+  } else if (both) {          // (an island, looked at from either side: the tall pieces along the middle, facing one way and the other; rings and boxes in front of them on both sides)
+    const n = Math.max(2, Math.floor(w / 0.2)), s = w / n, kinds = ['necklace', 'watch', 'necklace', 'bangles'];
+    for (const side of [0, 1]) {
+      const from = L.length;
+      for (let i = 0; i < n; i++) {
+        const x = -w / 2 + s * (i + 0.5); if (i % 2 === side) { const kd = kinds[((i >> 1) + k + side) % 4]; if (kd === 'watch') for (const q of [-0.045, 0.045]) PIECES.watch(L, x + q, -0.01, k + i + (q > 0)); else PIECES[kd](L, x, 0, k + i, s * 0.85); }
+        PIECES.rings(L, x, -d * 0.2, k + i * 2 + side, s * 0.86); if ((i + side) % 2) PIECES.rings(L, x, -d * 0.35, k + i, s * 0.86); else for (const q of [-0.06, 0, 0.06]) PIECES.solitaire(L, x + q, -d * 0.37, k + i + Math.round(q * 50));
+      }
+      if (side) for (let i = from; i < L.length; i++) L[i].rotateY(Math.PI);
+    }
   } else {
     const n = Math.max(2, Math.floor(w / 0.24)), s = w / n, kinds = tall ? ['necklace', 'watch', 'necklace', 'bangles', 'solitaire'] : ['watch', 'rings', 'bangles', 'watch', 'solitaire'];
     for (let i = 0; i < n; i++) {
@@ -77,9 +99,9 @@ function tray(w, d, k, big, tall, near) {
   const g = mergeGeoms(L), m = []; for (const x of L) m.push(x.attributes.mre.array); const all = new Float32Array(m.reduce((n, a) => n + a.length, 0)); let o = 0; for (const a of m) { all.set(a, o); o += a.length; } g.setAttribute('mre', new THREE.BufferAttribute(all, 3)); g.computeBoundingSphere(); made.set(key, g); return g;
 }
 // The jewels in a case standing at (x, z), its inside w (along x) by d (along z), the tray at height y; front: the way its front faces (0: -z).
-export function jewels(R, x, z, w, d, y, k, { big = false, front = null, tall = true } = {}) {
+export function jewels(R, x, z, w, d, y, k, { big = false, front = null, tall = true, both = false } = {}) {
   const long = w >= d, f = front ?? (long ? 0 : x > 0 ? Math.PI / 2 : -Math.PI / 2), m = new THREE.LOD(), W = long ? w : d, D = long ? d : w;
-  for (const near of [true, false]) { const q = new THREE.Mesh(tray(W, D, k % 5, big, tall, near), MAT); q.userData.noShadow = true; m.addLevel(q, near ? 0 : big ? 16 : 7); }
+  for (const near of [true, false]) { const q = new THREE.Mesh(tray(W, D, k % 5, big, tall, near, both), MAT); q.userData.noShadow = true; m.addLevel(q, near ? 0 : big ? 16 : 7); }
   m.position.set(R.ox + x, R.oy + y, R.oz + z); m.rotation.y = f; R.loose.push(m); return m;
 }
 

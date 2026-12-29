@@ -57,7 +57,7 @@ export const PLANS = {
     safe(R, 4.7, 8.1, 5.6, 8.9, 0.9);
     R.item({ id: 'safe', type: 'safe', x: 5.15, z: 7.7, y: 0.6, r: 1.6, label: 'CRACK THE SAFE', dur: 7, value: 1800 + Math.round(rnd() * 1500), loud: false, obj: null });
     ceilLights(R, [-3, 0, 3], [2.4, 5.2, 7.6]); R.light(-3, 2.9, 3, 1); R.light(3, 2.9, 3, 1); R.light(-3, 2.9, 7, 0.9); R.light(3, 2.9, 7.5, 0.5);
-    R.spot('clerk', 4.6, 3.3, Math.PI); R.spot('customer', -3.7, 4.6, 0, { aisle: true }); R.spot('customer', -0.9, 3.4, 0, { aisle: true });
+    R.spot('clerk', 4.6, 3.3, Math.PI); R.spot('customer', -3.4, 4.6, 0, { aisle: true }); R.spot('customer', -1.6, 3.4, 0, { aisle: true });
   },
   // ---- 3. Jeweller: a showroom as big as an office tower's lobby (56 m by 40), rows of lit glass cases, a great diamond in the middle, three guards, cameras ---
   jeweller(R, v, rnd) {
@@ -74,7 +74,7 @@ export const PLANS = {
       R.slab('prop', x - sx, z - sz, x + sx, z + sz, 0, 0.92, wood, top, true);
       R.box('prop', x - sx + 0.06, z - sz + 0.06, x + sx - 0.06, z + sz - 0.06, 0.92, 0.95, C(0x5a1020));                        // the velvet
       const gm = glassBox(R, x - sx, z - sz, x + sx, z + sz, 0.95, ht);
-      const stones = jewels(R, x, z, sx * 2 - 0.2, sz * 2 - 0.16, 0.95, k, { big, front: island ? (k % 2 ? 0 : Math.PI) : null });
+      const stones = jewels(R, x, z, sx * 2 - 0.2, sz * 2 - 0.16, 0.95, k, { big, both: island && !big });
       R.box('emit', x - sx, z - sz, x + sx, z + sz, ht, ht + 0.02, C(0xfff5e0).multiplyScalar(2.4));
       R.item({ id: 'case' + k, type: 'case', x, z, y: 1.1, r: big ? 2.0 : 1.7, label: 'SMASH AND GRAB', dur: 0, value, glass: gm, gems: stones, hp: 1, loud: true, sx, sz, h: ht });
       k++;
@@ -361,7 +361,7 @@ export const PLANS = {
         else { const up = g => g.rotateX(-0.6).translate(px, oy + 0.085, oz); list.push(up(new THREE.PlaneGeometry(0.071, 0.152).translate(0, 0, 0.0048))); solid.push(up(new RoundedBoxGeometry(0.076, 0.158, 0.008, 2, 0.004)), new THREE.CylinderGeometry(0.03, 0.036, 0.012, 24).translate(px, oy, oz - 0.02), new THREE.CylinderGeometry(0.006, 0.006, 0.07, 10).translate(px, oy + 0.035, oz - 0.02)); }
       }
       for (const g of list) { g.translate(-(R.ox + x), 0, -(R.oz + z)); g.rotateY(Math.PI); g.translate(R.ox + x, 0, R.oz + z); } for (const g of solid) { g.translate(-(R.ox + x), 0, -(R.oz + z)); g.rotateY(Math.PI); g.translate(R.ox + x, 0, R.oz + z); }          // (they face the door)
-      const cases = new THREE.Mesh(mergeGeoms(solid.map(g => g.toNonIndexed())), CASEM); cases.castShadow = true;
+      const cases = new THREE.Mesh(mergeGeoms(solid.map(g => g.index ? g.toNonIndexed() : g)), CASEM); cases.castShadow = true;
       const dev = new THREE.Mesh(mergeGeomsUV(list), SCREEN); dev.add(cases); R.loose.push(dev);
       R.item({ id: 'case' + k++, type: 'case', x, z, y: 1.0, r: 1.7, label: 'SMASH AND GRAB', grab: 'GRAB THE ' + grab.toUpperCase(), dur: 0, value, glass: gm, gems: dev, hp: 1, loud: true, sx: 1.1, sz: 0.55, h: 1.28 });
     };

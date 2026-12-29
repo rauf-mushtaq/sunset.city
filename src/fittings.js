@@ -301,13 +301,14 @@ export function kitchen(R, x0, x1, zb, col, top) {
 }
 // A tall two-door fridge, its front at z facing the front of the room.
 export function icebox(R, x, z, w = 0.92, h = 1.9) { const c = C(0xc2c7cc); R.box('metal', x - w / 2, z + 0.03, x + w / 2, z + 0.72, 0.03, h, C(0x8a9096), true); for (const s of [-1, 1]) { R.box('metal', x + (s < 0 ? -w / 2 : 0.003), z - 0.03, x + (s < 0 ? -0.003 : w / 2), z + 0.03, 0.05, h, c); R.box('metal', x + s * 0.045 - 0.01, z - 0.075, x + s * 0.045 + 0.01, z - 0.055, 0.7, 1.5, STEEL); } R.box('prop', x - w * 0.36, z - 0.033, x - w * 0.14, z - 0.028, 1.12, 1.42, BLACK); }
+const loose = g => g.index ? g.toNonIndexed() : g;                                          // (rounded boxes come without an index already)
 // Seats of a cinema, each at [x, y (its floor), z], all facing `f`: a sprung cushion, a high curved back, arms with cup holders.
 let seatGeo = null;
 export function cinemaSeats(R, list, f, col = C(0x8a1420)) {
   if (!seatGeo) {
-    const S = [], F = [], box = (w, h, d, r, x, y, z, rx = 0, to = S) => to.push(new RoundedBoxGeometry(w, h, d, 1, r).rotateX(rx).translate(x, y, z).toNonIndexed());
+    const S = [], F = [], box = (w, h, d, r, x, y, z, rx = 0, to = S) => to.push(loose(new RoundedBoxGeometry(w, h, d, 1, r).rotateX(rx).translate(x, y, z)));
     box(0.56, 0.16, 0.56, 0.06, 0, 0.42, 0.03, -0.06); box(0.56, 0.78, 0.13, 0.06, 0, 0.8, -0.28, -0.16); box(0.42, 0.2, 0.1, 0.045, 0, 1.12, -0.3, -0.12); box(0.44, 0.24, 0.06, 0.028, 0, 0.63, -0.19, -0.1);
-    for (const s of [-1, 1]) { box(0.07, 0.07, 0.52, 0.03, s * 0.325, 0.66, 0.02, 0, F); box(0.05, 0.6, 0.4, 0.015, s * 0.325, 0.34, -0.02, 0, F); F.push(new THREE.CylinderGeometry(0.05, 0.042, 0.07, 14, 1, true).translate(s * 0.325, 0.67, 0.27).toNonIndexed()); }
+    for (const s of [-1, 1]) { box(0.07, 0.07, 0.52, 0.03, s * 0.325, 0.66, 0.02, 0, F); box(0.05, 0.6, 0.4, 0.015, s * 0.325, 0.34, -0.02, 0, F); F.push(loose(new THREE.CylinderGeometry(0.05, 0.042, 0.07, 14, 1, true).translate(s * 0.325, 0.67, 0.27))); }
     seatGeo = [mergeGeoms(S), mergeGeoms(F)];
   }
   const mats = [new THREE.MeshPhysicalMaterial({ color: col, roughness: 0.88, sheen: 1, sheenRoughness: 0.45, sheenColor: col.clone().multiplyScalar(1.6), envMapIntensity: 0.7 }), new THREE.MeshStandardMaterial({ color: 0x141418, roughness: 0.5 })], M = new THREE.Matrix4().makeRotationY(f);
@@ -317,7 +318,7 @@ export function cinemaSeats(R, list, f, col = C(0x8a1420)) {
 let boothMat = null;
 export function booth(R, x, z, f, w, col) {
   if (!boothMat) boothMat = new Map(); const key = col.getHex(); if (!boothMat.has(key)) boothMat.set(key, new THREE.MeshPhysicalMaterial({ color: col, roughness: 0.38, clearcoat: 0.25, clearcoatRoughness: 0.5, envMapIntensity: 0.8 }));
-  const S = [], n = Math.round(w / 0.16), cw = w / n; S.push(new RoundedBoxGeometry(w, 0.15, 0.52, 3, 0.055).translate(0, 0.4, 0.02).toNonIndexed()); for (let k = 0; k < n; k++) S.push(new THREE.CapsuleGeometry(cw * 0.52, 0.58, 4, 10).scale(1, 1, 0.75).rotateX(-0.1).translate(-w / 2 + (k + 0.5) * cw, 0.83, -0.22).toNonIndexed()); S.push(new THREE.CapsuleGeometry(0.035, w - 0.07, 4, 10).rotateZ(Math.PI / 2).translate(0, 1.2, -0.27).toNonIndexed());
+  const S = [], n = Math.round(w / 0.16), cw = w / n; S.push(new RoundedBoxGeometry(w, 0.15, 0.52, 3, 0.055).translate(0, 0.4, 0.02)); for (let k = 0; k < n; k++) S.push(new THREE.CapsuleGeometry(cw * 0.52, 0.58, 4, 10).scale(1, 1, 0.75).rotateX(-0.1).translate(-w / 2 + (k + 0.5) * cw, 0.83, -0.22).toNonIndexed()); S.push(new THREE.CapsuleGeometry(0.035, w - 0.07, 4, 10).rotateZ(Math.PI / 2).translate(0, 1.2, -0.27).toNonIndexed());
   const m = new THREE.Mesh(mergeGeoms(S), boothMat.get(key)); m.castShadow = true; m.position.set(R.ox + x, R.oy + R.lift, R.oz + z); m.rotation.y = f; R.loose.push(m);
   const b = (k, u0, w0, u1, w1, y0, y1, c) => { const [ax, az] = at(x, z, f, u0, w0), [bx, bz] = at(x, z, f, u1, w1); R.box(k, Math.min(ax, bx), Math.min(az, bz), Math.max(ax, bx), Math.max(az, bz), y0, y1, c); }; b('prop', -w / 2, -0.33, w / 2, -0.26, 0, 1.2, BLACK); b('prop', -w / 2 + 0.02, -0.3, w / 2 - 0.02, 0.22, 0, 0.34, C(0x1c1c1f)); b('metal', -w / 2 + 0.01, 0.22, w / 2 - 0.01, 0.23, 0.05, 0.1, STEEL); solid(R, x, z, f, w, 0.6, 1.1);
 }

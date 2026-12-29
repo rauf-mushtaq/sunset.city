@@ -225,7 +225,7 @@ function bowling(R, v, rnd) {
     for (let k = 0; k < 4; k++) { const b = new THREE.Mesh(new THREE.SphereGeometry(0.11, 16, 12), new THREE.MeshStandardMaterial({ color: BALL[(p * 3 + k) % BALL.length], roughness: 0.15, metalness: 0.1 })); b.position.set(R.ox + cx, R.oy + 0.91, R.oz + L0 - 6.1 + k * 0.38); R.loose.push(b); }
     R.box('prop', cx - 1.2, L0 - 3.0, cx + 1.2, L0 - 2.95, 3.3, 4.3, BLACK); R.gb.screen.quad([R.ox + cx + 1.15, R.oy + 3.35, R.oz + L0 - 3.06], [-2.3, 0, 0], [0, 0.9, 0], 0, 0, 1, 1, new THREE.Color(0.9, 0.9, 0.9));
     R.box('metal', cx - 0.01, L0 - 3.0, cx + 0.01, L0 - 2.96, 4.3, H, BLACK);
-    sofa(R, cx, L0 - 8.2, Math.PI, 2.6, C([0x6a2aa8, 0x1f6a8a][p % 2]));
+    sofa(R, cx, L0 - 8.2, 0, 2.6, C([0x6a2aa8, 0x1f6a8a][p % 2]));
   }
   // At the front: the shoe counter (right) with its cubbyholes of shoes, a snack bar (left), tables.
   R.slab('prop', 7.5, 3.0, 14.5, 3.8, 0, 1.05, C(0x2a2838), C(0xe8e4dc)); R.box('prop', 7.5, 0.4, 14.5, 0.9, 0, 2.6, C(0x3a3448), true);
@@ -242,7 +242,7 @@ function bowling(R, v, rnd) {
   R.light(0, 4.5, 6, 0.8, 0xffe8d0); R.light(0, 4.5, 22, 0.7, 0xd8c8ff); R.light(0, 3.5, D - 4, 0.6, 0xfff2e0); R.light(-11, 3, 3, 0.5, 0xffd8a8);
   people(R, [['bowler', x0 + pitch * 0.5, L0 - 1.6, 0, { y: 0.06 }], ['bowler', x0 + pitch * 3.5, L0 - 1.2, 0, { y: 0.06 }], ['bowler', x0 + pitch * 5.5, L0 - 2.0, 0.2, { y: 0.06 }],
     ['friend', x0 + pitch * 1 - 0.6, L0 - 8.15, 0, SIT], ['friend', x0 + pitch * 3 + 0.4, L0 - 8.15, 0, SIT], ['friend', x0 + pitch * 5, L0 - 8.15, 0, SIT],
-    ['staff', 11, 2.4, Math.PI], ['staff', -11.5, 4.4, Math.PI], ['snacker', -12.8, 2.4, Math.PI, { sit: 'sit', seat: 0.74 }]]);
+    ['staff', 11, 2.4, Math.PI], ['staff', -11.5, 4.4, Math.PI], ['snacker', -12.8, 2.4, 0, { sit: 'sit', seat: 0.74 }]]);
 }
 
 // ---- A tyre shop and garage ---------------------------------------------------------------------------------------------------------------------

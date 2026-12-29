@@ -140,7 +140,7 @@ const SURFACES = {
 };
 // Each surface is drawn here, then the photo-scan of the real material takes its place when it has loaded (scans.js; those with one), at its real size:
 // how many metres one copy of the scan covers (tools/scans/textures.py).
-const SURF_M = { vinyl: 1.8, terrazzo: 2, checker: 3, marble: 1.5, granite: 2.3, showroom: 2.3, rubber: 1.6, gymfloor: 1.6, flags: 4, slab: 2, epoxy: 4, oak: 1.2, parquet: 3.4, laminate: 1.7, plaster: 2, ashlar: 1.5, brick: 2, concrete: 2.71, woodgrain: 1.2 };
+const SURF_M = { vinyl: 1.8, terrazzo: 2, checker: 3, marble: 1.5, granite: 2.3, showroom: 2.3, rubber: 1.6, gymfloor: 1.6, flags: 4, slab: 2, epoxy: 4, oak: 1.2, parquet: 3.4, laminate: 1.7, plaster: 2, ashlar: 2.4, brick: 2, concrete: 2.71, woodgrain: 1.2 };
 const LIKE = { checker: 'vinyl', parquet: 'oak', laminate: 'oak', woodgrain: 'oak' };          // (drawn as, until its scan comes)
 export function surface(name) {
   if (SURF[name]) return SURF[name];
@@ -433,7 +433,7 @@ function exitSign(R, x, y, z) {
 }
 function decorate(R, venue) {
   const rnd = mulberry32((venue.seed | 0) * 131 + 7), W = R.W, D = R.D, H = R.H, dark = C(0x1c1d20), white = C(0xf2f0e8);
-  R.box('prop', -0.95, 0.12, 0.95, 0.9, 0, 0.014, C(0x26272b));                                                                            // the doormat
+  { const m = new THREE.Mesh(new THREE.BoxGeometry(1.9, 0.014, 0.78), new THREE.MeshStandardMaterial({ color: 0x17171a, roughness: 1, envMapIntensity: 0.25, normalMap: surface('rubber').normalMap })); m.position.set(R.ox, R.oy + 0.007, R.oz + 0.51); m.userData.noShadow = true; R.loose.push(m); }          // the doormat
   R.box('prop', -0.34, 0.0, 0.34, 0.07, H - 0.4, H - 0.2, dark); R.loose.push(exitSign(R, 0, H - 0.3, 0.075));   // the exit sign over the door
   const cx = W * 0.22, cy = Math.min(H - 0.55, 2.3), CD = venue.kind === 'police' ? 5.6 : D;                                                  // (a police station's is on the lobby's back wall, not in a cell)
   if (!R.put('wall_clock', cx, CD - 0.005, Math.PI, { y: cy, s: 1.45 })) {

@@ -2230,7 +2230,9 @@ function tickBody(dt) {
 // What the picture of the street for a room's windows leaves out: everything that moves (it would stand still in the glass), and you.
 function thinForView() {
   const hid = [], hide = o => { if (o && o.visible) { o.visible = false; hid.push(o); } };
-  hide(walker.mesh); hide(rain); hide(motes); hide(birds); if (beams) hide(beams.mesh); return () => { for (const o of hid) o.visible = true; };
+  hide(walker.mesh); hide(rain); hide(motes); hide(birds); if (beams) hide(beams.mesh); if (peds) { for (const k of peds.kinds) hide(k.mesh); hide(peds.blobs); hide(peds.phones); }
+  for (const o of scene.children) if (o.isGroup && o.visible) { let man = false; o.traverseVisible(q => { man = man || q.isSkinnedMesh; }); if (man) hide(o); }
+  return () => { for (const o of hid) o.visible = true; };
 }
 // (a room's polished floor: everything in the room is in its reflection but the specks of dust)
 function thinForRoom() { const d = interior.dust && interior.dust.points; if (d) d.visible = false; return () => { if (d) d.visible = true; }; }

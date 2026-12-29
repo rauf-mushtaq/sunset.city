@@ -13,7 +13,7 @@ class Person {
     const key = spot.key || MODELS[(Math.abs((V.venue.seed | 0) + i * 7919) >>> 0) % MODELS.length];
     const w = this.w = new Walker(V.env.scene, key, { lite: true }); w.interior = I;
     w.place(spot.x, spot.z, spot.face ?? 0); w.y = R.oy + (spot.y || 0); w.show(true);
-    if (spot.sit) { w.hold = true; w.ex = { kind: spot.sit, p: 0, t: Math.random() * 9, seat: spot.seat ?? 0.46, seed: i }; }
+    if (spot.sit) { w.hold = true; w.noClip = true; w.ex = { kind: spot.sit, p: 0, t: Math.random() * 9, seat: spot.seat ?? 0.46, seed: i }; }          // (noClip: a chair is solid to walk into, and would push whoever sits on it off again)
     if (spot.route) { w.noClip = true; this.leg = 1; this.pause = Math.random() * 2; }
   }
   update(dt) {
