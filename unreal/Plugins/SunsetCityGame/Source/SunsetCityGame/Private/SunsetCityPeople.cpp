@@ -10,10 +10,10 @@
 //   the player, in PEOPLE (P): anyone seen so far, or the person you are looking at. The player's own parts are hidden and the look's parts
 //   follow the player's own body, which goes on moving as City Sample moves it (and as Sunset City's moves do). "Back to how you were"
 //   takes it off. The look chosen is kept in Saved\SunsetCityLook.txt (SunsetCityLookText.h) and put on again next time.
-#include "SunsetCityDirector.h"
-#include "SunsetCityBodyAnim.h"
-#include "SunsetCityLookText.h"
 #include "SunsetCityPeople.h"
+#include "SunsetCityBodyAnim.h"
+#include "SunsetCityDirector.h"
+#include "SunsetCityLookText.h"
 
 #include "Animation/AnimInstance.h"
 #include "Components/CapsuleComponent.h"

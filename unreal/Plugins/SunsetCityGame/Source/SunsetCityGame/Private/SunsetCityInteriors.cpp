@@ -1345,7 +1345,7 @@ void ASunsetCityDirector::BuildRoom(int32 Room)
 	{
 		UPostProcessComponent* PP = NewObject<UPostProcessComponent>(A);
 		PP->bUnbound = true;
-		PP->Priority = FSunsetCityGraphics::RoomFirst;
+		PP->Priority = SunsetCityLook::Room;
 		PP->BlendWeight = 1.f;
 		PP->bEnabled = false;
 		FPostProcessSettings& S = PP->Settings;

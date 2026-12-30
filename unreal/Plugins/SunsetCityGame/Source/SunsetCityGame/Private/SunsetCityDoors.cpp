@@ -1021,7 +1021,7 @@ void ASunsetCityDirector::EaseLight(bool bIn)
 	{
 		UPostProcessComponent* P = NewObject<UPostProcessComponent>(this);
 		P->bUnbound = true;
-		P->Priority = FSunsetCityGraphics::DoorFirst;
+		P->Priority = SunsetCityLook::Door;
 		P->BlendWeight = 1.f;
 		P->SetupAttachment(GetRootComponent());
 		P->RegisterComponent();

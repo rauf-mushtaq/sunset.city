@@ -8,6 +8,8 @@
 #include "HAL/IConsoleManager.h"
 #include "Misc/ConfigCacheIni.h"
 #include "DynamicRHI.h"
+#include "UObject/EnumProperty.h"
+#include "UObject/UnrealType.h"
 
 namespace
 {
@@ -337,7 +339,7 @@ void FSunsetCityGraphics::SpawnLook(UWorld* World)
 	APostProcessVolume* V = World->SpawnActor<APostProcessVolume>(FVector::ZeroVector, FRotator::ZeroRotator, Params);
 	if (!V) return;
 	V->bUnbound = true;
-	V->Priority = LookFirst;
+	V->Priority = SunsetCityLook::City;
 	V->BlendWeight = 1.f;
 	FPostProcessSettings& S = V->Settings;
 	// A little bloom round bright lights, slightly darker corners and a warm, rich grade. Nothing that softens the picture: no lens fringe

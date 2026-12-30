@@ -16,6 +16,15 @@
 class UWorld;
 struct FPostProcessSettings;
 
+// Whose settings for the camera win: the city's look, over it a room's, over that the light easing on the way through a door. (City Sample has one of
+// its own at 1e18 that puts every colour back.)
+namespace SunsetCityLook
+{
+	constexpr float City = 1.5e18f;
+	constexpr float Room = 2.e18f;
+	constexpr float Door = 2.1e18f;
+}
+
 struct SUNSETCITYGAME_API FSunsetCityGraphics
 {
 	enum { Fast = 0, Ultra = 1, Cinematic = 2, PS5 = 3, NumPresets = 4 };          // (as kept between games)
@@ -32,5 +41,4 @@ struct SUNSETCITYGAME_API FSunsetCityGraphics
 	static bool SoftLamps();                                  // every lamp casts a soft shadow of its own (MegaLights): all but Fast
 	static void Indoors(FPostProcessSettings& S);             // the camera's settings in a room: its light, its glass, its colours
 	static bool Grade(FPostProcessSettings& S, const TCHAR* Name, double Value);          // one of the camera's settings by its name, if this engine has it
-	static constexpr float LookFirst = 1.5e18f, RoomFirst = 2.e18f, DoorFirst = 2.1e18f;  // (whose settings win: City Sample has one at 1e18 that puts every colour back)
 };
