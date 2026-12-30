@@ -6,6 +6,7 @@
 #   dev.ps1 update -Ref <branch or commit>         fetch, build and import, without starting the game (the usual SunsetCity.ps1 with -NoPlay)
 #   dev.ps1 build                                  only the C++ build, of the plugin as it is in the project
 #   dev.ps1 run    -Tour <file> [-Map <name>]      the game, off screen, doing what the file lists (SunsetCityTour.cpp); its pictures in out\shots
+#                  [-Live]                         and then what out\live.txt says, each time that file changes, until it says quit (or 25 minutes without)
 #   dev.ps1 python -Script <file>                  a Python script in the editor without a window
 #   dev.ps1 get    -List <file>                    downloads (lines of: folder-or-file<TAB>https address[<TAB>md5]) into out\get, or -To <folder>
 #   dev.ps1 status [-Lines n] [-Wait seconds]      what is running and the end of its log (-Wait: until it ends, or that long)
@@ -27,6 +28,7 @@ param(
     [int]$Lines = 30,
     [int]$Wait = 0,
     [switch]$Sound,
+    [switch]$Live,
     [switch]$Gpu
 )
 $ErrorActionPreference = 'Continue'
@@ -150,6 +152,12 @@ switch ($Do) {
         New-Item -ItemType Directory -Force -Path $shots | Out-Null
         $a = '"' + $up + '" ' + (Get-MapPath $Map) + ' -game -RenderOffscreen -ForceRes -ResX=' + $Width + ' -ResY=' + $Height + ' -dx12 -unattended -nosplash -NoLoadingScreen -abslog="' + $log + '"'
         if ($Tour) { $a += ' -SunsetTour="' + (Resolve-Path -LiteralPath $Tour).Path + '" -SunsetShots="' + $shots + '"' }
+        if ($Live) {
+            $lf = Join-Path $Out 'live.txt'
+            Set-Content -LiteralPath $lf -Encoding ASCII -Value '# lines for the game to do now (SunsetCityTour.cpp)'
+            $a += ' -SunsetLive="' + $lf + '"'
+            if (-not $Tour) { $a += ' -SunsetShots="' + $shots + '"' }
+        }
         if (-not $Sound) { $a += ' -nosound' }
         Start-Job2 'run' @(('start "" /wait "' + $exe + '" ' + $a + ' ' + $More)) $log
     }

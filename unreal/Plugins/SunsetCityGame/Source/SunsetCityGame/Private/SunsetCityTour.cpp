@@ -1,0 +1,472 @@
+// The game doing what a list says, on its own, and photographing itself: how whoever works on Sunset City sees the real game without sitting at it
+// (unreal/tools/dev.ps1 run -Tour <file>). Never on while playing: only with -SunsetTour=<file> or -SunsetLive=<file> on the command line; the
+// pictures go in -SunsetShots=<folder>. One thing a line:
+//
+//   wait 2                          seconds
+//   ready 120                       until nothing is left to get ready for the graphics card (shaders, textures, meshes), at most this long
+//   exec r.ScreenPercentage 100     a console command
+//   go x y z yaw                    the player there; goto <part of an actor's or a mesh's name>: by the nearest one
+//   turn yaw pitch                  which way they look
+//   cam x y z pitch yaw fov         a camera there; camp: from the player (ahead, right, up); camr: in the room; camt: in the town; play: back to theirs
+//   look x y z tx ty tz fov         a camera there, looking at that; lookr: in the room
+//   shot name [ui]                  a picture (ui: with what is on the screen)
+//   sheet name cols wide / sheetend the pictures between them on one page too
+//   room name / out                 into a room (shop, bank, ...), and out again; rooms: every room, photographed from its corners
+//   town 0 / town city              to a town, and back; door n: up to a door
+//   key E 0.2                       a key held this long; stick LeftX 1 2: a stick
+//   wanted 3, weapon 2, money 500, health 40, do Punch_Jab (a move), hud 0, menu 1 (the shop), wear n (a look)
+//   fps name 5                      how fast it runs over the next seconds, in the log
+//   find text / near metres / where what is in the world, in the log
+//   log text, stay (do not quit at the end), quit
+#include "SunsetCityTour.h"
+#include "SunsetCityDirector.h"
+#include "SunsetCityAreaData.h"
+#include "SunsetCityRooms.h"
+#include "Camera/CameraActor.h"
+#include "Camera/CameraComponent.h"
+#include "Camera/PlayerCameraManager.h"
+#include "Components/CapsuleComponent.h"
+#include "Components/InstancedStaticMeshComponent.h"
+#include "Components/SkeletalMeshComponent.h"
+#include "Components/StaticMeshComponent.h"
+#include "Engine/Engine.h"
+#include "Engine/GameViewportClient.h"
+#include "Engine/SkeletalMesh.h"
+#include "Engine/StaticMesh.h"
+#include "Engine/World.h"
+#include "EngineUtils.h"
+#include "GameFramework/Character.h"
+#include "GameFramework/PlayerController.h"
+#include "GenericPlatform/GenericPlatformInputDeviceMapper.h"
+#include "HAL/FileManager.h"
+#include "ImageUtils.h"
+#include "InputKeyEventArgs.h"
+#include "Misc/App.h"
+#include "Misc/CommandLine.h"
+#include "Misc/FileHelper.h"
+#include "Misc/Paths.h"
+#include "RenderTimer.h"
+#include "RHI.h"
+#include "UnrealClient.h"
+
+DEFINE_LOG_CATEGORY_STATIC(LogSunsetTour, Log, All);
+
+namespace SunsetTour
+{
+	static float Num(const TArray<FString>& A, int32 i, float Else = 0.f) { return A.IsValidIndex(i) && !A[i].IsEmpty() ? FCString::Atof(*A[i]) : Else; }
+
+	static void Read(FSunsetTour& T, const FString& Text)
+	{
+		TArray<FString> All;
+		Text.ParseIntoArrayLines(All);
+		for (FString& L : All)
+		{
+			L.TrimStartAndEndInline();
+			if (!L.IsEmpty() && !L.StartsWith(TEXT("#"))) T.Lines.Add(L);
+		}
+	}
+
+	static void Send(APlayerController* PC, const FKey& Key, EInputEvent Event, float Push)
+	{
+		const UGameViewportClient* VC = PC->GetWorld() ? PC->GetWorld()->GetGameViewport() : nullptr;
+		PC->InputKey(FInputKeyEventArgs(VC ? VC->Viewport : nullptr, IPlatformInputDeviceMapper::Get().GetDefaultInputDevice(), Key, Event, Push, false, FPlatformTime::Cycles64()));
+	}
+
+	static void Smaller(const TArray<FColor>& From, int32 W, int32 H, int32 ToW, TArray<FColor>& Out, FIntPoint& Size)
+	{
+		// (each pixel the average of the ones it stands for)
+		const int32 TW = FMath::Clamp(ToW, 16, W), TH = FMath::Max(1, H * TW / W);
+		Size = FIntPoint(TW, TH);
+		Out.SetNumUninitialized(TW * TH);
+		for (int32 y = 0; y < TH; ++y)
+		{
+			const int32 Y0 = y * H / TH, Y1 = FMath::Max(Y0 + 1, (y + 1) * H / TH);
+			for (int32 x = 0; x < TW; ++x)
+			{
+				const int32 X0 = x * W / TW, X1 = FMath::Max(X0 + 1, (x + 1) * W / TW);
+				int32 R = 0, G = 0, B = 0, N = 0;
+				for (int32 v = Y0; v < Y1; ++v) for (int32 u = X0; u < X1; ++u) { const FColor& C = From[v * W + u]; R += C.R; G += C.G; B += C.B; ++N; }
+				Out[y * TW + x] = FColor(uint8(R / N), uint8(G / N), uint8(B / N), 255);
+			}
+		}
+	}
+
+	static void SaveSheet(FSunsetTour& T)
+	{
+		if (T.Sheet.IsEmpty() || T.Cells.Num() == 0) { T.Sheet.Empty(); return; }
+		const int32 Gap = 6, Cols = FMath::Clamp(T.SheetCols, 1, T.Cells.Num()), Rows = (T.Cells.Num() + Cols - 1) / Cols;
+		int32 CW = 0, CH = 0;
+		for (const FIntPoint& S : T.CellSize) { CW = FMath::Max(CW, S.X); CH = FMath::Max(CH, S.Y); }
+		const int32 W = Cols * CW + (Cols - 1) * Gap, H = Rows * CH + (Rows - 1) * Gap;
+		TArray<FColor> Page;
+		Page.Init(FColor(20, 20, 20, 255), W * H);
+		for (int32 i = 0; i < T.Cells.Num(); ++i)
+		{
+			const int32 X = (i % Cols) * (CW + Gap), Y = (i / Cols) * (CH + Gap);
+			for (int32 y = 0; y < T.CellSize[i].Y; ++y) FMemory::Memcpy(&Page[(Y + y) * W + X], &T.Cells[i][y * T.CellSize[i].X], T.CellSize[i].X * sizeof(FColor));
+		}
+		const FString File = FPaths::Combine(T.Folder, T.Sheet + TEXT(".jpg"));
+		FImageUtils::SaveImageByExtension(*File, FImageView(Page.GetData(), W, H), 88);
+		UE_LOG(LogSunsetTour, Display, TEXT("page %s (%d pictures)"), *File, T.Cells.Num());
+		T.Sheet.Empty();
+		T.Cells.Reset();
+		T.CellSize.Reset();
+	}
+
+	static FString NameOfPart(const UActorComponent* C)
+	{
+		if (const UStaticMeshComponent* S = Cast<UStaticMeshComponent>(C)) return S->GetStaticMesh() ? S->GetStaticMesh()->GetName() : FString();
+		if (const USkeletalMeshComponent* K = Cast<USkeletalMeshComponent>(C)) return K->GetSkeletalMeshAsset() ? K->GetSkeletalMeshAsset()->GetName() : FString();
+		return FString();
+	}
+}
+
+void ASunsetCityDirector::StartTour()
+{
+	FString File, Live;
+	FParse::Value(FCommandLine::Get(), TEXT("SunsetTour="), File);
+	FParse::Value(FCommandLine::Get(), TEXT("SunsetLive="), Live);
+	if (File.IsEmpty() && Live.IsEmpty()) return;
+	Tour = MakeShared<FSunsetTour>();
+	Tour->LiveFile = Live;
+	if (!FParse::Value(FCommandLine::Get(), TEXT("SunsetShots="), Tour->Folder)) Tour->Folder = FPaths::Combine(FPaths::ProjectSavedDir(), TEXT("SunsetCityShots"));
+	IFileManager::Get().MakeDirectory(*Tour->Folder, true);
+	FString Text;
+	if (!File.IsEmpty() && !FFileHelper::LoadFileToString(Text, *File)) UE_LOG(LogSunsetTour, Error, TEXT("could not read %s"), *File);
+	SunsetTour::Read(*Tour, Text);
+	if (!Live.IsEmpty()) Tour->LiveStamp = IFileManager::Get().GetTimeStamp(*Live);          // (what is in it already is not for now)
+	if (UGameViewportClient* VC = GetWorld()->GetGameViewport())
+	{
+		TWeakPtr<FSunsetTour> Weak = Tour;
+		VC->OnScreenshotCaptured().AddLambda([Weak](int32 W, int32 H, const TArray<FColor>& Pixels)
+		{
+			const TSharedPtr<FSunsetTour> T = Weak.Pin();
+			if (!T.IsValid() || !T->bShot || Pixels.Num() < W * H) return;
+			T->bShot = false;
+			const FString Path = FPaths::Combine(T->Folder, T->ShotName + TEXT(".jpg"));
+			TArray<FColor> Solid = Pixels;
+			for (FColor& C : Solid) C.A = 255;
+			FImageUtils::SaveImageByExtension(*Path, FImageView(Solid.GetData(), W, H), 90);
+			if (!T->Sheet.IsEmpty()) SunsetTour::Smaller(Solid, W, H, T->SheetWide, T->Cells.AddDefaulted_GetRef(), T->CellSize.AddDefaulted_GetRef());
+			UE_LOG(LogSunsetTour, Display, TEXT("shot %s %dx%d"), *Path, W, H);
+		});
+	}
+	UE_LOG(LogSunsetTour, Display, TEXT("tour of %d lines, pictures in %s"), Tour->Lines.Num(), *Tour->Folder);
+}
+
+void ASunsetCityDirector::TourCamera(APlayerController* PC, const FVector& At, const FRotator& Way, float Fov)
+{
+	ACameraActor* Cam = Tour->Camera.Get();
+	if (!Cam)
+	{
+		FActorSpawnParameters P;
+		P.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
+		Cam = GetWorld()->SpawnActor<ACameraActor>(At, Way, P);
+		if (!Cam) return;
+		Cam->GetCameraComponent()->bConstrainAspectRatio = false;
+		Tour->Camera = Cam;
+	}
+	Cam->SetActorLocationAndRotation(At, Way);
+	Cam->GetCameraComponent()->SetFieldOfView(Fov > 1.f ? Fov : 75.f);
+	if (PC->GetViewTarget() != Cam) PC->SetViewTarget(Cam);
+	if (PC->PlayerCameraManager) PC->PlayerCameraManager->bGameCameraCutThisFrame = true;
+}
+
+// One line. False when it takes time: the rest waits.
+bool ASunsetCityDirector::TourLine(APlayerController* PC, const FString& Line)
+{
+	using namespace SunsetTour;
+	FSunsetTour& T = *Tour;
+	FString Verb, Rest;
+	if (!Line.Split(TEXT(" "), &Verb, &Rest)) Verb = Line;
+	Rest.TrimStartAndEndInline();
+	TArray<FString> A;
+	Rest.ParseIntoArrayWS(A);
+	const APawn* P = PC->GetPawn();
+	const FVector Here = P ? P->GetActorLocation() : CamLoc;
+	auto Is = [&Verb](const TCHAR* S) { return Verb.Equals(S, ESearchCase::IgnoreCase); };
+	auto Toward = [](const FVector& From, const FVector& To) { return (To - From).Rotation(); };
+
+	if (Is(TEXT("wait"))) { T.Wait = Num(A, 0, 1.f); return false; }
+	if (Is(TEXT("ready"))) { T.ReadyMost = Num(A, 0, 120.f); T.ReadyFor = 0.f; T.Calm = 0.f; return false; }
+	if (Is(TEXT("exec"))) { PC->ConsoleCommand(Rest, true); return true; }
+	if (Is(TEXT("log"))) { UE_LOG(LogSunsetTour, Display, TEXT("%s"), *Rest); return true; }
+	if (Is(TEXT("go")))
+	{
+		MovePlayer(PC, FVector(Num(A, 0), Num(A, 1), Num(A, 2)), Num(A, 3));
+		return true;
+	}
+	if (Is(TEXT("turn"))) { PC->SetControlRotation(FRotator(Num(A, 1), Num(A, 0), 0.f)); return true; }
+	if (Is(TEXT("cam"))) { TourCamera(PC, FVector(Num(A, 0), Num(A, 1), Num(A, 2)), FRotator(Num(A, 3), Num(A, 4), 0.f), Num(A, 5)); return true; }
+	if (Is(TEXT("camp")))
+	{
+		const FRotator Facing(0.f, P ? P->GetActorRotation().Yaw : 0.f, 0.f);
+		TourCamera(PC, Here + Facing.RotateVector(FVector(Num(A, 0), Num(A, 1), Num(A, 2))), FRotator(Num(A, 3), Facing.Yaw + Num(A, 4), 0.f), Num(A, 5));
+		return true;
+	}
+	if (Is(TEXT("camr"))) { TourCamera(PC, RoomOrigin + FVector(Num(A, 0), Num(A, 1), Num(A, 2)), FRotator(Num(A, 3), Num(A, 4), 0.f), Num(A, 5)); return true; }
+	if (Is(TEXT("camt"))) { TourCamera(PC, AreaOrigin + FVector(Num(A, 0), Num(A, 1), Num(A, 2)), FRotator(Num(A, 3), Num(A, 4), 0.f), Num(A, 5)); return true; }
+	if (Is(TEXT("look")) || Is(TEXT("lookr")) || Is(TEXT("lookt")) || Is(TEXT("lookp")))
+	{
+		const FVector Base = Is(TEXT("lookr")) ? RoomOrigin : Is(TEXT("lookt")) ? AreaOrigin : Is(TEXT("lookp")) ? Here : FVector::ZeroVector;
+		const FVector From = Base + FVector(Num(A, 0), Num(A, 1), Num(A, 2)), To = Base + FVector(Num(A, 3), Num(A, 4), Num(A, 5));
+		TourCamera(PC, From, Toward(From, To), Num(A, 6));
+		return true;
+	}
+	if (Is(TEXT("play")))
+	{
+		if (PC->GetPawn()) PC->SetViewTarget(PC->GetPawn());
+		return true;
+	}
+	if (Is(TEXT("shot")))
+	{
+		T.bShot = true;
+		T.ShotName = A.Num() ? A[0] : FString(TEXT("shot"));
+		FScreenshotRequest::RequestScreenshot(FPaths::Combine(T.Folder, T.ShotName + TEXT(".png")), A.Num() > 1 && A[1] == TEXT("ui"), false);
+		T.Wait = 0.05f;
+		return false;
+	}
+	if (Is(TEXT("sheet")))
+	{
+		SaveSheet(T);
+		T.Sheet = A.Num() ? A[0] : FString(TEXT("sheet"));
+		T.SheetCols = FMath::Max(1, int32(Num(A, 1, 3.f)));
+		T.SheetWide = FMath::Max(64, int32(Num(A, 2, 640.f)));
+		return true;
+	}
+	if (Is(TEXT("sheetend"))) { SaveSheet(T); return true; }
+	if (Is(TEXT("room")))
+	{
+		for (int32 r = 0; r < int32(UE_ARRAY_COUNT(SunsetInteriorData::Rooms)); ++r)
+		{
+			if (A.Num() == 0 || !SunsetRooms::Str(SunsetInteriorData::Rooms[r].Name).Equals(A[0], ESearchCase::IgnoreCase)) continue;
+			if (InRoom >= 0) GoOut(PC);
+			if (InRoom < 0 && BuiltRoom < 0) { DoorOut = Here; DoorOutYaw = P ? float(P->GetActorRotation().Yaw) : 0.f; }
+			DoorIndex = -1;
+			const bool bIn = GoIn(PC, r);
+			UE_LOG(LogSunsetTour, Display, TEXT("room %s: %s at %s"), *A[0], bIn ? TEXT("in") : TEXT("NOT READY"), *RoomOrigin.ToString());
+			return true;
+		}
+		UE_LOG(LogSunsetTour, Warning, TEXT("no room called %s"), *Rest);
+		return true;
+	}
+	if (Is(TEXT("rooms")))
+	{
+		TArray<FString> More;
+		for (int32 r = 0; r < int32(UE_ARRAY_COUNT(SunsetInteriorData::Rooms)); ++r)
+		{
+			const SunsetInteriorData::FRoom& R = SunsetInteriorData::Rooms[r];
+			const FString N = SunsetRooms::Str(R.Name);
+			if (A.Num() > 0 && !A.Contains(N)) continue;
+			const float X = R.SizeX, H = R.SizeY * 0.5f, Z = R.SizeZ;
+			More.Add(FString::Printf(TEXT("sheet room_%s 3 900"), *N));
+			More.Add(TEXT("room ") + N);
+			More.Add(TEXT("play"));
+			More.Add(TEXT("ready 240"));
+			More.Add(TEXT("wait 4"));
+			More.Add(FString::Printf(TEXT("shot room_%s_you"), *N));
+			auto Eye = [&More, &N](const TCHAR* Which, float x, float y, float z, float tx, float ty, float tz)
+			{
+				More.Add(FString::Printf(TEXT("lookr %.0f %.0f %.0f %.0f %.0f %.0f 84"), x, y, z, tx, ty, tz));
+				More.Add(TEXT("wait 1.6"));
+				More.Add(FString::Printf(TEXT("shot room_%s_%s"), *N, Which));
+			};
+			const float Up = FMath::Min(Z - 35.f, 205.f);
+			Eye(TEXT("a"), 45.f, -H + 45.f, Up, X * 0.7f, H * 0.5f, 95.f);
+			Eye(TEXT("b"), X - 45.f, -H + 45.f, Up, X * 0.3f, H * 0.5f, 95.f);
+			Eye(TEXT("c"), X - 45.f, H - 45.f, Up, X * 0.3f, -H * 0.5f, 95.f);
+			Eye(TEXT("d"), 45.f, H - 45.f, Up, X * 0.7f, -H * 0.5f, 95.f);
+			Eye(TEXT("e"), 60.f, R.DoorY, 165.f, X, R.DoorY * 0.5f, 120.f);
+			More.Add(TEXT("play"));
+			More.Add(FString::Printf(TEXT("fps room_%s 3"), *N));
+			More.Add(TEXT("sheetend"));
+			More.Add(TEXT("out"));
+			More.Add(TEXT("wait 1"));
+		}
+		T.Lines.Insert(More, T.At);
+		return true;
+	}
+	if (Is(TEXT("out"))) { if (InRoom >= 0) { DoorPhase = 0; GoOut(PC); } return true; }
+	if (Is(TEXT("town")))
+	{
+		const int32 To = A.Num() && A[0].IsNumeric() ? FCString::Atoi(*A[0]) : -1;
+		if (To >= 0 && !(AreaReady.IsValidIndex(To) && AreaReady[To])) { UE_LOG(LogSunsetTour, Warning, TEXT("town %d has not come in"), To); return true; }
+		if (To == InArea) return true;
+		TravelTo = To;
+		TravelPhase = 1;
+		TravelTime = 0.f;
+		PC->SetIgnoreMoveInput(true);
+		T.Wait = 1.f;
+		return false;
+	}
+	if (Is(TEXT("door")))
+	{
+		// (up to the nth nearest door, facing it)
+		TArray<int32> Order;
+		for (int32 i = 0; i < Doors.Num(); ++i) Order.Add(i);
+		Order.Sort([this, &Here](int32 a, int32 b) { return FVector::DistSquared(Doors[a].At, Here) < FVector::DistSquared(Doors[b].At, Here); });
+		const int32 n = int32(Num(A, 0));
+		if (!Order.IsValidIndex(n)) { UE_LOG(LogSunsetTour, Warning, TEXT("only %d doors"), Order.Num()); return true; }
+		const FSunsetFront& D = Doors[Order[n]];
+		MovePlayer(PC, D.StandAt(), D.Yaw);
+		UE_LOG(LogSunsetTour, Display, TEXT("door %d: %s, front %d, at %s yaw %.0f"), Order[n], SunsetRooms::PlaceName(D.Place), D.Front, *D.At.ToString(), D.Yaw);
+		return true;
+	}
+	if (Is(TEXT("key")) || Is(TEXT("stick")))
+	{
+		const bool bStick = Is(TEXT("stick"));
+		FSunsetTourKey K;
+		K.Key = FKey(FName(A.Num() ? *(bStick ? TEXT("Gamepad_") + A[0] : A[0]) : TEXT("E")));
+		if (!K.Key.IsValid()) { UE_LOG(LogSunsetTour, Warning, TEXT("no key called %s"), *Rest); return true; }
+		K.Push = bStick ? Num(A, 1, 1.f) : 0.f;
+		K.Left = Num(A, bStick ? 2 : 1, 0.12f);
+		if (!bStick) Send(PC, K.Key, IE_Pressed, 1.f);
+		T.Held.Add(K);
+		return true;
+	}
+	if (Is(TEXT("wanted"))) { SetWanted(int32(Num(A, 0))); return true; }
+	if (Is(TEXT("weapon"))) { SelectWeapon(FMath::Clamp(int32(Num(A, 0)), 0, 5)); return true; }
+	if (Is(TEXT("money"))) { AddMoney(int64(Num(A, 0))); return true; }
+	if (Is(TEXT("health"))) { Health = Num(A, 0, 100.f); return true; }
+	if (Is(TEXT("do"))) { const bool bOk = PlayMove(*Rest); if (!bOk) UE_LOG(LogSunsetTour, Warning, TEXT("could not play %s"), *Rest); return true; }
+	if (Is(TEXT("menu"))) { OpenMenu(PC, int32(Num(A, 0, 1.f))); return true; }
+	if (Is(TEXT("closemenu"))) { CloseMenu(PC); return true; }
+	if (Is(TEXT("wear"))) { const int32 n = int32(Num(A, 0)); if (Looks.IsValidIndex(n)) WearLook(Looks[n]); else UE_LOG(LogSunsetTour, Warning, TEXT("only %d looks"), Looks.Num()); return true; }
+	if (Is(TEXT("hud"))) { Hud.bHidden = Num(A, 0) < 0.5f; return true; }
+	if (Is(TEXT("fps")))
+	{
+		T.Rate = A.Num() ? A[0] : FString(TEXT("here"));
+		T.RateLeft = Num(A, 1, 5.f);
+		T.RateSum = T.RateWorst = T.RateGame = T.RateDraw = T.RateGpu = 0.f;
+		T.RateAll.Reset();
+		return false;
+	}
+	if (Is(TEXT("where")))
+	{
+		UE_LOG(LogSunsetTour, Display, TEXT("player %s yaw %.0f, camera %s %s fov %.0f, room %d, town %d (%s), wanted %d, doors %d, looks %d, cars %d, officers %d"), *Here.ToString(), P ? P->GetActorRotation().Yaw : 0.0,
+			*CamLoc.ToString(), *CamRot.ToString(), CamFov, InRoom, InArea, *AreaOrigin.ToString(), Wanted, Doors.Num(), Looks.Num(), Cops.Num(), Officers.Num());
+		return true;
+	}
+	if (Is(TEXT("find")) || Is(TEXT("goto")) || Is(TEXT("near")))
+	{
+		// what is in the world with this in its name (its class, itself, or a mesh on it), the nearest first; near: everything within so many metres
+		const bool bNear = Is(TEXT("near"));
+		const double Reach = bNear ? Num(A, 0, 30.f) * 100.0 : 1.0e12;
+		const FString What = bNear ? (A.Num() > 1 ? A[1] : FString()) : Rest;
+		struct FHit2 { double D; FString Text; FVector At; };
+		TArray<FHit2> Got;
+		for (TActorIterator<AActor> It(GetWorld()); It; ++It)
+		{
+			AActor* Who = *It;
+			const double D = FVector::Dist(Who->GetActorLocation(), CamLoc);
+			FString Parts;
+			TInlineComponentArray<UMeshComponent*> Meshes;
+			Who->GetComponents(Meshes);
+			bool bIsIt = What.IsEmpty() || Who->GetName().Contains(What) || Who->GetClass()->GetName().Contains(What);
+			FVector At = Who->GetActorLocation();
+			double Best = D;
+			int32 Listed = 0;
+			for (UMeshComponent* M : Meshes)
+			{
+				const FString N = NameOfPart(M);
+				if (N.IsEmpty()) continue;
+				const bool bPart = !What.IsEmpty() && N.Contains(What);
+				const double DM = FMath::Max(0.0, FVector::Dist(M->Bounds.Origin, CamLoc) - (bNear ? M->Bounds.SphereRadius : 0.0));
+				if (bPart || (bNear && DM < Reach)) { if (!bIsIt || bPart || DM < Best) { Best = DM; At = M->Bounds.Origin; } bIsIt = bIsIt || bPart; }
+				if ((bPart || What.IsEmpty()) && Listed++ < 6)
+				{
+					Parts += TEXT(" ") + N;
+					if (const UInstancedStaticMeshComponent* I = Cast<UInstancedStaticMeshComponent>(M)) Parts += FString::Printf(TEXT("x%d"), I->GetInstanceCount());
+				}
+			}
+			if (bIsIt && Best < Reach) Got.Add({ Best, FString::Printf(TEXT("%s [%s] at %s%s"), *Who->GetName(), *Who->GetClass()->GetName(), *At.ToCompactString(), *Parts), At });
+		}
+		Got.Sort([](const FHit2& a, const FHit2& b) { return a.D < b.D; });
+		UE_LOG(LogSunsetTour, Display, TEXT("%s %s: %d"), *Verb, *Rest, Got.Num());
+		for (int32 i = 0; i < FMath::Min(Got.Num(), 40); ++i) UE_LOG(LogSunsetTour, Display, TEXT("  %.0f m  %s"), Got[i].D / 100.0, *Got[i].Text);
+		if (Is(TEXT("goto")) && Got.Num() > 0) MovePlayer(PC, Got[0].At + FVector(-400.0, 0.0, 150.0), 0.f);
+		return true;
+	}
+	if (Is(TEXT("stay"))) { T.LiveIdle = -1.0e9f; return true; }
+	if (Is(TEXT("quit"))) { T.bQuit = true; return false; }
+	UE_LOG(LogSunsetTour, Warning, TEXT("not understood: %s"), *Line);
+	return true;
+}
+
+void ASunsetCityDirector::UpdateTour(APlayerController* PC)
+{
+	FSunsetTour& T = *Tour;
+	const float Real = float(FApp::GetDeltaTime());
+	T.Clock += Real;
+	for (int32 i = T.Held.Num() - 1; i >= 0; --i)
+	{
+		FSunsetTourKey& K = T.Held[i];
+		K.Left -= Real;
+		if (K.Push != 0.f) SunsetTour::Send(PC, K.Key, IE_Axis, K.Left > 0.f ? K.Push : 0.f);
+		else if (K.Left <= 0.f) SunsetTour::Send(PC, K.Key, IE_Released, 0.f);
+		if (K.Left <= 0.f) T.Held.RemoveAt(i);
+	}
+	if (T.RateLeft > 0.f)
+	{
+		T.RateLeft -= Real;
+		T.RateAll.Add(Real * 1000.f);
+		T.RateSum += Real * 1000.f;
+		T.RateGame += FPlatformTime::ToMilliseconds(GGameThreadTime);
+		T.RateDraw += FPlatformTime::ToMilliseconds(GRenderThreadTime);
+		T.RateGpu += FPlatformTime::ToMilliseconds(RHIGetGPUFrameCycles());
+		if (T.RateLeft > 0.f) return;
+		T.RateAll.Sort();
+		const int32 N = FMath::Max(1, T.RateAll.Num());
+		const float Mean = T.RateSum / N;
+		UE_LOG(LogSunsetTour, Display, TEXT("fps %s: %.1f a second (%.1f ms; 1 in 100 over %.1f ms, the worst %.1f ms); game %.1f, draw %.1f, graphics card %.1f ms; %d frames"), *T.Rate, 1000.f / FMath::Max(0.1f, Mean), Mean,
+			T.RateAll.Num() ? T.RateAll[FMath::Clamp(int32(N * 0.99f), 0, N - 1)] : 0.f, T.RateAll.Num() ? T.RateAll.Last() : 0.f, T.RateGame / N, T.RateDraw / N, T.RateGpu / N, N);
+	}
+	if (T.bShot)
+	{
+		T.Wait -= Real;
+		if (T.Wait > -20.f) return;          // (it is taken as the frame is drawn)
+		UE_LOG(LogSunsetTour, Warning, TEXT("the picture %s was not taken"), *T.ShotName);
+		T.bShot = false;
+	}
+	if (T.ReadyMost > 0.f)
+	{
+		T.ReadyFor += Real;
+		const int32 Left = RoomStillBuilding();
+		T.Calm = Left == 0 ? T.Calm + Real : 0.f;
+		if (T.Calm < 1.f && T.ReadyFor < T.ReadyMost) return;
+		UE_LOG(LogSunsetTour, Display, TEXT("ready after %.0f s (%d left)"), T.ReadyFor, Left);
+		T.ReadyMost = 0.f;
+	}
+	if (T.Wait > 0.f) { T.Wait -= Real; return; }
+	if (TravelPhase != 0 || (DoorPhase != 0 && DoorPhase < 5)) return;          // (in a taxi, or a dark screen)
+	T.Wait = 0.f;
+	while (T.At < T.Lines.Num() && !T.bQuit)
+	{
+		const FString Line = T.Lines[T.At++];
+		UE_LOG(LogSunsetTour, Verbose, TEXT("> %s"), *Line);
+		if (!TourLine(PC, Line)) return;
+	}
+	if (T.bQuit || (T.LiveFile.IsEmpty() && T.LiveIdle > -1.f))
+	{
+		SunsetTour::SaveSheet(T);
+		UE_LOG(LogSunsetTour, Display, TEXT("tour done after %.0f s"), T.Clock);
+		Tour.Reset();
+		FPlatformMisc::RequestExit(false);
+		return;
+	}
+	if (T.LiveFile.IsEmpty()) return;
+	// waiting for the file to change
+	if (T.LiveIdle == 0.f && T.Lines.Num() > 0) UE_LOG(LogSunsetTour, Display, TEXT("done; waiting for %s to change"), *T.LiveFile);
+	T.LiveIdle += Real;
+	if (T.LiveIdle > 1500.f) { T.bQuit = true; return; }
+	const FDateTime Stamp = IFileManager::Get().GetTimeStamp(*T.LiveFile);
+	if (Stamp == T.LiveStamp || Stamp == FDateTime::MinValue()) return;
+	FString Text;
+	if (!FFileHelper::LoadFileToString(Text, *T.LiveFile)) return;          // (still being written)
+	T.LiveStamp = Stamp;
+	T.LiveIdle = 0.f;
+	T.Lines.Reset();
+	T.At = 0;
+	SunsetTour::Read(T, Text);
+	UE_LOG(LogSunsetTour, Display, TEXT("%d new lines"), T.Lines.Num());
+}

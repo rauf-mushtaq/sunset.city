@@ -27,6 +27,7 @@ int32 SSunsetCityHud::OnPaint(const FPaintArgs& Args, const FGeometry& G, const 
 	const ASunsetCityDirector* D = Director.Get();
 	if (!D) return LayerId;
 	const FSunsetHudState& S = D->HudState();
+	if (S.bHidden) return LayerId;
 	const FVector2D Size = G.GetLocalSize();
 	const float K = FMath::Max(0.5f, float(Size.Y) / 1080.f);
 	const float Now = float(FPlatformTime::Seconds());

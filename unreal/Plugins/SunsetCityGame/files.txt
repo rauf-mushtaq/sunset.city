@@ -118,6 +118,8 @@ Source/SunsetCityGame/Private/SunsetCitySteady.h
 Source/SunsetCityGame/Private/SunsetCityStreet.cpp
 Source/SunsetCityGame/Private/SunsetCitySubsystem.cpp
 Source/SunsetCityGame/Private/SunsetCitySynth.cpp
+Source/SunsetCityGame/Private/SunsetCityTour.cpp
+Source/SunsetCityGame/Private/SunsetCityTour.h
 Source/SunsetCityGame/Public/SunsetCityBinds.h
 Source/SunsetCityGame/Public/SunsetCityDirector.h
 Source/SunsetCityGame/Public/SunsetCityGraphics.h

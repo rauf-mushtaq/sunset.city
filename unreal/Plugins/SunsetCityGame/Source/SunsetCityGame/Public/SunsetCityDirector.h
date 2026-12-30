@@ -54,6 +54,7 @@ class ACharacter;
 class USunsetCityRadio;
 class UAnimSequenceBase;
 struct FHitResult;
+struct FSunsetTour;
 
 USTRUCT()
 struct FSunsetCop
@@ -209,6 +210,7 @@ struct FSunsetFloating
 // What the HUD shows (filled in every frame).
 struct FSunsetHudState
 {
+	bool bHidden = false;        // (nothing on the screen: for pictures)
 	int64 Money = 0;
 	int32 Wanted = 0;
 	bool bSeen = false;
@@ -516,6 +518,12 @@ private:
 	void UpdateTowners(float Dt);
 	void UpdateArea(APlayerController* PC, float Dt, float Real);
 
+	// doing what a list says and photographing it, for whoever works on the game (SunsetCityTour.cpp): never while playing
+	void StartTour();
+	void UpdateTour(APlayerController* PC);
+	bool TourLine(APlayerController* PC, const FString& Line);
+	void TourCamera(APlayerController* PC, const FVector& At, const FRotator& Way, float Fov);
+
 	// effects
 	void Tracer(const FVector& From, const FVector& To, bool bPlayer);
 	void UpdateEffects(float Dt);
@@ -579,6 +587,7 @@ private:
 	UPROPERTY() TWeakObjectPtr<APawn> LastCar;                           // the car you were in last (for the garage)
 
 	TSharedPtr<SSunsetCityHud> HudWidget;
+	TSharedPtr<FSunsetTour> Tour;
 	FSunsetHudState Hud;
 	FSunsetControls Controls;          // the keys and controller buttons, changeable in game (M: SETTINGS): SunsetCityBinds.cpp
 

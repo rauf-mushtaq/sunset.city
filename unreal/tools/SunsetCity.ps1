@@ -734,6 +734,25 @@ function Find-UProjectsDeep([string[]]$Roots = @(), [int]$MaxDepth = 5) {
     return $found.ToArray()
 }
 
+# Epic's launcher keeps what it downloaded for "Create Project" (its vault: ProgramData\Epic\EpicGamesLauncher\VaultCache, or where its settings
+# put it), a whole project in each folder's "data": a sample is still there after the project made from it is gone. The newest version first.
+function Get-VaultProjects([string]$Like) {
+    if (-not $env:ProgramData) { return @() }
+    $roots = New-Object Collections.Generic.List[string]
+    $roots.Add((Join-Path $env:ProgramData 'Epic\EpicGamesLauncher\VaultCache'))
+    if ($env:LOCALAPPDATA) {
+        $ini = Join-Path $env:LOCALAPPDATA 'EpicGamesLauncher\Saved\Config\Windows\GameUserSettings.ini'
+        foreach ($line in @(Get-Content -LiteralPath $ini -ErrorAction SilentlyContinue)) { if ($line -match '^VaultCacheDirectories=(.+)$') { $roots.Add($Matches[1].Trim().Trim('"')) } }
+    }
+    $out = New-Object Collections.Generic.List[string]
+    foreach ($r in ($roots | Select-Object -Unique)) {
+        foreach ($d in @(Get-ChildItem -LiteralPath $r -Directory -ErrorAction SilentlyContinue | Where-Object { $_.Name -like $Like } | Sort-Object Name -Descending)) {
+            foreach ($u in @(Get-ChildItem -LiteralPath (Join-Path $d.FullName 'data') -Filter '*.uproject' -File -ErrorAction SilentlyContinue)) { $out.Add($u.FullName) }
+        }
+    }
+    return $out.ToArray()
+}
+
 function Find-Lyra([string]$Near, [string[]]$Known = @(), [switch]$Deep) {
     # A Lyra Starter Game project: one named (dragged onto Sunset City, or found before), next to City Sample's folder, in Documents\Unreal
     # Projects, in the top two folder levels of each drive, one Unreal knows of, and (with -Deep) anywhere in the first few levels of a drive.
@@ -757,6 +776,7 @@ function Find-Lyra([string]$Near, [string[]]$Known = @(), [switch]$Deep) {
         }
     }
     foreach ($u in (Get-KnownProjects)) { if (Test-Lyra $u) { return $u } }
+    foreach ($u in (Get-VaultProjects 'Lyra*')) { if (Test-Lyra $u) { return $u } }
     if ($Deep) { foreach ($u in (Find-UProjectsDeep)) { if (Test-Lyra $u) { return $u } } }
     return $null
 }
@@ -1025,7 +1045,7 @@ function Get-Md5([string]$Path) {
 function Get-InteriorsFingerprint([string]$UProject, [string]$Engine, [string]$PluginDir) {
     $src = Join-Path $PluginDir 'Interiors'
     $fp = Get-StringHash ((@('downloads.txt', 'interiors.json', 'sunset_interiors.py') | ForEach-Object { (Get-FileHash -LiteralPath (Join-Path $src $_) -Algorithm SHA256).Hash }) -join '|')
-    return (Get-StringHash ($fp + '|' + $Engine + '|' + $UProject + '|1'))
+    return (Get-StringHash ($fp + '|' + $Engine + '|' + $UProject + '|2'))
 }
 
 # The lines of the editor's log that say what went wrong (Python's error and where it was, the editor's errors).
@@ -1119,7 +1139,7 @@ sunset_interiors.run_in_unreal(r"__CACHE__", r"__JSON__", r"__REPORT__")
     if (Test-Path -LiteralPath $report) { Remove-Item -LiteralPath $report -Force }
     $cmd = Join-Path $Engine 'Engine\Binaries\Win64\UnrealEditor-Cmd.exe'
     $log = Join-Path $ScHome 'interiors.log'
-    $args2 = '"' + $UProject + '" -run=pythonscript -script="' + $py + '" -unattended -nop4 -nosplash -nullrhi -stdout -FullStdOutLogOutput'
+    $args2 = '"' + $UProject + '" -run=pythonscript -script="' + $py + '" -unattended -nop4 -nosplash -AllowCommandletRendering -stdout -FullStdOutLogOutput'
     if (-not (Test-Path -LiteralPath $cmd -PathType Leaf)) { throw ('the engine has no ' + $cmd + '.') }
     $p = Start-Process -FilePath $cmd -ArgumentList $args2 -NoNewWindow -PassThru -RedirectStandardOutput $log -RedirectStandardError ($log + '.err')
     $null = $p.Handle

@@ -168,6 +168,7 @@ void ASunsetCityDirector::BeginPlay()
 		StartNoteIn = 5.f;
 		UE_LOG(LogTemp, Warning, TEXT("Sunset City: %s"), *StartNote);
 	}
+	StartTour();
 }
 
 void ASunsetCityDirector::EndPlay(const EEndPlayReason::Type Reason)
@@ -221,6 +222,7 @@ void ASunsetCityDirector::Tick(float Dt)
 	UWorld* W = GetWorld();
 	APlayerController* PC = W ? W->GetFirstPlayerController() : nullptr;
 	if (!PC) return;
+	if (Tour.IsValid()) UpdateTour(PC);          // (only for whoever works on the game: SunsetCityTour.cpp)
 	if (Controls.Tick(PC)) { Hud.Preset = FSunsetCityGraphics::Name(FSunsetCityGraphics::Saved()); UpdatePadLook(false); return; }          // (SETTINGS is open: the game is paused)
 	if (MenuTick(PC) || W->IsPaused()) { UpdatePadLook(false); return; }          // (the shop or the jobs are open, or the game is paused)
 	{
