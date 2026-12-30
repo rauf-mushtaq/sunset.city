@@ -1,5 +1,393 @@
 {
  "models": {
+  "ring": {
+   "id": "sc_ring",
+   "drop": [
+    "glass"
+   ]
+  },
+  "ring_steps": {
+   "id": "sc_ring_steps",
+   "drop": [
+    "glass"
+   ]
+  },
+  "bag_rail": {
+   "id": "sc_gym_bagrail",
+   "drop": [
+    "glass"
+   ]
+  },
+  "speed_bag": {
+   "id": "sc_gym_speedbag",
+   "drop": [
+    "glass"
+   ]
+  },
+  "bag_vintage": {
+   "id": "sc_bag_vintage",
+   "drop": [
+    "glass"
+   ]
+  },
+  "bag_red": {
+   "id": "sc_bag_red",
+   "drop": [
+    "glass"
+   ]
+  },
+  "bag_black": {
+   "id": "sc_bag_black",
+   "drop": [
+    "glass"
+   ]
+  },
+  "bag_taped": {
+   "id": "sc_bag_taped",
+   "drop": [
+    "glass"
+   ]
+  },
+  "gloves_hang": {
+   "id": "sc_gloves_hang",
+   "drop": [
+    "glass"
+   ]
+  },
+  "glove_red": {
+   "id": "sc_glove_red",
+   "drop": [
+    "glass"
+   ]
+  },
+  "headgear": {
+   "id": "sc_headgear",
+   "drop": [
+    "glass"
+   ]
+  },
+  "medball": {
+   "id": "sc_medball",
+   "drop": [
+    "glass"
+   ]
+  },
+  "rope_skip": {
+   "id": "sc_rope_skip",
+   "drop": [
+    "glass"
+   ]
+  },
+  "boxing_boot": {
+   "id": "sc_boot",
+   "drop": [
+    "glass"
+   ]
+  },
+  "db_rack": {
+   "id": "sc_db_rack",
+   "drop": [
+    "glass"
+   ]
+  },
+  "db_loose": {
+   "id": "sc_db_loose",
+   "drop": [
+    "glass"
+   ]
+  },
+  "rack3": {
+   "id": "sc_rack3",
+   "drop": [
+    "glass"
+   ]
+  },
+  "plates_stack": {
+   "id": "sc_plates_stack",
+   "drop": [
+    "glass"
+   ]
+  },
+  "plate_big": {
+   "id": "sc_plate_big",
+   "drop": [
+    "glass"
+   ]
+  },
+  "plate_small": {
+   "id": "sc_plate_small",
+   "drop": [
+    "glass"
+   ]
+  },
+  "kettle_rust": {
+   "id": "sc_kettle_rust",
+   "drop": [
+    "glass"
+   ]
+  },
+  "kettle_black": {
+   "id": "sc_kettle_black",
+   "drop": [
+    "glass"
+   ]
+  },
+  "kettle_red": {
+   "id": "sc_kettle_red",
+   "drop": [
+    "glass"
+   ]
+  },
+  "kettle_white": {
+   "id": "sc_kettle_white",
+   "drop": [
+    "glass"
+   ]
+  },
+  "bench_press": {
+   "id": "sc_bench_press",
+   "drop": [
+    "glass"
+   ]
+  },
+  "bench_incline": {
+   "id": "sc_bench_incline",
+   "drop": [
+    "glass"
+   ]
+  },
+  "locker": {
+   "id": "sc_locker",
+   "drop": [
+    "glass"
+   ]
+  },
+  "locker_open": {
+   "id": "sc_locker_open",
+   "drop": [
+    "glass"
+   ]
+  },
+  "bench_hooks": {
+   "id": "sc_bench_hooks",
+   "drop": [
+    "glass"
+   ]
+  },
+  "water_cooler": {
+   "id": "sc_cooler",
+   "clear": true
+  },
+  "sportsbag": {
+   "id": "sc_sportsbag",
+   "drop": [
+    "glass"
+   ]
+  },
+  "trophy_a": {
+   "id": "sc_trophy_a",
+   "drop": [
+    "glass"
+   ]
+  },
+  "trophy_b": {
+   "id": "sc_trophy_b",
+   "drop": [
+    "glass"
+   ]
+  },
+  "trophy_c": {
+   "id": "sc_trophy_c",
+   "drop": [
+    "glass"
+   ]
+  },
+  "trophy_gold": {
+   "id": "sc_trophy_gold",
+   "drop": [
+    "glass"
+   ]
+  },
+  "towels_roll": {
+   "id": "sc_towels_roll",
+   "drop": [
+    "glass"
+   ]
+  },
+  "towels_pile": {
+   "id": "sc_towels_pile",
+   "drop": [
+    "glass"
+   ]
+  },
+  "wall_fan": {
+   "id": "sc_wallfan",
+   "drop": [
+    "glass"
+   ]
+  },
+  "radiator": {
+   "id": "sc_gym_radiator",
+   "drop": [
+    "glass"
+   ]
+  },
+  "ibeam": {
+   "id": "sc_gym_ibeam",
+   "drop": [
+    "glass"
+   ]
+  },
+  "spit_bucket": {
+   "id": "sc_gym_bucket",
+   "drop": [
+    "glass"
+   ]
+  },
+  "round_timer": {
+   "id": "sc_gym_timer",
+   "glow": {
+    "gym_timer_face": 420
+   },
+   "drop": [
+    "glass"
+   ]
+  },
+  "gym_board": {
+   "id": "sc_gym_board",
+   "drop": [
+    "glass"
+   ]
+  },
+  "gym_rules": {
+   "id": "sc_gym_rules",
+   "drop": [
+    "glass"
+   ]
+  },
+  "gym_prices": {
+   "id": "sc_gym_prices",
+   "drop": [
+    "glass"
+   ]
+  },
+  "sign_exit": {
+   "id": "sc_gym_exit",
+   "glow": {
+    "gym_exit_face": 260
+   },
+   "drop": [
+    "glass"
+   ]
+  },
+  "sign_danger": {
+   "id": "sc_gym_danger",
+   "drop": [
+    "glass"
+   ]
+  },
+  "first_aid": {
+   "id": "sc_gym_firstaid",
+   "drop": [
+    "glass"
+   ]
+  },
+  "duct": {
+   "id": "sc_gym_duct",
+   "drop": [
+    "glass"
+   ]
+  },
+  "duct_band": {
+   "id": "sc_gym_ductband",
+   "drop": [
+    "glass"
+   ]
+  },
+  "air_grille": {
+   "id": "sc_gym_grille",
+   "drop": [
+    "glass"
+   ]
+  },
+  "ring_bell": {
+   "id": "sc_gym_bell",
+   "drop": [
+    "glass"
+   ]
+  },
+  "poster_fight1": {
+   "id": "sc_gym_p_fight1",
+   "drop": [
+    "glass"
+   ]
+  },
+  "poster_fight2": {
+   "id": "sc_gym_p_fight2",
+   "drop": [
+    "glass"
+   ]
+  },
+  "poster_fight3": {
+   "id": "sc_gym_p_fight3",
+   "drop": [
+    "glass"
+   ]
+  },
+  "poster_halo": {
+   "id": "sc_gym_p_halo",
+   "drop": [
+    "glass"
+   ]
+  },
+  "poster_gloves": {
+   "id": "sc_gym_p_knuckle",
+   "drop": [
+    "glass"
+   ]
+  },
+  "poster_women": {
+   "id": "sc_gym_p_women",
+   "drop": [
+    "glass"
+   ]
+  },
+  "poster_kids": {
+   "id": "sc_gym_p_kids",
+   "drop": [
+    "glass"
+   ]
+  },
+  "photo_corner": {
+   "id": "sc_gym_photo_corner",
+   "drop": [
+    "glass"
+   ]
+  },
+  "photo_gloves": {
+   "id": "sc_gym_photo_gloves",
+   "drop": [
+    "glass"
+   ]
+  },
+  "photo_bags": {
+   "id": "sc_gym_photo_bags",
+   "drop": [
+    "glass"
+   ]
+  },
+  "photo_ring": {
+   "id": "sc_gym_photo_ring",
+   "drop": [
+    "glass"
+   ]
+  },
+  "gym_banner": {
+   "id": "sc_gym_banner",
+   "drop": [
+    "glass"
+   ]
+  },
   "shelf_steel": {
    "id": "steel_frame_shelves_01",
    "scale": 0.1,

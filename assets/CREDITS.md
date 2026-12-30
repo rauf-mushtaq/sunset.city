@@ -1,5 +1,7 @@
 # Credits for the web version's assets
 
+(The Unreal version's are in `unreal/CREDITS.md`.)
+
 | File | What | Author | Licence |
 |---|---|---|---|
 | `sky/*.webp` | The skies you see, and the light and reflections they give, one for each time of day: photographed panoramas, made smaller by `tools/sky/make.py` | Poly Haven (polyhaven.com/hdris): "Evening Road 01 (Pure Sky)" (Jarod Guest, Sergej Majboroda), "Kloofendal 48d Partly Cloudy (Pure Sky)" (Greg Zaal, Jarod Guest), "Belfast Sunset (Pure Sky)" (Greg Zaal, Dimitrios Savva, Jarod Guest), "Qwantani Moonrise (Pure Sky)" (Greg Zaal, Jarod Guest) | CC0 (public domain) |

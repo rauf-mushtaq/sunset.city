@@ -137,14 +137,21 @@ try {
     Set-Content -LiteralPath (Join-Path $fake 'Interiors\interiors.json') -Value '{}'
     Set-Content -LiteralPath (Join-Path $fake 'Interiors\sunset_interiors.py') -Value '# x'
     $real = @([IO.File]::ReadAllLines((Join-Path $RepoRoot 'unreal\Plugins\SunsetCityGame\Interiors\downloads.txt')) | Where-Object { $_ -and -not $_.StartsWith('#') })
-    Check 'the plugin''s list has hundreds of files, every one from Poly Haven, with its size and checksum' ($real.Count -gt 200 -and @($real | Where-Object { $p = $_.Split("`t"); $p.Count -ne 4 -or -not $p[1].StartsWith('https://dl.polyhaven.org/') -or [int64]$p[2] -le 0 -or $p[3] -notmatch '^[0-9a-f]{32}$' -or $p[0] -match '\.\.' }).Count -eq 0) ([string]$real.Count)
+    $ours = '^https://(dl\.polyhaven\.org/|raw\.githubusercontent\.com/rauf-mushtaq/sunset\.city/[0-9a-f]{40}/)'
+    Check 'the plugin''s list has hundreds of files, every one from Poly Haven or the game''s own, with its size and checksum' ($real.Count -gt 200 -and @($real | Where-Object { $p = $_.Split("`t"); $p.Count -ne 4 -or $p[1] -notmatch $ours -or [int64]$p[2] -le 0 -or $p[3] -notmatch '^[0-9a-f]{32}$' -or $p[0] -match '\.\.' }).Count -eq 0) ([string]$real.Count)
     $st0 = @{}
     $home0 = Join-Path $tmp 'home0'
     New-Item -ItemType Directory -Force -Path $home0 | Out-Null
     $bad = $null
     Set-Content -LiteralPath (Join-Path $fake 'Interiors\downloads.txt') -Value ("# x`nmodels/a/a.gltf`thttps://example.com/a.gltf`t10`t" + ('0' * 32))
     try { Install-Interiors $up (Join-Path $tmp 'noengine') $fake $st0 $home0 } catch { $bad = $_.Exception.Message }
-    Check 'a file from anywhere but Poly Haven is refused, before anything is downloaded' ($bad -match 'not from Poly Haven' -and -not (Test-Path -LiteralPath (Join-Path $home0 'Interiors\cache\models'))) ([string]$bad)
+    Check 'a file from anywhere else is refused, before anything is downloaded' ($bad -match 'not from Poly Haven' -and -not (Test-Path -LiteralPath (Join-Path $home0 'Interiors\cache\models'))) ([string]$bad)
+    foreach ($other in @('https://raw.githubusercontent.com/someone/else/' + ('a' * 40) + '/a.glb'), @('https://raw.githubusercontent.com/rauf-mushtaq/sunset.city/main/a.glb')) {
+        $bad = $null
+        Set-Content -LiteralPath (Join-Path $fake 'Interiors\downloads.txt') -Value ("models/a/a.glb`t" + $other + "`t10`t" + ('0' * 32))
+        try { Install-Interiors $up (Join-Path $tmp 'noengine') $fake $st0 $home0 } catch { $bad = $_.Exception.Message }
+        Check ('so is one from ' + ($other -replace '^https://raw\.githubusercontent\.com/', '') + ' (not the game''s own, or not one fixed point of it)') ($bad -match 'not from Poly Haven') ([string]$bad)
+    }
     $bad = $null
     Set-Content -LiteralPath (Join-Path $fake 'Interiors\downloads.txt') -Value ("models/../../x.gltf`thttps://dl.polyhaven.org/a.gltf`t10`t" + ('0' * 32))
     try { Install-Interiors $up (Join-Path $tmp 'noengine') $fake $st0 $home0 } catch { $bad = $_.Exception.Message }

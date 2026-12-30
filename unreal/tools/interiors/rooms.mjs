@@ -12,7 +12,7 @@
 import fs from 'fs';
 import path from 'path';
 import { fileURLToPath } from 'url';
-import { MODELS, SURFACES, surfaceMaps, surfaceTone, PLUGIN, catalogJson } from './catalog.mjs';
+import { MODELS, SURFACES, MARKS, surfaceMaps, surfaceTone, PLUGIN, catalogJson } from './catalog.mjs';
 import { commonRoot, fileUrl } from './preview.mjs';
 import { designMore, designFronts } from './rooms2.mjs';
 
@@ -63,7 +63,7 @@ function faxis(f, axis) {
 
 export class Room {
   constructor(name, title, o) {
-    Object.assign(this, { name, title, pieces: {}, props: [], blocks: [], lamps: [], glows: [], spots: [], shots: [] }, o);
+    Object.assign(this, { name, title, pieces: {}, props: [], blocks: [], lamps: [], glows: [], marks: [], spots: [], shots: [] }, o);
     this.rand = rng(hash(name));
   }
   sizeOf(key) { return sizeOf(key); }
@@ -95,17 +95,29 @@ export class Room {
     return sz;
   }
   fprop(key, f, lx, ly, lz = 0, lyaw = 0, o) { const p = fpt(f, lx, ly, lz); return this.prop(key, p[0], p[1], p[2], f.yaw + lyaw, o); }
+  // Something on a wall (the frame's back), at ly along it, its foot at lz; o.off: how far off the wall.
+  hang(key, f, ly, lz, o = {}) {
+    const sc = Array.isArray(o.scale) ? o.scale[0] : o.scale ?? 1;
+    return this.fprop(key, f, sizeOf(key)[0] * sc / 2 + (o.off ?? 0.1), ly, lz, o.turn || 0, { solid: false, ...o });
+  }
   // type: point | spot | rect; at, look (spots and panels shine at it), lm (lumens), k (colour temperature), reach (cm),
-  // w, h (a panel's size), cone (a spot's half angle), shadow, window (a window's daylight: the game dims it at night)
+  // w, h (a panel's size), cone (a spot's half angle), shadow, window (a window's daylight: the game dims it at night), soft (how big what shines
+  // is, in cm: the bigger, the softer its shadows). type 'sun': a beam with a hard edge, from far enough off to be nearly straight.
   // A light. Pointing along +x of its own frame (pitch, then yaw, as Unreal turns it); a panel (rect) is w wide along its own y and h high
   // along its own z, so a panel pointing straight down at yaw 0 is w across the room's y and h along its x.
   lamp(l) {
     const d = l.look ? l.look.map((v, i) => v - l.at[i]) : [0, 0, -1];
     const yaw = Math.atan2(d[1], d[0]) * 180 / Math.PI, pitch = Math.atan2(d[2], Math.hypot(d[0], d[1])) * 180 / Math.PI;
-    this.lamps.push({ type: 'point', k: 3000, reach: 1000, cone: 45, w: 0, h: 0, shadow: false, window: false, ...l, pitch: r1(pitch), yaw: r1(yaw) });
+    this.lamps.push({ type: 'point', k: 3000, reach: 1000, cone: 45, w: 0, h: 0, soft: l.type === 'rect' ? 0 : 4, shadow: false, window: false, ...l, pitch: r1(pitch), yaw: r1(yaw) });
   }
   glow(min, max, color, nits, o = {}) { this.glows.push({ min: min.map(r1), max: max.map(r1), color, nits: Math.round(nits), window: !!o.window }); }
   fglow(f, lmin, lmax, color, nits, o) { const [a, b] = fbox(f, lmin, lmax); this.glow(a, b, color, nits, o); }
+  // A mark on a wall or a floor (catalog.mjs: MARKS): its middle, the way it is seen from (f's +x, or 'up' for a floor), how wide and high.
+  mark(key, f, lx, ly, lz, w, h, o = {}) {
+    if (!MARKS[key]) throw new Error('no mark ' + key);
+    const p = fpt(f, lx, ly, lz);
+    this.marks.push({ key, at: p.map(r1), pitch: o.up ? 90 : 0, yaw: r1(f.yaw + (o.turn || 0)), w: r1(w), h: r1(h), deep: r1(o.deep ?? 6) });
+  }
   spot(kind, x, y, o = {}) { this.spots.push({ kind, at: [r1(x), r1(y), r1(o.z ?? 0)], yaw: r1(o.yaw ?? 0), r: o.r ?? 80 }); }
   shot(name, at, look, fov = 75) { this.shots.push({ name, at, look, fov }); }
 }
@@ -130,8 +142,11 @@ export function shell(R, o) {
 }
 
 function wall(R, piece, fixed, f0, f1, run, zr, s, holes = []) {
+  const [upper, lower, line] = Array.isArray(s) ? s : [s];          // ([upper, lower, height]: painted another colour up to there)
   const mk = (a0, a1, z0, z1, solid = true) => {
     if (a1 - a0 < 0.05 || z1 - z0 < 0.05) return;
+    if (lower && z0 < line && z1 > line) { mk(a0, a1, z0, line, solid); mk(a0, a1, line, z1, solid); return; }
+    const s = lower && z1 <= line ? lower : upper;
     const min = fixed === 'x' ? [f0, a0, z0] : [a0, f0, z0], max = fixed === 'x' ? [f1, a1, z1] : [a1, f1, z1];
     R.box(piece, min, max, s);
     if (solid) R.block(min, max, 0);
@@ -235,6 +250,15 @@ export function windowIn(R, wallName, a0, a1, z0, z1, o = {}) {
   return { a0, a1, z0, z1, block: true };
 }
 
+// The sun through a window of windowIn's: a beam that comes in along dir (the way the light goes) and falls where it falls. lux: how bright it is
+// at the glass (the city's own sun is 2000; dirty glass takes a good part of it).
+export function sunIn(R, wallName, a0, a1, z0, z1, dir, lux = 1100) {
+  const f = wallFrame(R, wallName), [y0, y1] = holeLocal(wallName, a0, a1), n = Math.hypot(...dir), far = 1200;
+  const mid = fpt(f, -10, (y0 + y1) / 2, (z0 + z1) / 2), at = mid.map((v, i) => v - dir[i] / n * far);
+  const cone = Math.atan(Math.hypot(a1 - a0, z1 - z0) * 0.53 / far) * 180 / Math.PI;
+  R.lamp({ type: 'sun', at, look: mid, lm: Math.round(lux * (far / 100) ** 2 * 2 * Math.PI * (1 - Math.cos(rad(cone)))), k: 5200, reach: far + 2600, cone, soft: 5.6, shadow: true, window: true });
+}
+
 // Ceiling lights
 export function panelLight(R, x, y, o = {}) {
   const { h } = R, L = o.len || 120, Wd = o.wid || 20, lm = o.lm || 4500, alongY = !!o.alongY;
@@ -262,7 +286,7 @@ export function hangLamp(R, key, x, y, o = {}) {
   const sz = sizeOf(key, o.scale ?? 1), z = R.h - sz[2] + (o.drop ? -o.drop : 0);
   R.prop(key, x, y, z, o.yaw || 0, { scale: o.scale ?? 1, solid: false });
   const lz = z + (key === 'lamp_hanging' ? 14 : 5);
-  R.lamp({ type: o.type || 'spot', at: [x, y, lz], look: [x, y, 0], lm: o.lm || 2500, k: o.k || 3000, reach: o.reach || 1200, cone: o.cone || 60, shadow: o.shadow !== false });
+  R.lamp({ type: o.type || 'spot', at: [x, y, lz], look: [x, y, 0], lm: o.lm || 2500, k: o.k || 3000, reach: o.reach || 1200, cone: o.cone || 60, soft: o.soft ?? 9, shadow: o.shadow !== false });
 }
 
 // A fire extinguisher on its bracket (on a wall facing the frame's +x).
@@ -573,105 +597,134 @@ function gym() {
   const W = 550;
   const holes = { front: [], back: [], left: [], right: [] };
   holes.front.push(entryDoor(R, 'front', -380, { leaf: 'metal_blue', frame: 'paint_grey' }));
-  for (let i = 0; i < 4; i++) holes.left.push(windowIn(R, 'left', 180 + i * 300, 380 + i * 300, 300, 395, { frame: 'black_matte', sill: false, nits: 2000, piece: 'windows' }));
-  shell(R, { floor: 'rubber', ceiling: 'ceiling_dark', walls: { front: 'plaster_grey', back: 'brick', left: 'brick', right: 'plaster_grey' }, holes, skirting: 'black_matte' });
-  // steel beams across, a duct along
-  for (const x of [300, 650, 1000, 1300]) R.box('beams', [x - 10, -W, R.h - 40], [x + 10, W, R.h], 'black_matte');
-  R.cyl('beams', [R.d / 2, 420, R.h - 75], R.d, 26, 'steel', { axis: 'x', n: 24 });
-  R.cyl('beams', [R.d / 2, -500, R.h - 30], R.d, 4, 'paint_grey', { axis: 'x', n: 10 });
+  for (let i = 0; i < 4; i++) {
+    holes.left.push(windowIn(R, 'left', 180 + i * 300, 380 + i * 300, 300, 395, { frame: 'steel_beam', sill: false, nits: 2000, piece: 'windows' }));
+    sunIn(R, 'left', 180 + i * 300, 380 + i * 300, 300, 395, [0.25, 0.85, -0.42]);
+  }
+  // old bricks at the back and under the windows; the other two walls painted white over the bricks, oxblood to shoulder height
+  const painted = ['gym_brick_white', 'gym_brick_dado', 140];
+  shell(R, { floor: 'concrete', ceiling: 'gym_ceiling', walls: { front: painted, back: 'gym_brick', left: 'gym_brick', right: painted }, holes, skirting: 'black_matte' });
+  const front = F(0, 0, 0), back = F(R.d, 0, 180), left = F(0, -W, 90), right = F(0, W, -90);
+  for (const [f, a, b] of [[front, -326, W], [front, -W, -434], [right, -R.d, 0]]) R.fb('trim', f, [0, a, 138.6], [0.25, b, 142], 'black_matte');          // (the line between the two)
+  // the floor: rolls of rubber side by side, each its own batch
+  for (let y = -W, i = 0; y < W - 1; y += 122.2, i++) {
+    R.box('floor', [0, y + 0.15, 0], [R.d, Math.min(W, y + 122.05), 0.6], i % 3 === 1 ? 'gym_floor_b' : 'gym_floor', { off: [i * 31.7, i * 17.3] });
+  }
+  R.box('mats', [30, -452, 0.6], [150, -308, 1.9], 'mat');
+  // steel across, purlins and sheeting over it, a spiral duct along with its outlets, pipes
+  for (const x of [300, 650, 1000, 1300]) {
+    R.prop('ibeam', x, 0, R.h - 44, 90, { scale: [1, 11, 1.1], solid: false });
+    for (const y of [-W + 6, W - 6]) R.box('beams', [x - 14, y - 6, R.h - 62], [x + 14, y + 6, R.h - 44], 'steel_beam');
+  }
+  for (let y = -480; y <= 480; y += 160) R.box('beams', [0, y - 3.5, R.h - 12], [R.d, y + 3.5, R.h], 'steel_beam');
+  for (let x = 50; x < R.d; x += 100) R.prop('duct', x, 420, R.h - 121, 90, { solid: false });
+  for (let x = 100; x < R.d; x += 200) R.prop('duct_band', x, 420, R.h - 121.4, 90, { solid: false });
+  for (const x of [250, 550, 850, 1150]) R.prop('air_grille', x, 393.2, R.h - 105, -90, { solid: false });
+  R.cyl('beams', [R.d / 2, -500, R.h - 52], R.d, 4, 'paint_red', { axis: 'x', n: 14 });          // (the sprinklers' pipe and what hangs from it)
+  for (let x = 120; x < R.d; x += 260) { R.cyl('beams', [x, -500, R.h - 58], 9, 1.1, 'brass', { n: 10 }); R.cyl('beams', [x, -500, R.h - 63], 0.5, 2.4, 'chrome', { n: 12 }); R.cyl('beams', [x - 60, -500, R.h - 30], 40, 0.5, 'steel', { n: 6 }); }
+  for (const [x, z0] of [[40, 0], [48, 0]]) R.cyl('beams', [x, W - 4, (z0 + R.h) / 2], R.h - z0, 1.4, 'galvanised', { n: 10 });
 
-  // the ring
+  // the ring: a canvas over boards on steel, padded corners, four taped ropes
   const rx0 = 650, rx1 = 1250, ry0 = -70, ry1 = 530, H = 90, cx = (rx0 + rx1) / 2, cy = (ry0 + ry1) / 2;
-  R.box('ring', [rx0, ry0, 0], [rx1, ry1, H - 4], 'black_matte');
-  R.box('ring', [rx0 - 2, ry0 - 2, H - 4], [rx1 + 2, ry1 + 2, H], 'canvas');
+  R.prop('ring', cx, cy, 0, 0, { solid: false });
   R.block([rx0 - 2, ry0 - 2, 0], [rx1 + 2, ry1 + 2, H], 1);
   const px0 = rx0 + 30, px1 = rx1 - 30, py0 = ry0 + 30, py1 = ry1 - 30;
-  const posts = [[px0, py0, 'paint_red'], [px1, py0, 'paint_white'], [px1, py1, 'rope_blue'], [px0, py1, 'paint_white']];
-  for (const [x, y, pad] of posts) {
-    R.cyl('ring', [x, y, H + 75], 150, 6, 'steel');
-    R.box('ring', [x - 10, y - 10, H + 15], [x + 10, y + 10, H + 135], pad);
-  }
-  const ropes = ['rope_red', 'rope_white', 'rope_blue', 'rope_red'];
-  [46, 81, 117, 152].forEach((z, i) => {
-    R.cyl('ring', [cx, py0, H + z], px1 - px0, 2.2, ropes[i], { axis: 'x', n: 10 }); R.cyl('ring', [cx, py1, H + z], px1 - px0, 2.2, ropes[i], { axis: 'x', n: 10 });
-    R.cyl('ring', [px0, cy, H + z], py1 - py0, 2.2, ropes[i], { axis: 'y', n: 10 }); R.cyl('ring', [px1, cy, H + z], py1 - py0, 2.2, ropes[i], { axis: 'y', n: 10 });
-  });
-  for (let s = 0; s < 3; s++) R.box('ring', [rx0 - 40 * (s + 1), ry0 + 40, 0], [rx0 - 40 * s, ry0 + 140, H - 22 * (s + 1)], 'black_matte');
+  R.prop('ring_steps', rx0 - 61, ry0 + 90, 0, 0, { solid: false });
   R.block([rx0 - 120, ry0 + 40, 0], [rx0, ry0 + 140, 30], 1);
   R.prop('stool', px0 + 25, py0 + 25, H, 45, { solid: false });
   R.prop('stool', px1 - 25, py1 - 25, H, 225, { solid: false });
   R.prop('bottle', px0 + 12, py0 + 48, H, 0, { solid: false });
   R.prop('bottle', px1 - 40, py1 - 10, H, 0, { solid: false });
+  R.prop('spit_bucket', px0 - 14, py0 + 34, H, 20, { solid: false }); R.prop('spit_bucket', px1 + 12, py1 - 40, H, 200, { solid: false });
+  R.prop('towels_pile', px0 + 30, py0 - 12, H, 12, { solid: false, scale: 0.8 });
 
-  // the heavy bags along the left wall
-  for (const x of [240, 400, 560]) {
+  // the heavy bags along the left wall, on their rail
+  R.prop('bag_rail', 400, -W + 68.6, 187, 90, { solid: false });
+  [[240, 'bag_vintage'], [400, 'bag_red'], [560, 'bag_taped']].forEach(([x, key], i) => {
     const y = -W + 130;
-    R.cyl('bags', [x, y, 127], 115, 18, 'leather', { n: 22 });
-    R.cyl('bags', [x, y, 187], 4, 18.6, 'black_matte', { n: 22 }); R.cyl('bags', [x, y, 68], 4, 18.6, 'black_matte', { n: 22 });
-    R.cyl('bags', [x, y, (189 + R.h) / 2], R.h - 189, 0.8, 'steel', { n: 6 });
-    R.cyl('bags', [x, y, 192], 5, 3, 'steel', { n: 8 });
+    R.prop(key, x, y, 235 - sizeOf(key)[2], [20, 140, 250][i], { solid: false });
     R.block([x - 20, y - 20, 66], [x + 20, y + 20, 190], 1);
     R.spot('bag', x, y + 75, { yaw: -90, r: 55 });
-  }
-  // the mirror and the dumbbells by the right wall
-  R.box('mirror', [130, W - 2.5, 30], [620, W - 0.5, 235], 'mirror');
-  R.box('mirror', [127, W - 3.5, 27], [623, W - 2.5, 238], 'black_matte');
-  const rack = F(380, W - 75, -90);          // local +x -> room -y (out into the room)
-  for (const [a, b] of [[-200, -196], [196, 200], [-2, 2]]) { R.fb('rack', rack, [-25, a, 0], [25, b, 85], 'black_matte'); }
-  R.fb('rack', rack, [-22, -200, 40], [18, 200, 43], 'steel'); R.fb('rack', rack, [-18, -200, 75], [22, 200, 78], 'steel');
-  R.fblock(rack, [-25, -200, 0], [25, 200, 85], 1);
-  [[43, 0], [78, 1]].forEach(([z, tier]) => {
-    for (let i = 0; i < 10; i++) {
-      const r = 5 + (tier ? i * 0.35 : i * 0.6), ly = -180 + i * 38.5, half = 7 + r * 0.25;
-      if (Math.abs(ly) < 8) continue;
-      R.fc('rack', rack, [0, ly, z + r], 2 * half + 6, 1.5, 'chrome', { axis: 'x', n: 8 });
-      R.fc('rack', rack, [-half, ly, z + r], 5.5, r, 'rubber_black', { axis: 'x', n: 16 }); R.fc('rack', rack, [half, ly, z + r], 5.5, r, 'rubber_black', { axis: 'x', n: 16 });
-    }
   });
-  R.spot('weights', 380, W - 160, { yaw: 90, r: 70 });
-  // the lockers inside the door, a bench in front of them
-  const lk = F(0, 0, 0);
-  for (let i = 0; i < 8; i++) {
-    const y0 = 140 + i * 40;
-    R.fb('lockers', lk, [0, y0, 0], [48, y0 + 40, 185], 'metal_blue');
-    R.fb('lockers', lk, [48, y0 + 0.6, 6], [49.5, y0 + 39.4, 182], 'metal_blue');
-    for (let v = 0; v < 4; v++) R.fb('lockers', lk, [49.5, y0 + 10, 150 + v * 5], [49.8, y0 + 30, 151.5 + v * 5], 'black_matte');
-    R.fc('lockers', lk, [50.5, y0 + 34, 110], 12, 0.8, 'chrome');
+  // the mirror, four sheets of it side by side, and the weights under it
+  for (let i = 0; i < 4; i++) {
+    const a = 130.4 + i * 122.5;
+    R.box('mirror', [a, W - 1.4, 30], [a + 121.7, W - 0.7, 235], 'mirror');
+    R.box('mirrorback', [a, W - 0.7, 30], [a + 121.7, W - 0.05, 235], 'black_matte');
+    for (const x of [a + 22, a + 100]) for (const z of [29.2, 233.6]) R.box('mirrorback', [x - 1.4, W - 1.9, z], [x + 1.4, W, z + 2.2], 'chrome');
   }
-  R.fblock(lk, [0, 140, 0], [50, 460, 185], 1);
-  R.prop('bench', 110, 300, 0, 0);
-  R.prop('boombox', 112, 262, 63, 0, { scale: 0.55, solid: false });
-  R.prop('bottle', 108, 345, 63, 0, { solid: false });
-  R.prop('bench', 500, -W + 30, 0, 90);
-  R.prop('clock', R.d - 2.4, 230, 290, 180, { scale: 1.6 });
+  const rack = F(380, W - 75, -90);          // local +x -> room -y (out into the room)
+  R.fprop('db_rack', rack, 0, -134, 0, 0, { solid: false }); R.fprop('rack3', rack, -4, 0, 0, 0, { solid: false }); R.fprop('db_rack', rack, 0, 134, 0, 0, { solid: false });
+  R.fblock(rack, [-25, -200, 0], [25, 200, 85], 1);
+  R.spot('weights', 380, W - 160, { yaw: 90, r: 70 });
+  R.fprop('db_loose', rack, 46, -86, 0.6, 24, { solid: false }); R.fprop('db_loose', rack, 58, -58, 0.6, 71, { solid: false });
+  [['kettle_black', 78], ['kettle_red', 102], ['kettle_rust', 126], ['kettle_white', 60]].forEach(([k, x], i) => R.prop(k, x, W - 34 - (i % 2) * 5, 0.6, -90 + [8, -14, 20, 40][i], { solid: false }));
+  // the lockers inside the door, one of them open, and what has been put on top; a bench in front of them
+  for (let i = 0; i < 8; i++) R.prop(i === 6 ? 'locker_open' : 'locker', i === 6 ? sizeOf('locker_open')[0] / 2 + 1 : 27.5, 160 + i * 40, 0.6, 0, { solid: false });
+  R.block([0, 140, 0], [50, 460, 185], 1);
+  R.prop('trophy_gold', 26, 158, 183, 8, { solid: false }); R.prop('trophy_a', 22, 196, 183, -12, { solid: false }); R.prop('trophy_b', 30, 226, 183, 20, { solid: false }); R.prop('trophy_c', 24, 252, 183, -6, { solid: false });
+  R.prop('sportsbag', 27, 320, 183, 6, { solid: false }); R.prop('towels_roll', 28, 420, 183, 0, { solid: false });
+  R.prop('bench', 110, 300, 0.6, 0);
+  R.prop('boombox', 112, 262, 63.6, 0, { scale: 0.55, solid: false });
+  R.prop('bottle', 108, 345, 63.6, 0, { solid: false });
+  R.prop('towels_pile', 112, 312, 63.6, 30, { solid: false, scale: 0.75 });
+  R.prop('boxing_boot', 118, 318, 0.6, 14, { solid: false }); R.prop('boxing_boot', 104, 334, 0.6, -28, { solid: false });
+  R.prop('bench', 500, -W + 30, 0.6, 90);
+  R.prop('headgear', 478, -W + 28, 63.6, 60, { solid: false }); R.prop('glove_red', 514, -W + 30, 63.6, 100, { solid: false }); R.prop('glove_red', 540, -W + 24, 63.6, 40, { solid: false });
+  // a bench press and an incline bench, a rail of hooks, balls and plates: against the walls, out of the way
+  R.prop('bench_press', 756, -W + 122, 0.6, 90);
+  R.prop('plates_stack', 700, -W + 26, 0.6, 0, { solid: false }); R.prop('plate_big', 820, -W + 30, 0.6, 15, { solid: false }); R.prop('plate_small', 860, -W + 22, 0.6, 0, { solid: false });
+  R.prop('bench_incline', 574, 372, 0.6, 90);
+  R.prop('bench_hooks', R.d - 23, -150, 0.6, 180);
+  R.fprop('gloves_hang', back, 34, 196, 94, 0, { solid: false }); R.fprop('rope_skip', back, 30, 122, 92, 0, { solid: false }); R.fprop('gloves_hang', back, 34, 96, 94, 160, { solid: false });
+  R.fprop('sportsbag', back, 24, 176, 46.4, 8, { solid: false }); R.fprop('boxing_boot', back, 26, 128, 0.6, 20, { solid: false }); R.fprop('boxing_boot', back, 30, 114, 0.6, 5, { solid: false });
+  for (const [x, y] of [[1378, -34], [1376, 0], [1372, 36]]) R.prop('medball', x, y, 0.6, x + y, { solid: false });
+  R.hang('radiator', left, -950, 0.6, { off: 3 }); R.hang('radiator', left, -1190, 0.6, { off: 3 });
+  // on the walls: the clock, the round timer and the bell, the club's name on the bricks, what is on tonight
+  R.prop('clock', 2.4, 300, 292, 0, { scale: 1.6 });
+  R.hang('round_timer', back, 150, 292); R.hang('ring_bell', back, -490, 150);
   R.prop('fire_alarm', 1.4, -270, 150, 0);
   R.prop('power_box', 20, -120, 120, 0);
-  R.prop('plant_mid', 60, 40, 0, 0);
+  R.prop('plant_mid', 60, 40, 0.6, 0);
+  R.hang('gym_board', front, 18, 122); R.hang('sign_exit', front, -380, 226); R.hang('first_aid', front, 118, 150);
+  R.hang('gym_prices', front, -494, 128, { scale: 0.86 }); R.hang('sign_danger', front, -120, 182); R.hang('gym_rules', front, 508, 176);
+  R.hang('photo_ring', front, 200, 236); R.hang('photo_gloves', front, 120, 226); R.hang('photo_corner', front, 398, 238); R.hang('photo_bags', front, 470, 256);
+  [['poster_fight1', 790, 128], ['poster_fight3', 862, 122], ['poster_fight2', 1262, 126], ['poster_gloves', 1052, 132], ['poster_halo', 1120, 128]].forEach(([k, x, z]) => R.hang(k, left, -x, z));
+  R.hang('poster_women', front, -168, 226); R.hang('poster_kids', front, -118, 224);
+  R.hang('wall_fan', right, -706, 300); R.hang('wall_fan', back, 470, 318);
+  for (const x of [840, 1060]) R.hang('gym_banner', right, -x, 208);
+  R.mark('gym_mural', back, 0, -230, 302, 520, 228.5);
+  // wear: leaks under the windows, dirt where the walls meet the floor, black heel marks, the damp ring of a bucket
+  for (let i = 0; i < 4; i++) R.mark(i % 2 ? 'leak' : 'leak_long', left, 0, -(280 + i * 300) + [30, -20, 40, -30][i], 252, i % 2 ? 150 : 90, i % 2 ? 110 : 150);
+  for (const [f, y, w] of [[left, -250, 480], [left, -720, 470], [left, -1180, 440], [back, -330, 420], [back, 60, 420], [back, 390, 330], [front, -10, 280], [front, 505, 90], [right, 80, 130], [right, -760, 300]]) R.mark('grime_low', f, 0, y, 24, w, 48);
+  R.mark('scuffs', right, 0, -720, 70, 260, 120); R.mark('scuffs', front, 0, 60, 60, 200, 100); R.mark('scuffs', back, 0, 60, 62, 240, 110);
+  for (const [x, y, s, t] of [[240, -330, 190, 0], [400, -335, 200, 90], [560, -330, 180, 200], [170, -380, 230, 40], [380, 380, 240, 130], [600, 20, 170, 70], [420, 60, 330, 300], [1330, 40, 150, 20], [200, 150, 220, 210]]) R.mark('scuffs_floor', F(x, y, t), 0, 0, 0.6, s, s, { up: true });
+  R.mark('chalk', F(350, 400, 30), 0, 0, 0.6, 130, 130, { up: true }); R.mark('stain', F(618, -128, 0), 0, 0, 0.6, 46, 46, { up: true }); R.mark('stain', F(58, 486, 120), 0, 0, 0.6, 60, 60, { up: true });
   // the lights: industrial lamps over the ring, the bags and the weights
   for (const [x, y] of [[810, 90], [1090, 90], [810, 370], [1090, 370]]) hangLamp(R, 'lamp_hanging', x, y, { lm: 6500, k: 4000, cone: 65 });
-  for (const x of [320, 560]) hangLamp(R, 'lamp_hanging', x, -W + 150, { lm: 5000, k: 4000, cone: 65, shadow: x === 320 });
+  for (const x of [320, 560]) hangLamp(R, 'lamp_hanging', x, -W + 150, { lm: 5000, k: 4000, cone: 65 });
   for (const x of [250, 500]) hangLamp(R, 'lamp_hanging', x, W - 160, { lm: 5000, k: 4000, cone: 65 });
-  for (const x of [850, 1150]) hangLamp(R, 'lamp_hanging', x, -320, { lm: 5000, k: 4000, cone: 65, shadow: false });
+  for (const x of [850, 1150]) hangLamp(R, 'lamp_hanging', x, -320, { lm: 5000, k: 4000, cone: 65 });
   hangLamp(R, 'lamp_hanging', 200, 0, { lm: 4500, k: 4000, cone: 70 });
-  hangLamp(R, 'lamp_hanging', 200, 330, { lm: 4500, k: 4000, cone: 70, shadow: false });
-  // floor mats for stretching, a speed bag on the back wall, water by the lockers
-  R.box('mats', [880, -470, 0], [1080, -370, 4], 'leather_red'); R.box('mats', [1090, -470, 0], [1290, -370, 4], 'mat_blue');
-  R.box('mats', [880, -360, 0], [1080, -260, 4], 'mat_blue'); R.box('mats', [1090, -360, 0], [1290, -260, 4], 'leather_red');
+  hangLamp(R, 'lamp_hanging', 200, 330, { lm: 4500, k: 4000, cone: 70 });
+  // floor mats for stretching (sewn vinyl, a seam down each), a speed bag on the back wall, water by the lockers
+  [[880, -470, 'red'], [1090, -470, 'blue'], [880, -360, 'blue'], [1090, -360, 'red']].forEach(([x, y, c]) => {
+    for (const k of [0, 1]) R.box('mats', [x + k * 100, y, 0.6], [x + 99.6 + k * 100, y + 99.6, 5], 'gym_vinyl_' + c, { bevel: 1.1 });
+  });
   const sb = F(R.d, -380, 180);
-  R.fb('speedbag', sb, [0, -40, 228], [62, 40, 234], 'door_wood'); R.fb('speedbag', sb, [0, -6, 170], [5, 6, 234], 'black_matte');
-  R.fb('speedbag', sb, [5, -3, 200], [45, 3, 204], 'black_matte');
-  R.fc('speedbag', sb, [42, 0, 224], 8, 1.2, 'chrome'); R.fc('speedbag', sb, [42, 0, 207], 24, 9, 'leather_red', { n: 18 });
+  R.fprop('speed_bag', sb, 32, 0, 178, 0, { solid: false });
   R.fblock(sb, [0, -40, 170], [62, 40, 234], 1);
   R.spot('speedbag', R.d - 110, -380, { yaw: 0, r: 55 });
-  const wc = F(0, 495, 0);
-  R.fb('cooler', wc, [0, -17, 0], [34, 17, 98], 'fridge_white'); R.fb('cooler', wc, [34, -10, 60], [37, 10, 75], 'black_matte');
-  R.fc('cooler', wc, [17, 0, 120], 44, 13, 'water', { n: 20 }); R.fc('cooler', wc, [17, 0, 98.5], 1, 15, 'fridge_white', { n: 20 });
-  R.fblock(wc, [0, -17, 0], [34, 17, 142], 1);
+  R.prop('water_cooler', 19, 495, 0.6, 0, { solid: false });
+  R.block([0, 478, 0], [34, 512, 142], 1);
   extinguisher(R, F(0, 0, 0), -270 + 60);
 
   R.shot('in', [70, -380, 165], [900, 200, 120]);
   R.shot('ring', [400, 0, 180], [950, 230, 130]);
   R.shot('bags', [750, -250, 170], [300, -430, 120]);
+  R.shot('weights', [560, 180, 165], [330, 520, 95]);
+  R.shot('lockers', [420, 60, 165], [20, 330, 130]);
+  R.shot('corner', [560, -300, 160], [1390, -120, 170]);
   return R;
 }
 
@@ -915,13 +968,16 @@ export function interiorsJson(rooms) {
   const surfaces = {};
   const usedS = new Set();
   for (const R of rooms) for (const shapes of Object.values(R.pieces)) for (const s of shapes) usedS.add(s.s);
+  for (const k of used) for (const s of SIZES[k]?.wears || []) usedS.add(s);          // (parts of our own models that wear one of the rooms' surfaces)
   for (const k of [...usedS].sort()) {
     const sf = SURFACES[k];
     const o = { maps: surfaceMaps(sf), size: sf.size ?? 2 };
-    for (const f of ['color', 'rough', 'metal', 'bump', 'double', 'alpha', 'glow', 'lift']) if (sf[f] !== undefined) o[f] = sf[f];
+    for (const f of ['color', 'rough', 'metal', 'bump', 'double', 'alpha', 'glow', 'lift', 'detail', 'detail_tile', 'detail_bump', 'marks', 'marks_tile', 'dust', 'wear', 'vary']) if (sf[f] !== undefined) o[f] = sf[f];
     surfaces[k] = o;
   }
-  const out = { models, surfaces, rooms: {} };
+  const marks = {};
+  for (const k of [...new Set(rooms.flatMap(R => (R.marks || []).map(m => m.key)))].sort()) marks[k] = MARKS[k];
+  const out = { models, surfaces, marks, rooms: {} };
   for (const R of rooms) {
     out.rooms[R.name] = { pieces: R.pieces };
     if (R.sea !== undefined) { const g = R.grounds[0]; (out.seas ||= {})[R.kind] = { z: R.sea, ground: { x0: g.x0, y0: g.y0, d: g.d, nx: g.nx, h: g.h } }; }          // (what the sea's paint is made from)
@@ -931,7 +987,7 @@ export function interiorsJson(rooms) {
 
 // The file: a line for each shape (a number to a line would make the towns' ground half a million of them).
 export function interiorsText(j) {
-  const L = ['{', ' "models": ' + JSON.stringify(j.models, null, 1).replace(/\n/g, '\n ') + ',', ' "surfaces": {', Object.entries(j.surfaces).map(([k, v]) => `  ${c(k)}: ${JSON.stringify(v)}`).join(',\n'), ' },'];
+  const L = ['{', ' "models": ' + JSON.stringify(j.models, null, 1).replace(/\n/g, '\n ') + ',', ' "surfaces": {', Object.entries(j.surfaces).map(([k, v]) => `  ${c(k)}: ${JSON.stringify(v)}`).join(',\n'), ' },', ' "marks": ' + JSON.stringify(j.marks || {}) + ','];
   if (j.seas) L.push(` "seas": ${JSON.stringify(j.seas)},`);
   L.push(' "rooms": {', Object.entries(j.rooms).map(([k, v]) => `  ${c(k)}: { "pieces": {\n` + Object.entries(v.pieces).map(([p, shapes]) => `   ${c(p)}: [\n${shapes.map(q => '    ' + JSON.stringify(q)).join(',\n')}\n   ]`).join(',\n') + '\n  } }').join(',\n'), ' }', '}');
   return L.join('\n') + '\n';
@@ -954,18 +1010,19 @@ export function dataHeader(rooms, fronts, areas = []) {
   L.push('{');
   L.push('\tstruct FProp { const char* Model; float X, Y, Z, Yaw, SX, SY, SZ; int Take; };          // Take: goes when that thing (case, loot or safe) is taken, or -1');
   L.push('\tstruct FBlock { float X0, Y0, Z0, X1, Y1, Z1; int Kind; };          // Kind 0: a wall (stops the camera too), 1: furniture');
-  L.push('\tstruct FLamp { int Type; float X, Y, Z, Pitch, Yaw, Lumens, Kelvin, Reach, Cone, W, H; bool bShadow, bWindow; };          // Type 0 point, 1 spot, 2 panel');
+  L.push('\tstruct FLamp { int Type; float X, Y, Z, Pitch, Yaw, Lumens, Kelvin, Reach, Cone, W, H, Soft; bool bShadow, bWindow; };          // Type 0 point, 1 spot, 2 panel, 3 the sun through a window; Soft: how big what shines is');
   L.push('\tstruct FGlow { float X0, Y0, Z0, X1, Y1, Z1, R, G, B, Nits; bool bWindow; };');
   L.push('\tstruct FSpot { const char* Kind; float X, Y, Z, Yaw, Radius; };');
+  L.push('\tstruct FMark { const char* Name; float X, Y, Z, Pitch, Yaw, W, H, Deep; };          // painted, spilt or scuffed on what is behind it (looked at along -x of its own frame)');
   L.push('\tstruct FSurface { const char* Name; float R, G, B, Rough, Metal; };          // a wall\'s or floor\'s colour on its own (linear), if its material is missing');
   L.push('\tstruct FRoom');
   L.push('\t{');
   L.push('\t\tconst char* Name; const char* Title; const char* Kind; float SizeX, SizeY, SizeZ, EV, SpawnX, SpawnY, SpawnYaw, DoorY;');
   L.push('\t\tconst char* const* Pieces; int NumPieces; const FProp* Props; int NumProps; const FBlock* Blocks; int NumBlocks;');
-  L.push('\t\tconst FLamp* Lamps; int NumLamps; const FGlow* Glows; int NumGlows; const FSpot* Spots; int NumSpots;');
+  L.push('\t\tconst FLamp* Lamps; int NumLamps; const FGlow* Glows; int NumGlows; const FSpot* Spots; int NumSpots; const FMark* Marks; int NumMarks;');
   L.push('\t};');
   L.push('');
-  const T = { point: 0, spot: 1, rect: 2 };
+  const T = { point: 0, spot: 1, rect: 2, sun: 3 };
   for (const R of all) {
     const n = camel(R.name);
     const pieces = Object.keys(R.pieces).filter(k => R.pieces[k].length).sort();
@@ -982,12 +1039,17 @@ export function dataHeader(rooms, fronts, areas = []) {
     }
     if (R.lamps.length) {
       L.push(`\tstatic const FLamp ${n}Lamps[] = {`);
-      for (const l of R.lamps) L.push(`\t\t{ ${T[l.type]}, ${[...l.at, l.pitch, l.yaw, l.lm, l.k, l.reach, l.cone, l.w, l.h].map(f1).join(', ')}, ${l.shadow}, ${l.window} },`);
+      for (const l of R.lamps) L.push(`\t\t{ ${T[l.type]}, ${[...l.at, l.pitch, l.yaw, l.lm, l.k, l.reach, l.cone, l.w, l.h, l.soft].map(f1).join(', ')}, ${l.shadow}, ${l.window} },`);
       L.push('\t};');
     }
     if (R.glows.length) {
       L.push(`\tstatic const FGlow ${n}Glows[] = {`);
       for (const g of R.glows) L.push(`\t\t{ ${[...g.min, ...g.max, ...g.color, g.nits].map(f1).join(', ')}, ${g.window} },`);
+      L.push('\t};');
+    }
+    if ((R.marks || []).length) {
+      L.push(`\tstatic const FMark ${n}Marks[] = {`);
+      for (const m of R.marks) L.push(`\t\t{ ${c(`SCD_${m.key}_X`)}, ${[...m.at, m.pitch, m.yaw, m.w, m.h, m.deep].map(f1).join(', ')} },`);
       L.push('\t};');
     }
     if (R.spots.length) {
@@ -1009,7 +1071,7 @@ export function dataHeader(rooms, fronts, areas = []) {
       const n = camel(R.name), sp = R.spawn || { at: [0, 0], yaw: 0 };
       const cnt = (a, len) => (len ? `${n}${a}, UE_ARRAY_COUNT(${n}${a})` : 'nullptr, 0');
       L.push(`\t\t{ ${c(R.name)}, ${c(R.title)}, ${c(R.kind)}, ${[R.d, R.w, R.h, R.ev, sp.at[0], sp.at[1], sp.yaw, R.doorY || 0].map(f1).join(', ')},`);
-      L.push(`\t\t  ${cnt('Pieces', 1)}, ${cnt('Props', R.props.length)}, ${cnt('Blocks', R.blocks.length)}, ${cnt('Lamps', R.lamps.length)}, ${cnt('Glows', R.glows.length)}, ${cnt('Spots', R.spots.length)} },`);
+      L.push(`\t\t  ${cnt('Pieces', 1)}, ${cnt('Props', R.props.length)}, ${cnt('Blocks', R.blocks.length)}, ${cnt('Lamps', R.lamps.length)}, ${cnt('Glows', R.glows.length)}, ${cnt('Spots', R.spots.length)}, ${cnt('Marks', (R.marks || []).length)} },`);
     }
     L.push('\t};');
   }

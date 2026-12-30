@@ -286,6 +286,12 @@ bool ASunsetCityDirector::TourLine(APlayerController* PC, const FString& Line)
 			if (InRoom >= 0) GoOut(PC);
 			if (InRoom < 0 && BuiltRoom < 0) { DoorOut = Here; DoorOutYaw = P ? float(P->GetActorRotation().Yaw) : 0.f; }
 			DoorIndex = -1;
+			if (InRoom < 0 && BuiltRoom != r)
+			{
+				// (built while you are still outside, as when you walk up to a door; in a second later)
+				ClearRoom();
+				if (ReadyRoom(r, -1)) { T.Lines.Insert(TArray<FString>{ TEXT("wait 1.5"), TEXT("room ") + A[0] }, T.At); return true; }
+			}
 			const bool bIn = GoIn(PC, r);
 			UE_LOG(LogSunsetTour, Display, TEXT("room %s: %s at %s"), *A[0], bIn ? TEXT("in") : TEXT("NOT READY"), *RoomOrigin.ToString());
 			return true;

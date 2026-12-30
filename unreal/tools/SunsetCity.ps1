@@ -1105,14 +1105,15 @@ function Install-Interiors([string]$UProject, [string]$Engine, [string]$PluginDi
         $p = $line.Split("`t")
         if ($p.Count -lt 4) { continue }
         if ($p[0] -match '\.\.' -or $p[0] -match '^[\\/]' -or $p[0] -match ':') { throw ('a strange name in the list of interiors files: ' + $p[0]) }
-        if (-not $p[1].StartsWith('https://dl.polyhaven.org/')) { throw ('a file in the list of interiors files is not from Poly Haven: ' + $p[1]) }
+        # (Poly Haven's free models, and the game's own: a branch of its own repository, at one fixed point of it)
+        if (-not ($p[1].StartsWith('https://dl.polyhaven.org/') -or $p[1] -match '^https://raw\.githubusercontent\.com/rauf-mushtaq/sunset\.city/[0-9a-f]{40}/')) { throw ('a file in the list of interiors files is not from Poly Haven or the game''s own: ' + $p[1]) }
         $todo.Add(@($p[0], $p[1], [int64]$p[2], $p[3].Trim().ToLower()))
         $total += [int64]$p[2]
     }
     if ($todo.Count -eq 0) { throw 'the list of interiors files is empty.' }
     $cache = Join-Path $ScHome 'Interiors\cache'
     New-Item -ItemType Directory -Force -Path $cache | Out-Null
-    Title ('The interiors: models and textures from Poly Haven (' + $todo.Count + ' files, ' + [int]($total / 1MB) + ' MB; free to use, CC0)')
+    Title ('The interiors: models and textures, Poly Haven''s and the game''s own (' + $todo.Count + ' files, ' + [int]($total / 1MB) + ' MB; free to use, whose they are is in unreal/CREDITS.md)')
     $got = [int64]0
     $fetched = 0
     $n = 0
@@ -1135,8 +1136,10 @@ function Install-Interiors([string]$UProject, [string]$Engine, [string]$PluginDi
                 } catch {
                     $tries++
                     if (Test-Path -LiteralPath $out) { Remove-Item -LiteralPath $out -Force }
-                    if ($tries -ge 3) { throw ('could not download ' + $e[1] + ': ' + $_.Exception.Message) }
-                    Start-Sleep -Seconds (3 * $tries)
+                    # (asked to slow down: GitHub hands out only so many files a minute, so wait for the next one)
+                    $slow = $_.Exception.Message -match '429|too many requests'
+                    if ($tries -ge $(if ($slow) { 8 } else { 3 })) { throw ('could not download ' + $e[1] + ': ' + $_.Exception.Message) }
+                    if ($slow) { Show-Status ('  ' + $n + ' of ' + $todo.Count + ': GitHub asks us to wait a moment ...'); Start-Sleep -Seconds (20 * $tries) } else { Start-Sleep -Seconds (3 * $tries) }
                 }
             }
             $fetched++

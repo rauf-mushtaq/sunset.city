@@ -1,4 +1,6 @@
-// What the interiors are made of: Poly Haven's models and surfaces (polyhaven.com, all CC0), by the names rooms.mjs uses.
+// What the interiors are made of: Poly Haven's models and surfaces (polyhaven.com, all CC0), and our own (names starting sc_: made for these
+// rooms, or others' free ones cleaned up: unreal/CREDITS.md says whose), by the names rooms.mjs uses. Ours are kept on this repo's branch
+// unreal-assets, at one commit: own.json lists them.
 //
 //   node unreal/tools/interiors/catalog.mjs fetch <folder>   downloads them into <folder> (as the one-click script will on the PC) and writes
 //                                                           Interiors/downloads.txt, the list the one-click script downloads from (pinned: url,
@@ -8,8 +10,11 @@
 //            turn: degrees more to turn it (its front is glTF +z, Blender's -y, unless it was made facing elsewhere), scale,
 //            glow: { part of a material's name: how bright it shines (nits) }, keepGlass: a model whose glass is the thing itself (a bottle);
 //            every other model's glass is left out: it comes in as a solid sheet over what is behind it (a clock's face, a picture) }.
+//            clear: a model of ours with real glass in it (a display case).
 // A surface: { tex: Poly Haven's texture, res, size: metres one copy of it covers (its real size), color: tint, rough / metal: multipliers }
-//            or plain values: { color, rough, metal }.
+//            or plain values: { color, rough, metal }. Up close: detail (canvas, leather, brushed, grain), detail_bump, marks (fingers and
+//            scratches, 0 to 1), dust, wear.
+// A mark: { pic, rough, opacity, color }: what is painted or spilt on a wall or a floor (its picture's see-through part says where).
 import fs from 'fs';
 import path from 'path';
 import crypto from 'crypto';
@@ -19,8 +24,23 @@ const here = path.dirname(fileURLToPath(import.meta.url));
 export const PLUGIN = path.resolve(here, '../../Plugins/SunsetCityGame');
 
 const m = (id, res = '1k', extra = {}) => ({ id, res, ...extra });
+const own = (id, extra = {}) => ({ id: 'sc_' + id, res: 'own', ...extra });
+const OWN = JSON.parse(fs.readFileSync(path.join(here, 'own.json'), 'utf8'));          // { base: where they are, files: { path: [bytes, md5] } }
 
 export const MODELS = {
+  // the boxing gym's own
+  ring: own('ring'), ring_steps: own('ring_steps'), bag_rail: own('gym_bagrail'), speed_bag: own('gym_speedbag'),
+  bag_vintage: own('bag_vintage'), bag_red: own('bag_red'), bag_black: own('bag_black'), bag_taped: own('bag_taped'),
+  gloves_hang: own('gloves_hang'), glove_red: own('glove_red'), headgear: own('headgear'), medball: own('medball'), rope_skip: own('rope_skip'), boxing_boot: own('boot'),
+  db_rack: own('db_rack'), db_loose: own('db_loose'), rack3: own('rack3'), plates_stack: own('plates_stack'), plate_big: own('plate_big'), plate_small: own('plate_small'),
+  kettle_rust: own('kettle_rust'), kettle_black: own('kettle_black'), kettle_red: own('kettle_red'), kettle_white: own('kettle_white'), bench_press: own('bench_press'), bench_incline: own('bench_incline'),
+  locker: own('locker'), locker_open: own('locker_open'), bench_hooks: own('bench_hooks'), water_cooler: own('cooler', { clear: true }), sportsbag: own('sportsbag'),
+  trophy_a: own('trophy_a'), trophy_b: own('trophy_b'), trophy_c: own('trophy_c'), trophy_gold: own('trophy_gold'), towels_roll: own('towels_roll'), towels_pile: own('towels_pile'),
+  wall_fan: own('wallfan'), radiator: own('gym_radiator'), ibeam: own('gym_ibeam'), spit_bucket: own('gym_bucket'), round_timer: own('gym_timer', { glow: { gym_timer_face: 420 } }), gym_board: own('gym_board'), gym_rules: own('gym_rules'), gym_prices: own('gym_prices'),
+  sign_exit: own('gym_exit', { glow: { gym_exit_face: 260 } }), sign_danger: own('gym_danger'), first_aid: own('gym_firstaid'),
+  duct: own('gym_duct'), duct_band: own('gym_ductband'), air_grille: own('gym_grille'), ring_bell: own('gym_bell'),
+  poster_fight1: own('gym_p_fight1'), poster_fight2: own('gym_p_fight2'), poster_fight3: own('gym_p_fight3'), poster_halo: own('gym_p_halo'), poster_gloves: own('gym_p_knuckle'), poster_women: own('gym_p_women'), poster_kids: own('gym_p_kids'),
+  photo_corner: own('gym_photo_corner'), photo_gloves: own('gym_photo_gloves'), photo_bags: own('gym_photo_bags'), photo_ring: own('gym_photo_ring'), gym_banner: own('gym_banner'),
   // the shop
   shelf_steel: m('steel_frame_shelves_01', '2k', { scale: 0.1 }),   // (its file is in mm as if cm: ten times too big)
   shelf_steel_narrow: m('steel_frame_shelves_02'),
@@ -253,6 +273,34 @@ export const SURFACES = {
   neon_gold: { color: [1.0, 0.55, 0.12], metal: 0.0, rough: 0.4, glow: 8000 },
   lamp_white: { color: [1.0, 0.95, 0.86], metal: 0.0, rough: 0.4, glow: 7000 },
   sea: { color: [0.01, 0.075, 0.1], metal: 0.0, rough: 0.08 },          // (its own moving water is made by the editor script: SCX_water_X)
+  // ---- our own scans (ambientCG, CC0) and what goes with them, at their real size
+  gym_brick: s('sc_bricks097', '2k', 2.0, { color: [0.86, 0.84, 0.84], bump: 1.1, dust: 0.12 }),
+  gym_brick_white: s('sc_bricks060', '2k', 1.05, { color: [0.86, 0.85, 0.82] }),
+  gym_brick_dado: s('sc_paintedbricks001', '2k', 1.55, { color: [0.30, 0.040, 0.030], marks: 0.5 }),
+  gym_floor: s('sc_rubber001', '2k', 0.75, { rough: 0.95, marks: 0.35, dust: 0.25 }),
+  gym_floor_b: s('sc_rubber001', '2k', 0.75, { color: [0.80, 0.80, 0.82], rough: 0.9, marks: 0.35, dust: 0.35 }),
+  gym_ceiling: s('sc_corrugatedsteel007a', '2k', 2.4, { color: [0.115, 0.115, 0.12] }),
+  gym_vinyl_red: { color: [0.33, 0.022, 0.018], metal: 0.0, rough: 0.42, detail: 'leather', detail_bump: 0.5, marks: 0.6 },
+  gym_vinyl_blue: { color: [0.018, 0.045, 0.17], metal: 0.0, rough: 0.42, detail: 'leather', detail_bump: 0.5, marks: 0.6 },
+  gym_vinyl_black: { color: [0.016, 0.016, 0.018], metal: 0.0, rough: 0.45, detail: 'leather', detail_bump: 0.5, marks: 0.6 },
+  plywood: s('plywood', '1k', 1.0, { rough: 0.8, marks: 0.4 }),
+  diamond: s('sc_diamondplate009', '2k', 0.9, { color: [0.92, 0.94, 0.97] }),
+  concrete_wall: s('sc_concrete042a', '2k', 2.4, { lift: 1.5 }),
+  plaster_old: s('sc_paintedplaster015', '2k', 2.4),
+  plaster_white: s('sc_paintedplaster017', '2k', 3.2, { lift: 1.25 }),
+  steel_beam: { color: [0.045, 0.05, 0.055], metal: 0.0, rough: 0.5, detail: 'grain', detail_bump: 0.18, marks: 0.4, dust: 0.3 },
+  galvanised: { color: [0.55, 0.57, 0.58], metal: 1.0, rough: 0.42, detail: 'brushed', detail_bump: 0.25, marks: 0.5, dust: 0.2 },
+  brass: { color: [0.74, 0.53, 0.24], metal: 1.0, rough: 0.26, detail: 'brushed', detail_bump: 0.12, marks: 0.4 },
+  steel_brushed: { color: [0.62, 0.62, 0.62], metal: 1.0, rough: 0.30, detail: 'brushed', detail_bump: 0.4, marks: 0.5 },
+};
+
+// What is painted, stained or scuffed on the walls and floors, laid over whatever is there.
+export const MARKS = {
+  gym_mural: { pic: 'marks/sc_gym_mural.png', rough: 0.62 },
+  leak: { pic: 'marks/sc_leak_a.png', rough: 0.8, opacity: 0.75 }, leak_long: { pic: 'marks/sc_leak_b.png', rough: 0.8, opacity: 0.7 },
+  grime_low: { pic: 'marks/sc_grime_low.png', rough: 0.85, opacity: 0.8 }, grime_corner: { pic: 'marks/sc_grime_corner.png', rough: 0.85, opacity: 0.75 },
+  scuffs: { pic: 'marks/sc_scuffs.png', rough: 0.6, opacity: 0.7 }, scuffs_floor: { pic: 'marks/sc_scuffs_floor.png', rough: 0.75, opacity: 0.6 },
+  stain: { pic: 'marks/sc_stain.png', rough: 0.35, opacity: 0.55 }, chalk: { pic: 'marks/sc_chalk.png', rough: 0.9, opacity: 0.6 },
 };
 
 // Each texture's colour on average (its 1k colour map's pixels averaged, as linear RGB): what the game paints a wall or floor with if its own
@@ -268,6 +316,29 @@ const TONES = {
   weathered_plank_siding: [0.073, 0.048, 0.033], leafy_grass: [0.32, 0.236, 0.106], clay_roof_tiles_02: [0.311, 0.086, 0.027],
   palm_bark: [0.1, 0.077, 0.06], corrugated_iron_02: [0.1, 0.098, 0.083], rock_face_03: [0.232, 0.145, 0.084],
   cotton_jersey: [0.54, 0.405, 0.337], poly_wool_herringbone: [0.192, 0.179, 0.165], dark_paneled_wood: [0.024, 0.008, 0.006],
+  plywood: [0.210, 0.120, 0.052],
+  sc_bricks060: [0.722, 0.681, 0.654],
+  sc_bricks097: [0.243, 0.153, 0.094],
+  sc_carpet016: [0.501, 0.435, 0.294],
+  sc_concrete042a: [0.120, 0.110, 0.101],
+  sc_fabric030: [0.105, 0.104, 0.106],
+  sc_fabric061: [0.267, 0.246, 0.226],
+  sc_leather037: [0.126, 0.040, 0.021],
+  sc_marble006: [0.012, 0.012, 0.011],
+  sc_marble012: [0.418, 0.422, 0.470],
+  sc_marble016: [0.048, 0.050, 0.049],
+  sc_marble021: [0.900, 0.890, 0.875],
+  sc_officeceiling001: [0.909, 0.909, 0.909],
+  sc_paintedplaster015: [0.327, 0.326, 0.301],
+  sc_paintedplaster017: [0.515, 0.518, 0.498],
+  sc_rubber001: [0.011, 0.012, 0.013],
+  sc_rubber004: [0.023, 0.025, 0.031],
+  sc_terrazzo001: [0.523, 0.503, 0.516],
+  sc_terrazzo005: [0.558, 0.526, 0.499],
+  sc_tiles107: [0.938, 0.937, 0.935],
+  sc_corrugatedsteel007a: [0.450, 0.450, 0.450],
+  sc_paintedbricks001: [0.499, 0.499, 0.499],
+  sc_diamondplate009: [0.401, 0.401, 0.401],
 };
 // A surface's colour on its own (linear RGB), its roughness and how metal it is.
 export function surfaceTone(sf) {
@@ -306,7 +377,13 @@ async function download(url, out, size) {
 export async function fileList() {
   const out = new Map();
   const models = new Map();
+  const ours = rel => { const f = OWN.files[rel]; if (!f) throw new Error('not among our own: ' + rel); out.set(rel, { url: OWN.base + rel, size: f[0], md5: f[1] }); };
+  for (const id of new Set(Object.values(MODELS).map(v => v.id).filter(id => id.startsWith('sc_')))) ours(`models/${id}/${id}.glb`);
+  for (const sf of Object.values(SURFACES)) if (sf.tex && sf.tex.startsWith('sc_')) for (const rel of Object.values(surfaceMaps(sf))) ours(rel);
+  for (const mk of Object.values(MARKS)) ours(mk.pic);
+  ours('surfaces/sc_marks/sc_marks_1k.jpg');
   for (const md of Object.values(MODELS)) {
+    if (md.id.startsWith('sc_')) continue;
     const have = models.get(md.id);
     if (!have || have < md.res) models.set(md.id, md.res);
   }
@@ -318,7 +395,7 @@ export async function fileList() {
     for (const [rel, info] of Object.entries(all)) out.set(`models/${id}/${rel}`, { url: info.url, size: info.size, md5: info.md5 });
   }
   const texs = new Map();
-  for (const sf of Object.values(SURFACES)) if (sf.tex) texs.set(sf.tex + '|' + sf.res, sf);
+  for (const sf of Object.values(SURFACES)) if (sf.tex && !sf.tex.startsWith('sc_')) texs.set(sf.tex + '|' + sf.res, sf);
   for (const sf of [...texs.values()].sort((a, b) => a.tex.localeCompare(b.tex))) {
     const f = await getJson('https://api.polyhaven.com/files/' + sf.tex);
     for (const [kind, keys] of [['diff', ['Diffuse', 'coll1', 'Color']], ['nor', ['nor_gl']], ['arm', ['arm']]]) {
@@ -331,6 +408,13 @@ export async function fileList() {
   return [...out].map(([rel, v]) => ({ rel, ...v })).sort((a, b) => a.rel.localeCompare(b.rel));
 }
 
+// Whether what rooms.mjs made (interiors.json) needs a file.
+export function usedFiles(json) {
+  const all = new Set(['surfaces/sc_marks/sc_marks_1k.jpg', ...Object.values(json.surfaces).flatMap(s => Object.values(s.maps)), ...Object.values(json.marks).map(m => m.pic)]);
+  const ids = new Set(Object.values(json.models).map(m => m.id));
+  return rel => all.has(rel) || (rel.startsWith('models/') && ids.has(rel.split('/')[1]));
+}
+
 export function catalogJson() {
   const models = {};
   for (const [k, v] of Object.entries(MODELS)) {
@@ -340,7 +424,8 @@ export function catalogJson() {
     if (v.front) models[k].front = v.front;
     if (v.scale) models[k].scale = v.scale;
     if (v.glow) models[k].glow = v.glow;
-    if (!v.keepGlass) models[k].drop = ['glass'];
+    if (!v.keepGlass && !v.clear) models[k].drop = ['glass'];
+    if (v.clear) models[k].clear = true;
   }
   return { models };
 }
@@ -356,10 +441,14 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
     if (crypto.createHash('md5').update(b).digest('hex') !== f.md5) console.log('  (md5 differs: ' + f.rel + ')');
     bytes += f.size;
   }
-  const lines = ['# Sunset City interiors: Poly Haven files (CC0) the one-click script downloads. Made by unreal/tools/interiors/catalog.mjs.',
+  const lines = ['# Sunset City interiors: the files the one-click script downloads: Poly Haven\'s (CC0) and our own (unreal/CREDITS.md). Made by unreal/tools/interiors/catalog.mjs.',
     '# path<TAB>url<TAB>bytes<TAB>md5'];
-  for (const f of files) lines.push([f.rel, f.url, f.size, f.md5].join('\t'));
+  // (only what the rooms use goes in the list: a model tried and left out is not worth anyone's wait)
+  const used = usedFiles(JSON.parse(fs.readFileSync(path.join(PLUGIN, 'Interiors', 'interiors.json'), 'utf8')));
+  const listed = files.filter(f => used(f.rel));
+  for (const f of listed) lines.push([f.rel, f.url, f.size, f.md5].join('\t'));
   fs.writeFileSync(path.join(PLUGIN, 'Interiors', 'downloads.txt'), lines.join('\n') + '\n');
+  console.log(`listed: ${listed.length} files, ${(listed.reduce((a, f) => a + f.size, 0) / 1048576).toFixed(0)} MB; left out: ${[...new Set(files.filter(f => !used(f.rel)).map(f => f.rel.split('/')[1]))].join(' ') || 'nothing'}`);
   fs.writeFileSync(path.join(here, 'catalog.json'), JSON.stringify(catalogJson(), null, 1) + '\n');
   console.log(`${files.length} files, ${(bytes / 1048576).toFixed(0)} MB (${got} downloaded now)`);
 }

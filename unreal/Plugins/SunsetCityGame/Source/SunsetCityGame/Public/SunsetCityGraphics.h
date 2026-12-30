@@ -14,6 +14,7 @@
 #include "CoreMinimal.h"
 
 class UWorld;
+struct FPostProcessSettings;
 
 struct SUNSETCITYGAME_API FSunsetCityGraphics
 {
@@ -27,4 +28,9 @@ struct SUNSETCITYGAME_API FSunsetCityGraphics
 	static void ApplySavedPreset(UWorld* World) { Apply(World, Saved()); }
 	static const TCHAR* Name(int32 Preset);
 	static void SpawnLook(UWorld* World);
+	static int32 Now();                                       // the preset in force
+	static bool SoftLamps();                                  // every lamp casts a soft shadow of its own (MegaLights): all but Fast
+	static void Indoors(FPostProcessSettings& S);             // the camera's settings in a room: its light, its glass, its colours
+	static bool Grade(FPostProcessSettings& S, const TCHAR* Name, double Value);          // one of the camera's settings by its name, if this engine has it
+	static constexpr float LookFirst = 1.5e18f, RoomFirst = 2.e18f, DoorFirst = 2.1e18f;  // (whose settings win: City Sample has one at 1e18 that puts every colour back)
 };

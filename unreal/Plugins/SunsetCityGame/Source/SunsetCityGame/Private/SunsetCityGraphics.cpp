@@ -187,7 +187,10 @@ void FSunsetCityGraphics::Apply(UWorld* World, int32 Preset)
 	// Shadows: virtual shadow maps (sharp, detailed shadows from the sun on every brick).
 	Set(TEXT("r.Shadow.Virtual.Enable"), TEXT("1"));
 	Set(TEXT("r.Shadow.Virtual.ResolutionLodBiasDirectional"), bSmall ? (Preset == Cinematic ? TEXT("-0.5") : TEXT("0")) : Preset == Cinematic ? TEXT("-1.5") : TEXT("-0.5"));
-	Set(TEXT("r.MegaLights.Enable"), Preset == Cinematic ? TEXT("1") : TEXT("0"));
+	Set(TEXT("r.MegaLights.Enable"), Preset == Cinematic ? TEXT("1") : TEXT("0"));          // (the street's lamps; before Unreal 5.7)
+	Set(TEXT("r.MegaLights.Allowed"), Preset == Fast ? TEXT("0") : TEXT("1"));               // (the rooms' lamps: Indoors)
+	Set(TEXT("r.MegaLights.NumSamplesPerPixel"), Preset == Cinematic ? TEXT("16") : TEXT("4"));
+	Set(TEXT("r.MegaLights.DownsampleMode"), Preset == Cinematic ? TEXT("0") : Preset == Ultra ? TEXT("1") : TEXT("2"));
 	Set(TEXT("r.Shadow.Virtual.MaxPhysicalPages"), bSmall ? TEXT("2048") : TEXT("4096"));          // (the shadow maps' memory)
 	if (bSmall)
 	{
@@ -261,6 +264,71 @@ void FSunsetCityGraphics::Apply(UWorld* World, int32 Preset)
 		LowMemory() ? TEXT(", fitted to 16 GB of memory") : TEXT(""), Percent, OutHeight);
 }
 
+int32 FSunsetCityGraphics::Now() { return NowPreset < 0 ? Saved() : NowPreset; }
+
+bool FSunsetCityGraphics::SoftLamps()
+{
+	static const IConsoleVariable* May = IConsoleManager::Get().FindConsoleVariable(TEXT("r.MegaLights.Allowed"));
+	return Now() != Fast && May && May->GetInt() != 0;
+}
+
+// (these come and go between engine versions: one that is not there is left as it is)
+bool FSunsetCityGraphics::Grade(FPostProcessSettings& S, const TCHAR* Name, double Value)
+{
+	const UScriptStruct* T = FPostProcessSettings::StaticStruct();
+	const FProperty* P = T->FindPropertyByName(FName(Name));
+	const FBoolProperty* On = CastField<FBoolProperty>(T->FindPropertyByName(FName(*(FString(TEXT("bOverride_")) + Name))));
+	if (!P || !On) { UE_LOG(LogTemp, Verbose, TEXT("Sunset City: this engine's camera has no %s."), Name); return false; }
+	void* At = P->ContainerPtrToValuePtr<void>(&S);
+	if (const FBoolProperty* B = CastField<FBoolProperty>(P)) B->SetPropertyValue(At, Value != 0.0);
+	else if (const FEnumProperty* E = CastField<FEnumProperty>(P)) E->GetUnderlyingProperty()->SetIntPropertyValue(At, int64(Value));
+	else if (const FNumericProperty* N = CastField<FNumericProperty>(P))
+	{
+		if (N->IsFloatingPoint()) N->SetFloatingPointPropertyValue(At, Value);
+		else N->SetIntPropertyValue(At, int64(Value));
+	}
+	else return false;
+	On->SetPropertyValue_InContainer(&S, true);
+	return true;
+}
+
+// The camera's settings in a room (its exposure aside: SunsetRooms::RoomExposure). A room is small and the city over it is not drawn, so there is
+// time for what a street cannot have: reflections of the room as it is really lit (Ultra's and Cinematic's in the street), glass that mirrors it,
+// every lamp's own soft shadow, finer light in the corners and under things. Fast keeps to Lumen's plainer copy of the room.
+void FSunsetCityGraphics::Indoors(FPostProcessSettings& S)
+{
+	const int32 P = Now();
+	const bool bFast = P == Fast, bFilm = P == Cinematic, bUltra = P == Ultra;
+	Grade(S, TEXT("bMegaLights"), SoftLamps() ? 1 : 0);
+	Grade(S, TEXT("LumenRayLightingMode"), bFast ? 1 : 2);                                   // (1: Lumen's copy, 2: reflections lit as the room is)
+	Grade(S, TEXT("LumenFrontLayerTranslucencyReflections"), bFast ? 0 : 1);
+	Grade(S, TEXT("LumenMaxReflectionBounces"), bFilm ? 3 : bUltra ? 2 : 1);                 // (a mirror in a mirror)
+	Grade(S, TEXT("LumenSkylightLeaking"), 0.0);
+	Grade(S, TEXT("LumenFinalGatherQuality"), bFilm ? 4.0 : bUltra ? 2.5 : bFast ? 1.0 : 1.5);
+	Grade(S, TEXT("LumenReflectionQuality"), bFilm ? 4.0 : bUltra ? 2.0 : bFast ? 0.75 : 1.0);
+	Grade(S, TEXT("LumenSceneLightingQuality"), bFilm ? 4.0 : bUltra ? 2.0 : bFast ? 1.0 : 1.5);
+	Grade(S, TEXT("LumenSceneDetail"), bFilm ? 4.0 : bUltra ? 3.0 : bFast ? 1.0 : 2.0);      // (how small a thing may be and still give its colour to what is by it)
+	Grade(S, TEXT("LumenSurfaceCacheResolution"), bFast ? 0.75 : 1.0);
+	Grade(S, TEXT("LumenSceneLightingUpdateSpeed"), 2.0);
+	// The eye's own way with a lamp and a dark corner in one look: each held back a little, so that neither is lost.
+	Grade(S, TEXT("LocalExposureHighlightContrastScale"), 0.72);
+	Grade(S, TEXT("LocalExposureShadowContrastScale"), 0.82);
+	Grade(S, TEXT("LocalExposureDetailStrength"), 1.0);
+	// A lens, not a filter: a little glow round what is really bright, corners a touch darker, nothing that blurs.
+	Grade(S, TEXT("BloomIntensity"), 0.4);
+	Grade(S, TEXT("BloomThreshold"), -1.0);
+	Grade(S, TEXT("VignetteIntensity"), 0.28);
+	Grade(S, TEXT("SceneFringeIntensity"), 0.0);
+	Grade(S, TEXT("FilmGrainIntensity"), bFilm ? 0.06 : 0.0);
+	Grade(S, TEXT("MotionBlurAmount"), 0.0);
+	Grade(S, TEXT("DepthOfFieldFocalDistance"), 0.0);
+	S.bOverride_ColorSaturation = true;       S.ColorSaturation = FVector4(1.0, 1.0, 1.0, 1.04);
+	S.bOverride_ColorContrast = true;         S.ColorContrast = FVector4(1.0, 1.0, 1.0, 1.05);
+	S.bOverride_ColorGain = true;             S.ColorGain = FVector4(1.0, 1.0, 1.0, 1.0);
+	S.bOverride_ColorGainHighlights = true;   S.ColorGainHighlights = FVector4(1.02, 1.0, 0.97, 1.0);          // (lamps a shade warmer,
+	S.bOverride_ColorGainShadows = true;      S.ColorGainShadows = FVector4(0.97, 0.99, 1.03, 1.0);            //  what they leave dark a shade cooler)
+}
+
 void FSunsetCityGraphics::SpawnLook(UWorld* World)
 {
 	if (!World) return;
@@ -269,7 +337,7 @@ void FSunsetCityGraphics::SpawnLook(UWorld* World)
 	APostProcessVolume* V = World->SpawnActor<APostProcessVolume>(FVector::ZeroVector, FRotator::ZeroRotator, Params);
 	if (!V) return;
 	V->bUnbound = true;
-	V->Priority = 50.f;
+	V->Priority = LookFirst;
 	V->BlendWeight = 1.f;
 	FPostProcessSettings& S = V->Settings;
 	// A little bloom round bright lights, slightly darker corners and a warm, rich grade. Nothing that softens the picture: no lens fringe

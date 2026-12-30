@@ -1,5 +1,5 @@
-"""Sunset City's interiors: real furniture and surfaces from Poly Haven (polyhaven.com, all CC0: free for any use, nothing to agree to),
-made into Unreal assets by the editor without opening a window (the one-click script runs it: SunsetCity.ps1, Install-Interiors and
+"""Sunset City's interiors: real furniture and surfaces from Poly Haven (polyhaven.com, all CC0: free for any use, nothing to agree to) and
+our own (names starting sc_: made for these rooms, or others' free ones cleaned up; unreal/CREDITS.md says whose), made into Unreal assets by the editor without opening a window (the one-click script runs it: SunsetCity.ps1, Install-Interiors and
 Install-Paints).
 
 What it does, in the editor (run_in_unreal: the shapes):
@@ -11,7 +11,7 @@ What it does, in the editor (run_in_unreal: the shapes):
      real size (the texture coordinates are in the world, so one wall runs on into the next), imported into /Game/SunsetCity/Interiors/Rooms.
   4. Lists what it made in the project's Saved\\SunsetCityInteriors.txt (name=asset path), which the game reads.
 Then, in a run of its own with a renderer (paint_in_unreal: what they look like):
-  5. Five paints of our own (solid, seen from both sides, with holes, leaves, glass), every picture brought in once, and an instance of a paint
+  5. Paints of our own (solid, seen from both sides, with holes, leaves, glass, marks on a wall), every picture brought in once, and an instance of a paint
      for every surface and every model's material, put on the meshes. The importer's own materials cannot be on many copies of a thing at once.
   6. The view through an open door, and the seas.
 
@@ -213,6 +213,31 @@ class Gltf:
                 v = tuple(max(-1.0, x / scale) for x in v)
             out.append(v)
         return out
+
+
+def unpack_glb(path):
+    """A .glb opened up beside itself: the editor (and what is written here) want its pictures as files of their own. Returns the .gltf's path."""
+    out = os.path.splitext(path)[0] + ".gltf"
+    if os.path.isfile(out) and os.path.getmtime(out) >= os.path.getmtime(path):
+        return out
+    g = Gltf(path)
+    j, here, stem = g.j, os.path.dirname(path), os.path.splitext(os.path.basename(path))[0]
+    for n, im in enumerate(j.get("images", [])):
+        if "bufferView" not in im:
+            continue
+        bv = j["bufferViews"][im["bufferView"]]
+        at = bv.get("byteOffset", 0)
+        name = re.sub(r"[^A-Za-z0-9_]+", "_", im.get("name") or "%s_%d" % (stem, n)) + (".png" if im.get("mimeType") == "image/png" else ".jpg")
+        with open(os.path.join(here, name), "wb") as f:
+            f.write(g.buffers[bv["buffer"]][at: at + bv["byteLength"]])
+        del im["bufferView"]
+        im["uri"] = name
+    with open(os.path.join(here, stem + ".bin"), "wb") as f:
+        f.write(g.glb_bin)
+    j["buffers"] = [{"uri": stem + ".bin", "byteLength": len(g.glb_bin)}]
+    with open(out, "w") as f:
+        json.dump(j, f)
+    return out
 
 
 def _unquote(uri):
@@ -467,11 +492,12 @@ def write_gltf(path, name, prims, materials, textures=None, images=None, sampler
     return path
 
 
-def fix_material(m, images, glow=None):
+def fix_material(m, images, glow=None, clear=False):
     """What the editor would get wrong: a see-through material whose picture has no see-through part (a .jpg) comes in as a solid sheet
     drawn last, so it is made solid; one with a .png is cut out instead (Lumen and shadows take cut-outs, not see-through). A lamp's
-    glowing part gets a brightness the camera sees indoors (glTF's own glow is a thousand times too faint for a room's exposure)."""
-    if m.get("alphaMode") == "BLEND":
+    glowing part gets a brightness the camera sees indoors (glTF's own glow is a thousand times too faint for a room's exposure).
+    clear: a model whose glass is real glass (a display case, a jar)."""
+    if m.get("alphaMode") == "BLEND" and not clear:
         t = m.get("pbrMetallicRoughness", {}).get("baseColorTexture")
         uri = ""
         if t is not None and images is not None:
@@ -494,8 +520,11 @@ def fix_material(m, images, glow=None):
     return False
 
 
-def export_model(src_gltf, out_path, token, axes, node=None, front=(0.0, 0.0, 1.0), turn=0.0, scale=1.0, drop=(), glow=None):
-    """A Poly Haven model as one mesh, normalised, written next to its source (its textures stay where they are). Returns its size."""
+SHARED = "SURF_"          # (a part of one of our models named SURF_brick wears the rooms' brick; its texture coordinates are in metres)
+
+
+def export_model(src_gltf, out_path, token, axes, node=None, front=(0.0, 0.0, 1.0), turn=0.0, scale=1.0, drop=(), glow=None, surfaces=None, clear=False):
+    """A model as one mesh, normalised, written next to its source (its textures stay where they are). Returns its size."""
     g, prims = load_model(src_gltf, node, drop)
     size = normalise(prims, axes, front, turn, scale)
     j = g.j
@@ -506,7 +535,17 @@ def export_model(src_gltf, out_path, token, axes, node=None, front=(0.0, 0.0, 1.
     tex_images = [j["images"][t["source"]] if "source" in t and t["source"] < len(j.get("images", [])) else {} for t in j.get("textures", [])]
     for old in used:
         m = json.loads(json.dumps(j["materials"][old]))
-        if fix_material(m, tex_images, glow):
+        shared = m.get("name", "").split(".")[0]
+        if shared.startswith(SHARED):
+            shared = shared[len(SHARED):]
+            if shared not in (surfaces or {}):
+                raise ValueError("no surface " + shared)
+            size_m = float(surfaces[shared].get("size", 2.0))
+            for t in prims[old].uv:
+                t[0], t[1] = t[0] / size_m, t[1] / size_m
+            materials.append({"name": surface_token(shared)})          # (its paint is that surface's)
+            continue
+        if fix_material(m, tex_images, glow, clear):
             ext.add("KHR_materials_emissive_strength")
         m["name"] = token + "_m%d" % len(materials)
         materials.append(m)
@@ -575,15 +614,64 @@ def add_quad(prim, corners, n, axes, size_cm, rot=0.0, off=(0.0, 0.0)):
     prim.idx.extend(base + t for t in tri)
 
 
-def add_box(prim, shape, axes, size_cm):
+def add_poly(prim, corners, normals, out, face, axes, size_cm, rot=0.0, off=(0.0, 0.0)):
+    """A flat face of three or four corners, each with a normal of its own (so that light runs round an edge), looking out; its picture is laid on
+    as on the face whose normal is given."""
+    base = len(prim.pos)
+    for p, n in zip(corners, normals):
+        prim.pos.append(axes.to_gltf(list(p)))
+        prim.nrm.append(axes.dir_to_gltf(list(n)))
+        prim.uv.append(_uv(p, face, size_cm, rot, off))
+    ccw = _winding_ok(corners, out)
+    for k in range(1, len(corners) - 1):
+        _tri(prim, base, base + k, base + k + 1, axes, ccw)
+
+
+def add_round_box(prim, lo, hi, b, axes, size_cm, rot, off):
+    """A box as it is made in the world: no edge is a knife's. Each is cut back by b and shaded round, so that it catches the light."""
+    def at(axis, side, others):
+        p = [0.0, 0.0, 0.0]
+        for k in range(3):
+            s = side if k == axis else others[k]
+            p[k] = (hi[k] if s > 0 else lo[k]) - (0.0 if k == axis else s * b)
+        return p
+
+    def toward(axis, side):
+        return [side if k == axis else 0.0 for k in range(3)]
+
+    both = (-1.0, 1.0)
+    for a in range(3):
+        c, d = [k for k in range(3) if k != a]
+        for sa in both:
+            n = toward(a, sa)
+            add_poly(prim, [at(a, sa, {c: u, d: v}) for u, v in ((-1, -1), (1, -1), (1, 1), (-1, 1))], [n] * 4, n, n, axes, size_cm, rot, off)
+        for c, d in ((c, d), (d, c)):
+            if a > c:
+                continue          # (each edge once)
+            for sa in both:
+                for sc in both:
+                    na, nc = toward(a, sa), toward(c, sc)
+                    pts = [at(a, sa, {c: sc, d: -1}), at(a, sa, {c: sc, d: 1}), at(c, sc, {a: sa, d: 1}), at(c, sc, {a: sa, d: -1})]
+                    add_poly(prim, pts, [na, na, nc, nc], [na[k] + nc[k] for k in range(3)], na, axes, size_cm, rot, off)
+    for sx in both:
+        for sy in both:
+            for sz in both:
+                s = {0: sx, 1: sy, 2: sz}
+                add_poly(prim, [at(k, s[k], s) for k in range(3)], [toward(k, s[k]) for k in range(3)], [sx, sy, sz], toward(2, sz), axes, size_cm, rot, off)
+
+
+def add_box(prim, shape, axes, size_cm, bevel=0.0):
     skip = set(shape.get("skip", []))
+    b = min(shape.get("bevel", bevel), 0.28 * min(shape["max"][i] - shape["min"][i] for i in range(3)))
+    if b >= 0.02 and not skip:
+        return add_round_box(prim, shape["min"], shape["max"], b, axes, size_cm, shape.get("rot", 0.0), shape.get("off", (0.0, 0.0)))
     for name, n, corners in box_faces(shape["min"], shape["max"]):
         if name in skip:
             continue
         add_quad(prim, corners, n, axes, size_cm, shape.get("rot", 0.0), shape.get("off", (0.0, 0.0)))
 
 
-def add_cylinder(prim, shape, axes, size_cm):
+def add_cylinder(prim, shape, axes, size_cm, bevel=0.0):
     """An upright (or lying) drum: c = its middle, axis 'x', 'y' or 'z', length along it, radius r, n sides."""
     axis = "xyz".index(shape.get("axis", "z"))
     c = shape["c"]
@@ -591,12 +679,14 @@ def add_cylinder(prim, shape, axes, size_cm):
     r = shape["r"]
     sides = int(shape.get("n", 20))
     a1, a2 = [k for k in range(3) if k != axis]
+    b = 0.0 if shape.get("open") else min(shape.get("bevel", bevel), 0.28 * r, 0.28 * shape["len"])
+    b = b if b >= 0.02 else 0.0          # (its rims, rounded off a little as a box's edges are)
 
-    def pt(ang, t):
+    def pt(ang, t, back=0.0):
         p = [0.0, 0.0, 0.0]
         p[axis] = c[axis] + t
-        p[a1] = c[a1] + r * math.cos(ang)
-        p[a2] = c[a2] + r * math.sin(ang)
+        p[a1] = c[a1] + (r - back) * math.cos(ang)
+        p[a2] = c[a2] + (r - back) * math.sin(ang)
         return p
 
     def nv(ang):
@@ -611,7 +701,7 @@ def add_cylinder(prim, shape, axes, size_cm):
     for k in range(sides):
         t0, t1 = 2 * math.pi * k / sides, 2 * math.pi * (k + 1) / sides
         base = len(prim.pos)
-        for ang, t in ((t0, -half), (t1, -half), (t1, half), (t0, half)):
+        for ang, t in ((t0, -half + b), (t1, -half + b), (t1, half - b), (t0, half - b)):
             prim.pos.append(axes.to_gltf(pt(ang, t)))
             prim.nrm.append(axes.dir_to_gltf(nv(ang)))
             prim.uv.append([ang * r / size_cm, -(c[axis] + t) / size_cm])
@@ -623,13 +713,18 @@ def add_cylinder(prim, shape, axes, size_cm):
         else:
             tri = [0, 2, 1, 0, 3, 2]
         prim.idx.extend(base + i for i in tri)
+        for s in (-1.0, 1.0) if b else ():
+            up = [d * s for d in ax_dir]
+            n0, n1 = nv(t0), nv(t1)
+            add_poly(prim, [pt(t0, s * (half - b)), pt(t1, s * (half - b)), pt(t1, s * half, b), pt(t0, s * half, b)], [n0, n1, up, up],
+                     [mid[k] + up[k] for k in range(3)], up, axes, size_cm)
     # the ends
     if not shape.get("open"):
         for sgn in (-1.0, 1.0):
             n = [d * sgn for d in ax_dir]
             centre = list(c)
             centre[axis] += sgn * half
-            ring = [pt(2 * math.pi * k / sides, sgn * half) for k in range(sides)]
+            ring = [pt(2 * math.pi * k / sides, sgn * half, b) for k in range(sides)]
             base = len(prim.pos)
             prim.pos.append(axes.to_gltf(centre))
             prim.nrm.append(axes.dir_to_gltf(n))
@@ -755,9 +850,13 @@ def add_loft(prim, shape, axes, size_cm):
 SHAPES = {"box": add_box, "cyl": add_cylinder, "quads": add_quads, "grid": add_grid, "loft": add_loft}
 
 
+def surface_token(name):
+    return "SCS_" + name + "_X"
+
+
 def surface_material(name, surf, image_index):
     """A glTF material for one of interiors.json's surfaces: Poly Haven's colour, normal and ambient/rough/metal maps, or plain values."""
-    m = {"name": "SCS_" + name + "_X", "pbrMetallicRoughness": {}}
+    m = {"name": surface_token(name), "pbrMetallicRoughness": {}}
     pbr = m["pbrMetallicRoughness"]
     col = surf.get("color", [1.0, 1.0, 1.0])
     pbr["baseColorFactor"] = [col[0], col[1], col[2], surf.get("alpha", 1.0)]
@@ -781,13 +880,21 @@ def surface_material(name, surf, image_index):
         m["doubleSided"] = True
     if surf.get("lift"):
         m["extras"] = {"lift": surf["lift"]}          # (for the preview: glTF has no colour brighter than its picture. The editor brightens the picture)
+    fine = {"sc_" + k: surf[k] for k in FINE if k in surf}
+    if fine:
+        m.setdefault("extras", {}).update(fine)
     if surf.get("glow"):
         m["emissiveFactor"] = [float(c) for c in col]
         m["extensions"] = {"KHR_materials_emissive_strength": {"emissiveStrength": float(surf["glow"])}}
     return m
 
 
-def export_piece(out_path, token, shapes, surfaces, src_root, axes):
+# Walls, floors and ceilings are put together from boxes that have to run on into one another; everything else has rounded edges (cm).
+ONE_PIECE = ("wall", "floor", "ceiling", "ground", "road", "sea", "far")
+ROUNDED = 0.28
+
+
+def export_piece(out_path, token, shapes, surfaces, src_root, axes, rounded=0.0):
     """A room's piece (a wall, the floor, a counter...): its boxes and drums, one primitive per surface, textures from src_root."""
     by_surface = {}
     for sh in shapes:
@@ -812,7 +919,10 @@ def export_piece(out_path, token, shapes, surfaces, src_root, axes):
         for sh in by_surface[sname]:
             if sh["t"] not in SHAPES:
                 raise ValueError("unknown shape " + sh["t"])
-            SHAPES[sh["t"]](prim, sh, axes, size_cm)
+            if sh["t"] in ("box", "cyl"):
+                SHAPES[sh["t"]](prim, sh, axes, size_cm, rounded)
+            else:
+                SHAPES[sh["t"]](prim, sh, axes, size_cm)
         prims.append(prim)
     samplers = [{"magFilter": 9729, "minFilter": 9987, "wrapS": 10497, "wrapT": 10497}]
     glows = ["KHR_materials_emissive_strength"] if any("extensions" in m for m in materials) else None
@@ -953,10 +1063,33 @@ def grain_map(path, size=256):
     return write_png(path, size, size, rows, 3)
 
 
+def brushed_map(path, size=256):
+    """Metal that was brushed or rolled: fine lines all one way, as a normal map that repeats."""
+    rnd = random.Random(31)
+    lines = [rnd.random() for _ in range(size)]
+    slow = soft_noise(size, 5, 32)
+    rows = []
+    for r in range(size):
+        row = bytearray()
+        for c in range(size):
+            lean = (lines[r - 1] - lines[(r + 1) % size]) * (0.35 + 0.65 * slow[r][c])
+            row.extend(int(round(127.5 + 127.5 * v)) for v in unit([0.0, lean * 0.7, 1.0]))
+        rows.append(row)
+    return write_png(path, size, size, rows, 3)
+
+
 def plain_map(path, colour):
     """Four pixels of one colour: what a paint shows where a thing has no picture of its own."""
     return write_png(path, 4, 4, [bytes(colour) * 4] * 4, 3)
 
+
+# What a surface, or a part of one of our models (its extras: sc_detail...), can say about itself up close: which fine pattern is over it (DETAILS),
+# how many of it across one copy of its own picture, how deep; how much it has been touched and scratched (marks) and how much dust is on it.
+FINE = ("detail", "detail_tile", "detail_bump", "marks", "marks_tile", "dust", "wear", "vary")
+# The fine patterns: a normal map (none: made here), and how many metres across it is.
+DETAILS = {"grain": (None, 0.10), "leather": ("surfaces/sc_leather037/sc_leather037_nor_gl_2k.jpg", 0.30), "canvas": ("surfaces/sc_fabric030/sc_fabric030_nor_gl_2k.jpg", 0.12),
+           "weave": ("surfaces/sc_fabric061/sc_fabric061_nor_gl_2k.jpg", 0.16), "brushed": (None, 0.25)}
+MARKS = "surfaces/sc_marks/sc_marks_1k.jpg"          # (red, fingers and smears; green, scratches; blue, dust and dirt: from real ones)
 
 # Leaves and thin cloth let the light through; these are that, whatever their pictures say.
 LEAFY_MODELS = ("plant_big", "plant_mid", "plant_small", "shrub_a", "shrub_b")
@@ -992,7 +1125,8 @@ def paint_of(j, m, where):
         "shade": float((m.get("occlusionTexture") or {}).get("strength", 1.0)) if surface and shade == surface else 0.0,
         "glow": glow, "glow_color": picture(m.get("emissiveTexture")),
         "power": float(m.get("extensions", {}).get("KHR_materials_emissive_strength", {}).get("emissiveStrength", 1.0)) if max(glow) > 0 else 0.0,
-        "wear": 0.0, "grain": 0.0,
+        "wear": 0.0, "detail": "grain", "detail_tile": 6.0, "detail_bump": 0.0, "marks": 0.0, "marks_tile": 1.0, "dust": 0.0, "vary": 0.09,
+        **{k: m["extras"]["sc_" + k] for k in FINE if "sc_" + k in m.get("extras", {})},
     }
 
 
@@ -1013,9 +1147,14 @@ def paints_wanted(spec, src_root):
         p["tint"] = [c * float(surf.get("lift", 1.0)) for c in p["tint"]]          # (a picture too dark for what it is used for)
         if name in LEAFY_SURFACES:
             p["kind"] = "leaf"
-        if name not in CLEAN_SURFACES and not surf.get("glow"):
-            p["wear"] = 0.24 if p["color"] else 0.14
-            p["grain"] = 0.0 if p["normal"] else 0.35
+        size_m = float(surf.get("size", 2.0))
+        if not surf.get("glow"):
+            clean = name in CLEAN_SURFACES
+            p["wear"] = surf.get("wear", 0.0 if clean else 0.18 if p["color"] else 0.08)
+            p["detail_bump"] = surf.get("detail_bump", 0.0 if clean or p["normal"] else 0.10 if p["metal"] < 0.5 else 0.05)
+            p["marks"] = surf.get("marks", 0.15 if clean else 0.30)
+        p["detail_tile"] = surf.get("detail_tile", size_m / DETAILS[p["detail"]][1])
+        p["marks_tile"] = surf.get("marks_tile", size_m / 1.3)
         out[m["name"]] = p
     for key, mdef in spec.get("models", {}).items():
         path = os.path.join(src_root, "models", mdef["id"], model_token(key) + ".gltf")
@@ -1024,7 +1163,11 @@ def paints_wanted(spec, src_root):
         with open(path) as f:
             j = json.load(f)
         for m in j.get("materials", []):
+            if m["name"].startswith("SCS_"):
+                continue          # (one of the rooms' own surfaces)
             p = paint_of(j, m, os.path.dirname(path))
+            if "sc_marks" not in m.get("extras", {}):
+                p["marks"], p["marks_tile"] = 0.15, 2.0
             if p["kind"] == "cut" and key in LEAFY_MODELS:
                 p["kind"] = "leaf"
             out[m["name"]] = p
@@ -1049,6 +1192,9 @@ def model_source(src_root, mdef):
     d = os.path.join(src_root, "models", mdef["id"])
     if not os.path.isdir(d):
         raise IOError("not downloaded: " + d)
+    packed = os.path.join(d, mdef["id"] + ".glb")
+    if os.path.isfile(packed):
+        return unpack_glb(packed)
     found = [f for f in os.listdir(d) if f.endswith(".gltf") and not f.startswith("SC")]
     if not found:
         raise IOError("no .gltf in " + d)
@@ -1076,7 +1222,7 @@ def build_all(spec, src_root, out_root, axes, log=print, only=None):
             src = model_source(src_root, m)
             out = os.path.join(os.path.dirname(src), model_token(key) + ".gltf")
             size = export_model(src, out, model_token(key), axes, m.get("node"), tuple(m.get("front", (0.0, 0.0, 1.0))), m.get("turn", 0.0),
-                                m.get("scale", 1.0), m.get("drop", ()), m.get("glow"))
+                                m.get("scale", 1.0), m.get("drop", ()), m.get("glow"), spec.get("surfaces", {}), bool(m.get("clear")))
             made.append((model_token(key), out, "model", size))
         except Exception as e:  # (one model missing is not the end: the room goes without it)
             log("Sunset City interiors: model %s: %s" % (key, e))
@@ -1087,7 +1233,7 @@ def build_all(spec, src_root, out_root, axes, log=print, only=None):
             tok = piece_token(rname, pname)
             out = os.path.join(src_root, tok + ".gltf")
             try:
-                export_piece(out, tok, shapes, spec["surfaces"], src_root, axes)
+                export_piece(out, tok, shapes, spec["surfaces"], src_root, axes, 0.0 if pname.startswith(ONE_PIECE) or room.get("kind") == "town" else ROUNDED)
                 made.append((tok, out, "piece", None))
             except Exception as e:
                 log("Sunset City interiors: room %s, %s: %s" % (rname, pname, e))
@@ -1188,6 +1334,13 @@ class Graph:
         self.join(by, byo, e, "Alpha")
         return e
 
+    def mix_colour(self, a, b, by, x, y):          # from the colour a to the node b, by by
+        e = self.node("LinearInterpolate", x, y)
+        self.join(self.node("Constant3Vector", x - 200, y - 100, constant=self.unreal.LinearColor(a[0], a[1], a[2], 0.0)), "", e, "A")
+        self.join(b, "", e, "B")
+        self.join(by, "", e, "Alpha")
+        return e
+
     def number(self, name, value, x, y):
         return self.node("ScalarParameter", x, y, parameter_name=name, default_value=float(value))
 
@@ -1201,6 +1354,76 @@ class Graph:
         self.mel.recompile_material(self.m)
         self.unreal.EditorAssetLibrary.save_loaded_asset(self.m)
         return self.m
+
+
+# Where on the street's picture a point of a window is: out through the glass until it meets the street (flat) or the buildings round it (a ring),
+# and from there back to where the picture was taken. (Out: which way the window faces; From: the foot of the door, or of the window; Eye and Lens:
+# where the picture was taken, from that foot, and how wide it is.)
+LOOK_OUT = """float3 n = normalize(float3(Out.xy, 0.00001));
+float3 s = float3(-n.y, n.x, 0);
+float3 r = World - From;
+float3 v = -Cam;
+float3 p = float3(dot(r, n), dot(r, s), r.z);
+float3 d = normalize(float3(max(dot(v, n), 0.02), dot(v, s), v.z));
+float b = dot(p, d);
+float t = -b + sqrt(max(b * b - dot(p, p) + Lens.z * Lens.z, 1.0));
+if (d.z < -0.001) t = min(t, max(p.z, 1.0) / -d.z);
+float3 h = p + d * t - Eye;
+h.x = max(h.x, 20.0);
+return clamp(float2(0.5 + 0.5 * h.y / (h.x * Lens.x), 0.5 - 0.5 * h.z / (h.x * Lens.y)), 0.004, 0.996);"""
+
+
+def make_view(unreal, base, marks):
+    """The glass of a room's window: the street outside, as it was from the doorstep when the room was built ("Tex": SunsetCityDoors.cpp takes the
+    picture), at the place where it would be seen from here; the room mirrored in it, more the flatter you look along it; hands and dust on it.
+    Light that bounces round the room gets the street's brightness there, not one pixel of it."""
+    g = Graph(unreal, "M_SC_View", base + "/Doors")
+    node, join, give, op = g.node, g.join, g.give, g.op
+    picture = unreal.EditorAssetLibrary.load_asset(base + "/Doors/SC_DoorPicture")
+    linear = unreal.MaterialSamplerType.SAMPLERTYPE_LINEAR_COLOR
+    here = node("TruncateLWC", -1500, -300)
+    join(node("WorldPosition", -1700, -300), "", here, "")
+    where = node("Custom", -1200, 0, code=LOOK_OUT, output_type=unreal.CustomMaterialOutputType.CMOT_FLOAT2, description="LookOut")
+    pins = []
+    for name in ("World", "Cam", "Out", "From", "Eye", "Lens"):
+        pin = unreal.CustomInput()
+        pin.set_editor_property("input_name", name)
+        pins.append(pin)
+    where.set_editor_property("inputs", pins)
+    join(here, "", where, "World")
+    join(node("CameraVectorWS", -1500, -150), "", where, "Cam")
+    join(g.colour("Out", (-1.0, 0.0, 0.0, 0.0), -1500, 0), "", where, "Out")
+    join(g.colour("From", (0.0, 0.0, 0.0, 0.0), -1500, 180), "", where, "From")
+    join(g.colour("Eye", (110.0, 0.0, 165.0, 0.0), -1500, 360), "", where, "Eye")
+    join(g.colour("Lens", (1.6, 1.0, 2200.0, 0.0), -1500, 540), "", where, "Lens")
+    sharp = node("TextureSampleParameter2D", -900, 0, parameter_name="Tex", texture=picture, sampler_type=linear)
+    join(where, "", sharp, "UVs")
+    soft = node("TextureSampleParameter2D", -900, 300, parameter_name="Tex", texture=picture, sampler_type=linear, mip_value_mode=unreal.TextureMipValueMode.TMVM_MIP_LEVEL, const_mip_value=8)
+    join(where, "", soft, "UVs")
+    seen = node("Custom", -600, 100, code="#if defined(LUMEN_CARD_CAPTURE) && LUMEN_CARD_CAPTURE\nreturn Soft;\n#else\nreturn Sharp;\n#endif",
+                output_type=unreal.CustomMaterialOutputType.CMOT_FLOAT3, description="Seen")
+    pins = []
+    for name in ("Sharp", "Soft"):
+        pin = unreal.CustomInput()
+        pin.set_editor_property("input_name", name)
+        pins.append(pin)
+    seen.set_editor_property("inputs", pins)
+    join(sharp, "RGB", seen, "Sharp")
+    join(soft, "RGB", seen, "Soft")
+    # what the glass sends back is not coming through it
+    through = node("OneMinus", -600, 400)
+    join(node("Fresnel", -800, 400, exponent=5.0, base_reflect_fraction=0.04), "", through, "")
+    shine = g.number("Shine", 1.0, -800, 700)
+    touched = node("TextureSample", -900, 850, texture=marks, sampler_type=unreal.MaterialSamplerType.SAMPLERTYPE_MASKS)
+    dusty = g.clamped(op("Multiply", op("Add", op("Multiply", touched, 0.5, -650, 850, "R"), op("Multiply", touched, 0.7, -650, 980, "B"), -500, 900), g.number("Marks", 0.35, -650, 1100), -350, 900), -250, 900)
+    lit = op("Multiply", seen, g.colour("Tint", (0.90, 0.95, 0.92, 0.0), -600, 250), -400, 150)
+    lit = op("Multiply", lit, through, -250, 200)
+    lit = op("Multiply", lit, g.number("Gain", 1.0, -400, 350), -100, 200)
+    give(lit, "", "EMISSIVE_COLOR")
+    give(op("Multiply", node("Constant3Vector", -250, -200, constant=unreal.LinearColor(0.30, 0.29, 0.27, 0.0)), op("Multiply", dusty, 0.35, -250, -50), -50, -150), "", "BASE_COLOR")
+    give(g.mix(0.03, 0.4, dusty, -50, 500), "", "ROUGHNESS")
+    give(op("Multiply", shine, 0.5, -500, 700), "", "SPECULAR")
+    return g.done().get_path_name()
 
 
 def make_water(unreal, base, name, depth, waves, across):
@@ -1311,7 +1534,18 @@ def bring_picture(unreal, folder, path, use):
     return t
 
 
-def make_paint(unreal, base, kind, own):
+def make_mark(unreal, base, own):
+    """The paint of what is on a wall or a floor rather than of it: a sign painted on the bricks, a stain, a leak, scuffs (a decal: the game lays
+    each over whatever is there). Its picture's see-through part says how much of it there is."""
+    g = Graph(unreal, "M_SC_Mark", base + "/Paints", material_domain=unreal.MaterialDomain.MD_DEFERRED_DECAL, blend_mode=unreal.BlendMode.BLEND_TRANSLUCENT)
+    pic = g.node("TextureSampleParameter2D", -900, 0, parameter_name="Color", texture=own["plain"], sampler_type=unreal.MaterialSamplerType.SAMPLERTYPE_COLOR)
+    g.give(g.op("Multiply", pic, g.colour("Tint", (1.0, 1.0, 1.0, 1.0), -900, 250), -550, 0, "RGB"), "", "BASE_COLOR")
+    g.give(g.number("Rough", 0.7, -550, 250), "", "ROUGHNESS")
+    g.give(g.op("Multiply", pic, g.number("Opacity", 1.0, -900, 450), -550, 400, "A"), "", "OPACITY")
+    return g.done()
+
+
+def make_paint(unreal, base, kind, own, thin=True):
     """One of the paints everything in the rooms and the towns wears (paint_of's kinds), its pictures and numbers left open for each thing's own
     instance of it. It can be put on many copies of a thing at once (each a touch lighter or darker than the next) and on Nanite's meshes, which
     the importer's own materials cannot: that is what left the chairs grey. own: the paints' own pictures, by name."""
@@ -1326,6 +1560,8 @@ def make_paint(unreal, base, kind, own):
     if kind == "glass":
         settings = {"used_with_instanced_static_meshes": True, "blend_mode": blend.BLEND_TRANSLUCENT, "screen_space_reflections": True,
                     "translucency_lighting_mode": unreal.TranslucencyLightingMode.TLM_SURFACE_PER_PIXEL_LIGHTING}
+        if thin:
+            settings["shading_model"] = shading.MSM_THIN_TRANSLUCENT
     g = Graph(unreal, "M_SC_" + kind.capitalize(), base + "/Paints", **settings)
     types = unreal.MaterialSamplerType
 
@@ -1337,38 +1573,60 @@ def make_paint(unreal, base, kind, own):
 
     tint = g.colour("Tint", (1.0, 1.0, 1.0, 1.0), -1500, -700)
     if kind == "glass":
-        edge = g.node("Fresnel", -900, 300, exponent=4.0, base_reflect_fraction=0.03)
-        g.give(tint, "", "BASE_COLOR")
-        g.give(g.number("Rough", 0.03, -900, 0), "", "ROUGHNESS")
-        g.give(g.mix(g.number("Opacity", 0.16, -900, 150), 0.85, edge, -500, 200), "", "OPACITY")
+        # what gets through it (its tint, a little at a time: twice through a thick pane is greener than once), and a skin that mirrors the room,
+        # with fingers on it
+        opacity = g.number("Opacity", 0.16, -1500, -450)
+        uv = g.node("TextureCoordinate", -1800, 100)
+        touched = g.node("TextureSample", -1300, 100, texture=own["marks"], sampler_type=types.SAMPLERTYPE_MASKS)
+        g.join(g.op("Multiply", uv, g.number("MarksTile", 1.0, -1800, 250), -1550, 150), "", touched, "UVs")
+        smears = g.clamped(g.op("Multiply", g.op("Add", touched, touched, -1100, 100, "R", "G"), g.number("Marks", 0.15, -1300, 350), -950, 150), -800, 150)
+        g.give(g.mix(g.number("Rough", 0.03, -950, 0), 0.35, smears, -600, 50), "", "ROUGHNESS")
+        g.give(g.node("Constant3Vector", -600, -100, constant=unreal.LinearColor(0.0, 0.0, 0.0, 0.0)) if thin else tint, "", "BASE_COLOR")
+        if thin:
+            through = g.node("ThinTranslucentMaterialOutput", -200, 400)
+            g.join(g.mix_colour((1.0, 1.0, 1.0), tint, opacity, -500, 400), "", through, "")
+            g.give(g.op("Multiply", smears, 0.06, -500, 250), "", "OPACITY")
+        else:
+            edge = g.node("Fresnel", -900, 500, exponent=4.0, base_reflect_fraction=0.03)
+            g.give(g.mix(opacity, 0.85, edge, -500, 300), "", "OPACITY")
         return g.done()
 
     colour = picture("Color", "plain", types.SAMPLERTYPE_COLOR, -1500, -500)
     surface = picture("Surface", "full", types.SAMPLERTYPE_MASKS, -1500, 0)
+    uv = g.node("TextureCoordinate", -2600, 300)
     # use: patches and smears over the whole of it, larger than its own picture, so that a wall does not look tiled
-    uv = g.node("TextureCoordinate", -2300, 300)
-    wide = g.op("Multiply", uv, g.number("WearTile", 0.19, -2300, 450), -2050, 350)
-    marks = g.node("TextureSample", -1850, 350, texture=own["wear"], sampler_type=types.SAMPLERTYPE_MASKS)
+    wide = g.op("Multiply", uv, g.number("WearTile", 0.19, -2600, 450), -2300, 350)
+    marks = g.node("TextureSample", -2100, 350, texture=own["wear"], sampler_type=types.SAMPLERTYPE_MASKS)
     g.join(wide, "", marks, "UVs")
-    wear = g.number("Wear", 0.0, -1850, 650)
-    patch = g.op("Add", g.op("Multiply", marks, 0.65, -1650, 330, "R"), g.op("Multiply", marks, 0.35, -1650, 460, "G"), -1450, 380)
-    centred = g.op("Subtract", patch, 0.5, -1300, 380)
-    dirt = g.op("Multiply", centred, wear, -1150, 400)          # (-wear/2 to wear/2)
+    wear = g.number("Wear", 0.0, -2100, 650)
+    patch = g.op("Add", g.op("Multiply", marks, 0.65, -1850, 330, "R"), g.op("Multiply", marks, 0.35, -1850, 460, "G"), -1650, 380)
+    centred = g.op("Subtract", patch, 0.5, -1500, 380)
+    dirt = g.op("Multiply", centred, wear, -1350, 400)          # (-wear/2 to wear/2)
+    # hands have been on it, things have been dragged over it, dust has settled: real marks, dulling its shine more than its colour
+    touched = g.node("TextureSample", -2100, 1700, texture=own["marks"], sampler_type=types.SAMPLERTYPE_MASKS)
+    g.join(g.op("Multiply", uv, g.number("MarksTile", 1.0, -2600, 1800), -2300, 1700), "", touched, "UVs")
+    much = g.number("Marks", 0.0, -2100, 1950)
+    smears = g.clamped(g.op("Multiply", g.op("Add", g.op("Multiply", touched, 0.7, -1850, 1650, "R"), g.op("Multiply", touched, 0.8, -1850, 1780, "G"), -1650, 1700), much, -1500, 1720), -1350, 1720)
+    dusty = g.clamped(g.op("Multiply", touched, g.number("Dust", 0.0, -2100, 2050), -1850, 2000, "B"), -1650, 2000)
     # each copy of a thing a touch lighter or darker
-    chance = g.op("Multiply", g.op("Subtract", g.node("PerInstanceRandom", -1850, 800), 0.5, -1650, 800), g.number("Vary", 0.09, -1850, 900), -1450, 820)
-    level = g.op("Add", g.op("Add", dirt, chance, -1000, 500), 1.0, -850, 500)
-    painted = g.op("Multiply", g.op("Multiply", colour, tint, -1200, -600, "RGB"), level, -700, -500)
+    chance = g.op("Multiply", g.op("Subtract", g.node("PerInstanceRandom", -2100, 800), 0.5, -1850, 800), g.number("Vary", 0.09, -2100, 900), -1650, 820)
+    level = g.op("Add", g.op("Add", dirt, chance, -1150, 500), 1.0, -1000, 500)
+    clean = g.op("Multiply", g.op("Multiply", colour, tint, -1200, -600, "RGB"), level, -900, -500)
+    painted = g.node("LinearInterpolate", -650, -450)
+    g.join(clean, "", painted, "A")
+    g.join(g.node("Constant3Vector", -900, -300, constant=unreal.LinearColor(0.30, 0.275, 0.24, 0.0)), "", painted, "B")
+    g.join(dusty, "", painted, "Alpha")
     g.give(painted, "", "BASE_COLOR")
-    g.give(g.op("Multiply", surface, g.number("Metal", 0.0, -1200, 0), -950, 0, "B"), "", "METALLIC")
-    # shine: its own, dulled and polished in patches
+    g.give(g.op("Multiply", surface, g.op("Multiply", g.number("Metal", 0.0, -1350, 0), g.op("Subtract", g.node("Constant", -1500, 60, r=1.0), dusty, -1350, 80), -1150, 20), -950, 0, "B"), "", "METALLIC")
+    # shine: its own, dulled and polished in patches; smears and scratches go towards half dull, dust right to dull
     shine = g.op("Multiply", surface, g.number("Rough", 0.6, -1200, 120), -950, 120, "G")
     used = g.op("Add", g.op("Multiply", centred, g.op("Multiply", wear, 1.6, -1150, 640), -950, 620), 1.0, -800, 620)
-    g.give(g.clamped(g.op("Multiply", shine, used, -700, 150), -550, 150), "", "ROUGHNESS")
+    handled = g.mix(g.op("Multiply", shine, used, -700, 150), 0.48, smears, -520, 180)
+    g.give(g.clamped(g.mix(handled, 0.85, dusty, -380, 200), -250, 200), "", "ROUGHNESS")
     g.give(g.mix(1.0, surface, g.number("Shade", 0.0, -1200, 240), -950, 240, bo="R"), "", "AMBIENT_OCCLUSION")
-    # bumps: its own picture's, and a fine grain where it has none
+    # bumps: its own picture's, and over them the fine pattern of what it is made of (cloth, leather, the skin of paint)
     bumps = picture("Normal", "flat", types.SAMPLERTYPE_NORMAL, -1500, 1000)
-    fine = g.node("TextureSample", -1850, 1250, texture=own["grain"], sampler_type=types.SAMPLERTYPE_NORMAL)
-    g.join(g.op("Multiply", uv, g.number("GrainTile", 5.0, -2300, 1300), -2050, 1250), "", fine, "UVs")
+    fine = picture("Detail", "grain", types.SAMPLERTYPE_NORMAL, -1850, 1250, g.op("Multiply", uv, g.number("DetailTile", 6.0, -2600, 1300), -2300, 1250))
 
     def sideways(t, much, x, y):          # (a normal's lean, times much; nothing up or down)
         two = g.node("AppendVector", x, y)
@@ -1379,21 +1637,21 @@ def make_paint(unreal, base, kind, own):
         g.join(g.node("Constant", x, y + 120, r=0.0), "", three, "B")
         return g.op("Multiply", t, three, x + 300, y, "RGB")
 
-    lean = g.op("Add", sideways(bumps, g.number("Bump", 1.0, -1500, 1200), -1250, 1050), sideways(fine, g.number("Grain", 0.0, -1500, 1400), -1250, 1300), -800, 1150)
+    lean = g.op("Add", sideways(bumps, g.number("Bump", 1.0, -1500, 1200), -1250, 1050), sideways(fine, g.number("DetailBump", 0.0, -1500, 1400), -1250, 1300), -800, 1150)
     g.give(g.op("Add", lean, g.node("Constant3Vector", -800, 1350, constant=unreal.LinearColor(0.0, 0.0, 1.0, 0.0)), -600, 1200), "", "NORMAL")
     if kind in ("cut", "leaf"):
         g.give(colour, "A", "OPACITY_MASK")
     if kind == "leaf":
         g.give(g.op("Multiply", painted, g.colour("Through", (0.55, 0.62, 0.3, 0.0), -900, -300), -450, -300), "", "SUBSURFACE_COLOR")
-    shining = picture("Glow", "plain", types.SAMPLERTYPE_COLOR, -1500, 1650)
-    lit = g.op("Multiply", g.op("Multiply", shining, g.colour("GlowColor", (1.0, 1.0, 1.0, 0.0), -1500, 1900), -1200, 1700, "RGB"), g.number("GlowPower", 0.0, -1200, 1900), -950, 1750)
+    shining = picture("Glow", "plain", types.SAMPLERTYPE_COLOR, -1500, 2250)
+    lit = g.op("Multiply", g.op("Multiply", shining, g.colour("GlowColor", (1.0, 1.0, 1.0, 0.0), -1500, 2450), -1200, 2300, "RGB"), g.number("GlowPower", 0.0, -1200, 2450), -950, 2350)
     g.give(lit, "", "EMISSIVE_COLOR")
     return g.done()
 
 
 def paint_everything(unreal, base, spec, src_root, work, meshes, log, warn):
-    """Every wall, floor and thing dressed: the five paints made, every picture brought in once, an instance of a paint for every surface and every
-    model's material, and those put on the meshes by their slots' names. Returns how many instances there are."""
+    """Every wall, floor and thing dressed: the paints made, every picture brought in once, an instance of a paint for every surface and every
+    model's material, and those put on the meshes by their slots' names. Returns how many instances there are, and {name: path} of the marks."""
     eal, mel = unreal.EditorAssetLibrary, unreal.MaterialEditingLibrary
     tools = unreal.AssetToolsHelpers.get_asset_tools()
     folder = base + "/Paints"
@@ -1402,11 +1660,21 @@ def paint_everything(unreal, base, spec, src_root, work, meshes, log, warn):
     own = {}
     for key, path, use in (("plain", plain_map(os.path.join(work, "Plain.png"), (255, 255, 255)), "color"), ("full", plain_map(os.path.join(work, "Full.png"), (255, 255, 255)), "surface"),
                            ("flat", plain_map(os.path.join(work, "Flat.png"), (128, 128, 255)), "normal"), ("wear", wear_map(os.path.join(work, "Wear.png")), "surface"),
-                           ("grain", grain_map(os.path.join(work, "Grain.png")), "normal")):
+                           ("grain", grain_map(os.path.join(work, "Grain.png")), "normal"), ("brushed", brushed_map(os.path.join(work, "Brushed.png")), "normal"),
+                           ("marks", os.path.join(src_root, MARKS) if os.path.isfile(os.path.join(src_root, MARKS)) else plain_map(os.path.join(work, "None.png"), (0, 0, 0)), "surface")):
         own[key] = bring_picture(unreal, base + "/Pictures", path, use)
     wanted = paints_wanted(spec, src_root)
-    paints = {kind: make_paint(unreal, base, kind, own) for kind in sorted(set(p["kind"] for p in wanted.values()))}
-    made = {}
+    paints = {}
+    for kind in sorted(set(p["kind"] for p in wanted.values())):
+        try:
+            paints[kind] = make_paint(unreal, base, kind, own)
+        except Exception as e:
+            if kind != "glass":
+                raise
+            warn("really clear glass: %s (the plainer kind instead)" % e)
+            eal.delete_asset(folder + "/M_SC_Glass")
+            paints[kind] = make_paint(unreal, base, kind, own, False)
+    made, marks = {}, {}
     for n, (name, p) in enumerate(sorted(wanted.items())):
         if n % 20 == 0:
             log("Sunset City interiors: importing %d of %d: the paints" % (n + 1, len(wanted)))
@@ -1414,11 +1682,18 @@ def paint_everything(unreal, base, spec, src_root, work, meshes, log, warn):
             mi = tools.create_asset("MI_" + name, folder, unreal.MaterialInstanceConstant, unreal.MaterialInstanceConstantFactoryNew())
             mel.set_material_instance_parent(mi, paints[p["kind"]])
             mel.set_material_instance_vector_parameter_value(mi, "Tint", unreal.LinearColor(p["tint"][0], p["tint"][1], p["tint"][2], 1.0))
-            numbers = {"Rough": p["rough"]}
+            numbers = {"Rough": p["rough"], "Marks": p["marks"], "MarksTile": p["marks_tile"]}
             if p["kind"] == "glass":
                 numbers["Opacity"] = p["opacity"]
             else:
-                numbers.update({"Metal": p["metal"], "Shade": p["shade"], "Bump": p["bump"], "Wear": p["wear"], "Grain": p["grain"], "GlowPower": p["power"]})
+                numbers.update({"Metal": p["metal"], "Shade": p["shade"], "Bump": p["bump"], "Wear": p["wear"], "DetailBump": p["detail_bump"], "DetailTile": p["detail_tile"],
+                                "Dust": p["dust"], "Vary": p["vary"], "GlowPower": p["power"]})
+                fine = DETAILS.get(p["detail"], (None,))[0]
+                if p["detail_bump"] > 0 and p["detail"] != "grain":
+                    try:
+                        mel.set_material_instance_texture_parameter_value(mi, "Detail", bring_picture(unreal, base + "/Pictures", os.path.join(src_root, fine), "normal") if fine else own[p["detail"]])
+                    except Exception as e:
+                        warn("a picture of %s: %s" % (name, e))
                 for param, key, use in (("Color", "color", "color"), ("Normal", "normal", "normal"), ("Surface", "surface", "surface"), ("Glow", "glow_color", "color")):
                     if p[key]:
                         try:
@@ -1434,6 +1709,22 @@ def paint_everything(unreal, base, spec, src_root, work, meshes, log, warn):
             made[name] = mi
         except Exception as e:
             warn("the paint of %s: %s (a plain colour stands in for it)" % (name, e))
+    # what is painted, stained or scuffed on them
+    try:
+        mark = make_mark(unreal, base, own) if spec.get("marks") else None
+        for name, d in sorted(spec.get("marks", {}).items()):
+            mi = tools.create_asset("MI_SCD_" + name + "_X", folder, unreal.MaterialInstanceConstant, unreal.MaterialInstanceConstantFactoryNew())
+            mel.set_material_instance_parent(mi, mark)
+            mel.set_material_instance_texture_parameter_value(mi, "Color", bring_picture(unreal, base + "/Pictures", os.path.join(src_root, d["pic"]), "color"))
+            c = d.get("color", [1.0, 1.0, 1.0])
+            mel.set_material_instance_vector_parameter_value(mi, "Tint", unreal.LinearColor(c[0], c[1], c[2], 1.0))
+            mel.set_material_instance_scalar_parameter_value(mi, "Rough", d.get("rough", 0.7))
+            mel.set_material_instance_scalar_parameter_value(mi, "Opacity", d.get("opacity", 1.0))
+            mel.update_material_instance(mi)
+            eal.save_loaded_asset(mi)
+            marks["SCD_" + name + "_X"] = mi.get_path_name()
+    except Exception as e:
+        warn("what is painted on the walls: %s" % e)
     # on with them
     bare = set()
     for n, (tok, path) in enumerate(sorted(meshes.items())):
@@ -1456,7 +1747,7 @@ def paint_everything(unreal, base, spec, src_root, work, meshes, log, warn):
     bare = sorted(b for b in bare if not b.startswith("SCP_"))
     if bare:
         warn("%d parts have no paint (%s) (a plain colour stands in for it)" % (len(bare), ", ".join(bare[:6])))
-    return len(made)
+    return len(made), marks
 
 
 def paint_in_unreal(src_root, json_path, report_path):
@@ -1475,7 +1766,8 @@ def paint_in_unreal(src_root, json_path, report_path):
     lines, warnings, painted = [], [], 0
     try:
         meshes = dict(l.split("=", 1) for l in report if l.startswith(("SCM_", "SCR_")) and "=" in l)
-        painted = paint_everything(unreal, base, spec, src_root, work, meshes, unreal.log, warnings.append)
+        painted, marks = paint_everything(unreal, base, spec, src_root, work, meshes, unreal.log, warnings.append)
+        lines.extend("%s=%s" % m for m in sorted(marks.items()))
     except Exception as e:
         warnings.append("the paints: %s (plain colours stand in for it)" % e)
     for folder in ("/Doors", "/Sea"):          # (made anew, if this was run before)
@@ -1487,6 +1779,11 @@ def paint_in_unreal(src_root, json_path, report_path):
             lines.append("SCX_portal_X=" + portal)
     except Exception as e:
         warnings.append("the view through an open door: %s (a plain glow stands in for it)" % e)
+    try:
+        marks = os.path.join(src_root, MARKS)
+        lines.append("SCX_view_X=" + make_view(unreal, base, bring_picture(unreal, base + "/Pictures", marks if os.path.isfile(marks) else plain_map(os.path.join(work, "None.png"), (0, 0, 0)), "surface")))
+    except Exception as e:
+        warnings.append("the street in the windows: %s (plain daylight stands in for it)" % e)
     # the sea round an island: its two pictures made here, then its paint
     waves = None
     for name, sea in sorted(spec.get("seas", {}).items()):
@@ -1516,7 +1813,7 @@ def paint_in_unreal(src_root, json_path, report_path):
     for w in warnings:
         lines.append("#warning " + w)
         unreal.log_warning("Sunset City interiors: " + w)
-    old = [l for l in report if not l.startswith("SCX_") and not l.startswith("#painted") and "stands in for it)" not in l and "a picture of " not in l]
+    old = [l for l in report if not l.startswith(("SCX_", "SCD_")) and not l.startswith("#painted") and "stands in for it)" not in l and "a picture of " not in l]
     lines.append("#painted %d" % (painted + len([l for l in lines if l.startswith("SCX_")])))
     with open(report_path, "w") as f:
         f.write("\n".join(old + lines) + "\n")
@@ -1544,6 +1841,7 @@ def run_in_unreal(src_root, json_path, report_path):
     see_through = set(n for n, s in spec["surfaces"].items() if s.get("alpha", 1.0) < 1.0)
     no_nanite = set(piece_token(r, p) for r, room in spec["rooms"].items() for p, shapes in room["pieces"].items()
                     if p in ("sea", "wires") or any(sh["s"] in see_through for sh in shapes))
+    no_nanite.update(model_token(k) for k, m in spec["models"].items() if m.get("clear"))
 
     def meshes_in(folder):
         """{token: object path} for every static mesh under folder whose name carries a token (SCM_..._X, SCR_..._X, SCP_..._X)."""
@@ -1674,6 +1972,13 @@ def _selftest():
                  {"w": {"size": 2.0, "color": [0.5, 0.5, 0.5]}}, tmp, ax)
     g, prims = load_model(piece)
     check(faces_out(prims, ax), "a room's boxes and drums face out")
+    soft = os.path.join(tmp, "SCR_t_soft_X.gltf")
+    export_piece(soft, "SCR_t_soft_X", [{"t": "box", "min": [0, 0, 0], "max": [40, 30, 20], "s": "w"}, {"t": "cyl", "c": [100, 100, 50], "len": 100, "r": 20, "s": "w", "n": 12},
+                                        {"t": "cyl", "c": [200, 100, 50], "len": 80, "r": 10, "s": "w", "axis": "x"}], {"w": {"size": 2.0}}, tmp, ax, 0.3)
+    rounded = load_model(soft)[1]
+    whole = [ax.to_ue(v) for p in rounded.values() for v in p.pos[:96]]
+    check(faces_out(rounded, ax) and min(p[0] for p in whole) == 0 and abs(max(p[2] for p in whole) - 20) < 1e-6 and sum(len(p.idx) for p in rounded.values()) == 3 * (44 + (12 + 20) * 8),
+          "with their edges rounded off they still do, and are no smaller")
     # every picture is under the glTF that uses it, all the way through build_all
     whole = build_all({"models": {}, "surfaces": {"w": {"size": 2.0, "maps": {"diff": "surfaces/w/w_diff_1k.jpg", "nor": "surfaces/w/w_nor_gl_1k.jpg", "arm": "surfaces/w/w_arm_1k.jpg"}}},
                        "rooms": {"t": {"pieces": {"wall": [{"t": "box", "min": [0, 0, 0], "max": [100, 100, 10], "s": "w"}]}}}}, tmp, os.path.join(tmp, "_built"), ax)
@@ -1715,7 +2020,7 @@ def _selftest():
           "glass is seen through, leaves let the light through, a lamp glows clean")
     check(c0["kind"] == "sheet" and c0["color"] == os.path.join(tmp, "models", "chair_01", "textures", "a diff_1k.jpg") and c0["bump"] == 0.5 and c0["metal"] == 1.0 and c1["kind"] == "cut" and c1["power"] == 900,
           "a chair wears its own (%s)" % c0["color"])
-    for make, name in ((wear_map, "wear.png"), (grain_map, "grain.png")):
+    for make, name in ((wear_map, "wear.png"), (grain_map, "grain.png"), (brushed_map, "brushed.png")):
         data = open(make(os.path.join(tmp, name), 64), "rb").read()
         raw = zlib.decompress(data[data.index(b"IDAT") + 4:-16])
         flat = [b for r in range(64) for b in raw[r * 193 + 1:(r + 1) * 193]]
@@ -1744,17 +2049,24 @@ def _main(argv):
         return _selftest()
     cmd = argv[1]
     if cmd == "measure":
-        # measure <downloads> <catalog.json> <out.json>: each model's size and shelves, normalised as the editor will get it
-        src_root, cat_path, out_path = argv[2], argv[3], argv[4]
+        # measure <downloads> <catalog.json> <out.json> [new, or some models' names]: each model's size and shelves, normalised as the editor
+        # will get it (new: only those out.json does not have)
+        src_root, cat_path, out_path, some = argv[2], argv[3], argv[4], argv[5:]
         cat = json.load(open(cat_path))
         ax = Axes()
-        out = {}
+        out = json.load(open(out_path)) if some else {}
         for key, m in sorted(cat["models"].items()):
+            if some and key not in some and not (some == ["new"] and key not in out):
+                continue
             try:
                 g, prims = load_model(model_source(src_root, m), m.get("node"), m.get("drop", ()))
                 size = normalise(prims, ax, tuple(m.get("front", (0.0, 0.0, 1.0))), m.get("turn", 0.0), m.get("scale", 1.0))
                 out[key] = {"size": [round(v, 1) for v in size], "levels": levels(prims, ax), "tris": sum(len(p.idx) // 3 for p in prims.values()),
                             "heights": heights(prims, ax)}
+                wears = sorted(set(g.j["materials"][i].get("name", "").split(".")[0][len(SHARED):] for i in prims
+                                   if i is not None and i >= 0 and g.j["materials"][i].get("name", "").startswith(SHARED)))
+                if wears:
+                    out[key]["wears"] = wears
                 if m.get("glow"):
                     out[key]["glow_at"] = glow_centre(g, prims, ax, m["glow"])
                 print("%-34s %s" % (key, out[key]["size"]))

@@ -379,7 +379,7 @@ export function areaHeader(areas) {
     L.push(`\tstatic const char* const ${n}Pieces[] = { ${Object.keys(R.pieces).sort().map(p => c(`SCR_${R.name}_${p}_X`)).join(', ')} };`);
     list('FProp', 'Props', R.props, p => `${c(p.part ? p.token : `SCM_${p.key}_X`)}, ${nums([...p.at, p.yaw, ...p.scale.map(v => Math.round(v * 100) / 100)])}, -1`);
     list('FBlock', 'Blocks', R.blocks, b => `${nums([...b.min, ...b.max])}, ${b.kind}`);
-    list('FLamp', 'Lamps', R.lamps, l => `${T[l.type]}, ${nums([...l.at, l.pitch, l.yaw, l.lm, l.k, l.reach, l.cone, l.w, l.h])}, ${l.shadow}, ${l.window}`);
+    list('FLamp', 'Lamps', R.lamps, l => `${T[l.type]}, ${nums([...l.at, l.pitch, l.yaw, l.lm, l.k, l.reach, l.cone, l.w, l.h, l.soft])}, ${l.shadow}, ${l.window}`);
     list('FDoor', 'Doors', R.doors, d => `${c(d.kind)}, ${c(d.front)}, ${nums([...d.at, d.yaw])}`);
     list('FSign', 'Signs', R.signs, s => `${c(s.text)}, ${nums([...s.at, s.yaw, s.size])}, ${s.color.join(', ')}`);
     R.walks.forEach((w, i) => L.push(`\tstatic const float ${n}Walk${i}[] = { ${nums(w.at.flat())} };`));

@@ -29,6 +29,7 @@
 #include "SunsetCityDirector.h"
 #include "SunsetCityBodyAnim.h"
 #include "SunsetCityDoorPath.h"
+#include "SunsetCityGraphics.h"
 #include "SunsetCityRooms.h"
 #include "SunsetCitySynth.h"
 
@@ -37,6 +38,7 @@
 #include "ChaosVehicleMovementComponent.h"
 #include "Components/BoxComponent.h"
 #include "Components/CapsuleComponent.h"
+#include "Components/DecalComponent.h"
 #include "Components/DirectionalLightComponent.h"
 #include "Components/ExponentialHeightFogComponent.h"
 #include "Components/InstancedStaticMeshComponent.h"
@@ -707,6 +709,13 @@ void ASunsetCityDirector::UpdateInterior(APlayerController* PC, float Real)
 	if (bInCar && PlayerPawn.Get()) LastCar = PlayerPawn.Get();          // (for the garage: the car you got out of)
 	if (!bInteriors) { Hud.Prompt.Empty(); Hud.Fade = 0.f; return; }
 	UpdateLeaf(Real);
+	UpdateStreet();
+	if (IsValid(RoomLook) && RoomPreset != FSunsetCityGraphics::Now())
+	{
+		// (another graphics setting chosen while a room is there: its camera follows at once, its lamps when it is next built)
+		RoomPreset = FSunsetCityGraphics::Now();
+		FSunsetCityGraphics::Indoors(RoomLook->Settings);
+	}
 	if (DoorPhase >= SunsetRooms::WalkIn) { Hud.Fade = 0.f; UpdateWalk(PC, Real); return; }
 	UpdateDoors(Real);
 
@@ -1029,6 +1038,7 @@ void ASunsetCityDirector::HideOutside(bool bHide)
 		HiddenOutside.Reset();
 		return;
 	}
+	EndStreet();
 	UWorld* W = GetWorld();
 	auto Hide = [&](USceneComponent* C) { if (SunsetRooms::OnOutside(C, W)) { C->SetVisibility(false); HiddenOutside.AddUnique(C); } };
 	for (TObjectIterator<UDirectionalLightComponent> It; It; ++It) Hide(*It);
@@ -1256,24 +1266,56 @@ void ASunsetCityDirector::BuildRoom(int32 Room)
 		C->SetStaticMesh(Cube);
 		C->SetRelativeLocation((Lo + Hi) * 0.5);
 		C->SetRelativeScale3D((Hi - Lo).ComponentMax(FVector(0.3)) / 100.0);
-		C->SetMaterial(0, SunsetRooms::Tint(Glow, C, FLinearColor(G.R * Nits, G.G * Nits, G.B * Nits, 1.f)));
+		UMaterialInstanceDynamic* Street = nullptr;
+		if (G.bWindow)
+		{
+			// (the real street outside: seen from the door for a window beside it, from its own foot for one in another wall)
+			const FVector Mid = (Lo + Hi) * 0.5;
+			const bool bAcross = Hi.X - Lo.X < Hi.Y - Lo.Y, bFrontWall = bAcross && Mid.X < R.SizeX * 0.5;
+			const FVector Out = bAcross ? FVector(bFrontWall ? -1.0 : 1.0, 0.0, 0.0) : FVector(0.0, Mid.Y < 0.0 ? -1.0 : 1.0, 0.0);
+			const FVector Foot = bFrontWall ? FVector(0.0, R.DoorY, 0.0) : bAcross ? FVector(R.SizeX, Mid.Y, 0.0) : FVector(Mid.X, 0.5 * R.SizeY * Out.Y, 0.0);
+			Street = StreetPane(C, Out, RoomOrigin + Foot, 1.f);
+		}
+		C->SetMaterial(0, Street ? Street : SunsetRooms::Tint(Glow, C, FLinearColor(G.R * Nits, G.G * Nits, G.B * Nits, 1.f)));
 		C->SetCastShadow(false);
 		C->SetCollisionEnabled(ECollisionEnabled::NoCollision);
 		C->SetCanEverAffectNavigation(false);
 		Put(C, EComponentMobility::Movable);
 	}
 
-	// the lights, in lumens and kelvin, as a real lamp of that kind gives
+	// what is painted, spilt and scuffed on the walls and the floor: each laid over whatever is there
+	int32 Marks = 0;
+	for (int32 i = 0; i < R.NumMarks; ++i)
+	{
+		const SunsetInteriorData::FMark& Mk = R.Marks[i];
+		const FString* Path = InteriorPaths.Find(SunsetRooms::Str(Mk.Name));
+		UMaterialInterface* Paint = Path ? LoadObject<UMaterialInterface>(nullptr, **Path) : nullptr;
+		if (!Paint) continue;
+		// (Unreal lays a decal along its own x, the picture's right along its z and the picture's down along its y)
+		const FRotationMatrix Faces(FRotator(Mk.Pitch, Mk.Yaw, 0.f));
+		UDecalComponent* D = NewObject<UDecalComponent>(A);
+		D->SetDecalMaterial(Paint);
+		D->DecalSize = FVector(Mk.Deep, 0.5f * Mk.H, 0.5f * Mk.W);
+		D->SetFadeScreenSize(0.f);
+		D->SetSortOrder(i);
+		D->SetRelativeLocationAndRotation(FVector(Mk.X, Mk.Y, Mk.Z), FRotationMatrix::MakeFromXY(-Faces.GetUnitAxis(EAxis::X), -Faces.GetUnitAxis(EAxis::Z)).Rotator());
+		Put(D, EComponentMobility::Movable);
+		++Marks;
+	}
+
+	// the lights, in lumens and kelvin, as a real lamp of that kind gives, and as big as one (the bigger what shines, the softer its shadows).
+	// With MegaLights every one of them casts its shadows; without, those that matter most.
+	const bool bSoft = FSunsetCityGraphics::SoftLamps();
 	for (int32 i = 0; i < R.NumLamps; ++i)
 	{
 		const SunsetInteriorData::FLamp& L = R.Lamps[i];
 		ULocalLightComponent* C = nullptr;
-		if (L.Type == 1)
+		if (L.Type == 1 || L.Type == 3)
 		{
 			USpotLightComponent* S = NewObject<USpotLightComponent>(A);
 			S->SetOuterConeAngle(L.Cone);
-			S->SetInnerConeAngle(L.Cone * 0.55f);
-			S->SetSourceRadius(3.f);
+			S->SetInnerConeAngle(L.Cone * (L.Type == 3 ? 0.97f : 0.55f));
+			S->SetSourceRadius(bSoft ? L.Soft : FMath::Min(L.Soft, 3.f));
 			C = S;
 		}
 		else if (L.Type == 2)
@@ -1286,7 +1328,7 @@ void ASunsetCityDirector::BuildRoom(int32 Room)
 		else
 		{
 			UPointLightComponent* P = NewObject<UPointLightComponent>(A);
-			P->SetSourceRadius(4.f);
+			P->SetSourceRadius(bSoft ? L.Soft : FMath::Min(L.Soft, 4.f));
 			C = P;
 		}
 		C->SetRelativeLocationAndRotation(FVector(L.X, L.Y, L.Z), FRotator(L.Pitch, L.Yaw, 0.f));
@@ -1295,7 +1337,7 @@ void ASunsetCityDirector::BuildRoom(int32 Room)
 		C->SetAttenuationRadius(L.Reach);
 		C->SetUseTemperature(true);
 		C->SetTemperature(L.Kelvin);
-		C->SetCastShadows(L.bShadow);
+		C->SetCastShadows(L.bShadow || bSoft);
 		Put(C, EComponentMobility::Movable);
 	}
 
@@ -1303,22 +1345,20 @@ void ASunsetCityDirector::BuildRoom(int32 Room)
 	{
 		UPostProcessComponent* PP = NewObject<UPostProcessComponent>(A);
 		PP->bUnbound = true;
-		PP->Priority = 10000.f;
+		PP->Priority = FSunsetCityGraphics::RoomFirst;
 		PP->BlendWeight = 1.f;
 		PP->bEnabled = false;
 		FPostProcessSettings& S = PP->Settings;
 		SunsetRooms::RoomExposure(S, R.EV, 3.f);
-		S.bOverride_LumenSkylightLeaking = true;
-		S.LumenSkylightLeaking = 0.f;
-		S.bOverride_LumenFinalGatherQuality = true;
-		S.LumenFinalGatherQuality = 1.5f;
+		FSunsetCityGraphics::Indoors(S);
+		RoomPreset = FSunsetCityGraphics::Now();
 		Put(PP, EComponentMobility::Movable);
 		RoomLook = PP;
 	}
 
 	A->PrestreamTextures(5.f, true);
-	UE_LOG(LogTemp, Log, TEXT("Sunset City interiors: %s at %s: %d of %d pieces, %d of %d things, %d lights"), *SunsetRooms::Str(R.Name), *RoomOrigin.ToString(),
-		Pieces, R.NumPieces, Things, R.NumProps, R.NumLamps);
+	UE_LOG(LogTemp, Log, TEXT("Sunset City interiors: %s at %s: %d of %d pieces, %d of %d things, %d lights%s, %d of %d marks, %s in its windows"), *SunsetRooms::Str(R.Name), *RoomOrigin.ToString(),
+		Pieces, R.NumPieces, Things, R.NumProps, R.NumLamps, bSoft ? TEXT(" (soft shadows from each)") : TEXT(""), Marks, R.NumMarks, StreetPaint && StreetPicture ? TEXT("the street") : TEXT("plain daylight"));
 }
 
 void ASunsetCityDirector::ClearRoom()

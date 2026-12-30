@@ -740,6 +740,18 @@ private:
 	UPROPERTY() TObjectPtr<USceneCaptureComponent2D> ViewEye = nullptr;
 	UPROPERTY() TObjectPtr<UTextureRenderTarget2D> ViewPicture = nullptr;
 	UPROPERTY() TObjectPtr<UMaterialInterface> ViewPaint = nullptr;
+	// the street as a room's windows show it: a wide picture from the doorstep, taken as the room is built
+	void TakeStreet(int32 Door);
+	void UpdateStreet();
+	void EndStreet();
+	UMaterialInstanceDynamic* StreetPane(UObject* Outer, const FVector& Out, const FVector& From, float Shine);
+	UPROPERTY() TObjectPtr<UMaterialInterface> StreetPaint = nullptr;
+	UPROPERTY() TObjectPtr<UTextureRenderTarget2D> StreetPicture = nullptr;
+	UPROPERTY() TObjectPtr<AActor> StreetEye = nullptr;
+	int32 StreetFrames = 0;                      // (how many more frames the picture is taken over)
+	int32 StreetDrawn = 0;
+	bool bStreetTaken = false;
+	int32 RoomPreset = -1;                       // (which graphics the room's look was made for)
 	// SunsetCityRobbery.cpp
 	UPROPERTY() TArray<FSunsetTake> Takes;
 	int32 Robbing = -1, RobStage = 0;            // the spot being robbed (-1: none)

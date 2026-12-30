@@ -4,7 +4,8 @@
 //      self-test. Skipped (and said so) when there is no python3.
 //   2. What the editor imports and what the game builds from were made from the same design: interiors.json and SunsetCityInteriorData.h are what
 //      unreal/tools/interiors/rooms.mjs makes now (someone changed one by hand, or changed rooms.mjs and did not run it, fails here).
-//   3. Every model and texture the rooms use is in downloads.txt, which lists only Poly Haven files (CC0), each with its size and checksum.
+//   3. Every model and texture the rooms use is in downloads.txt, which lists only Poly Haven files (CC0) and our own (from one fixed point of this
+//      repository's branch of them; unreal/CREDITS.md says whose they are), each with its size and checksum.
 //   4. Each room has a floor, a way out and somewhere to stand; every spot the rooms have is one the game handles.
 //   5. Each front has a door in the middle that opens (its leaf on its own), leaves the doorway clear once it is open, and has a sign or a reason not
 //      to; what can be robbed in a room is there to be seen, and goes when it is taken.
@@ -41,25 +42,30 @@ check('a front for every one of them, and a plain door for a narrow wall', [...r
 const kindsCpp = fs.readFileSync(CPP, 'utf8').match(/PlaceKinds\[NumPlaces\] = \{([^}]*)\}/);
 check('the game has a place for every room', !!kindsCpp && rooms.every(R => kindsCpp[1].includes(`"${R.kind}"`)), kindsCpp && kindsCpp[1]);
 const tones = header.match(/static const FSurface Surfaces\[\] = \{([\s\S]*?)\n\t\};/);
-check('every wall and floor has its own colour, for when its material is missing', !!tones && Object.keys(json.surfaces).every(k => tones[1].includes(`"SCS_${k}_X"`)));
+check('every wall and floor has its own colour, for when its material is missing', !!tones && [...rooms, ...fronts].every(R => Object.values(R.pieces).every(all => all.every(s => tones[1].includes(`"SCS_${s.s}_X"`)))));
 
 console.log('the files to download');
 const lines = fs.readFileSync(path.join(PLUGIN, 'Interiors/downloads.txt'), 'utf8').split('\n').filter(l => l && !l.startsWith('#'));
 const list = lines.map(l => l.split('\t'));
 const paths = new Set(list.map(p => p[0]));
-const badLine = list.find(p => p.length !== 4 || !p[1].startsWith('https://dl.polyhaven.org/') || !(+p[2] > 0) || !/^[0-9a-f]{32}$/.test(p[3])
+const badLine = list.find(p => p.length !== 4 || !/^https:\/\/(dl\.polyhaven\.org|raw\.githubusercontent\.com\/rauf-mushtaq\/sunset\.city\/[0-9a-f]{40})\//.test(p[1]) || !(+p[2] > 0) || !/^[0-9a-f]{32}$/.test(p[3])
   || p[0].includes('..') || p[0].startsWith('/') || p[0].includes(':') || p[0].includes('\\'));
-check('every line is a Poly Haven file with its size and checksum, in its own folder', !badLine, badLine && badLine.join(' '));
+check('every line is a Poly Haven file or one of our own, with its size and checksum, in its own folder', !badLine, badLine && badLine.join(' '));
 check('no file is listed twice', paths.size === list.length);
 const mb = list.reduce((a, p) => a + +p[2], 0) / 1e6;
-check('the download is a sensible size (100 to 400 MB)', mb > 100 && mb < 400, mb.toFixed(0) + ' MB');
-const noModel = Object.entries(json.models).filter(([, m]) => ![...paths].some(p => p.startsWith(`models/${m.id}/`) && p.endsWith('.gltf'))).map(([k]) => k);
+check('the download is a sensible size (100 MB to 1 GB)', mb > 100 && mb < 1000, mb.toFixed(0) + ' MB');
+const glb = m => paths.has(`models/${m.id}/${m.id}.glb`);          // (one of ours: all of it in one file)
+const noModel = Object.entries(json.models).filter(([, m]) => !glb(m) && ![...paths].some(p => p.startsWith(`models/${m.id}/`) && p.endsWith('.gltf'))).map(([k]) => k);
 check('every model the rooms use is in it', !noModel.length, noModel.join(' '));
-const noBin = Object.values(json.models).filter(m => ![...paths].some(p => p.startsWith(`models/${m.id}/`) && p.endsWith('.bin'))).map(m => m.id);
+const noBin = Object.values(json.models).filter(m => !glb(m) && ![...paths].some(p => p.startsWith(`models/${m.id}/`) && p.endsWith('.bin'))).map(m => m.id);
 check('with its geometry', !noBin.length, noBin.join(' '));
 const noMap = Object.entries(json.surfaces).flatMap(([k, s]) => Object.values(s.maps).filter(m => !paths.has(m)).map(m => k + ': ' + m));
 check('and every texture of the walls and floors', !noMap.length, noMap.slice(0, 5).join(' '));
-const used = new Set([...Object.values(json.models).map(m => `models/${m.id}/`), ...Object.values(json.surfaces).flatMap(s => Object.values(s.maps))]);
+const marks = Object.values(json.marks).map(m => m.pic), noMark = marks.filter(m => !paths.has(m));
+check('and every mark on them', !noMark.length, noMark.join(' '));
+const WEAR = 'surfaces/sc_marks/sc_marks_1k.jpg';          // (the hands, scratches and dust that every paint has on it: sunset_interiors.py)
+check('and the wear every one of them has', paths.has(WEAR) && fs.readFileSync(path.join(PLUGIN, 'Interiors/sunset_interiors.py'), 'utf8').includes(`"${WEAR}"`));
+const used = new Set([...Object.values(json.models).map(m => `models/${m.id}/`), ...Object.values(json.surfaces).flatMap(s => Object.values(s.maps)), ...marks, WEAR]);
 const extra = [...paths].filter(p => ![...used].some(u => p === u || (u.endsWith('/') && p.startsWith(u))));
 check('and nothing the rooms do not use', !extra.length, extra.slice(0, 5).join(' '));
 
