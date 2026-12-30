@@ -605,7 +605,7 @@ function gym() {
   const painted = ['gym_brick_white', 'gym_brick_dado', 140];
   shell(R, { floor: 'concrete', ceiling: 'gym_ceiling', walls: { front: painted, back: 'gym_brick', left: 'gym_brick', right: painted }, holes, skirting: 'black_matte' });
   const front = F(0, 0, 0), back = F(R.d, 0, 180), left = F(0, -W, 90), right = F(0, W, -90);
-  for (const [f, a, b] of [[front, -326, W], [front, -W, -434], [right, -R.d, 0]]) R.fb('trim', f, [0, a, 138.6], [0.25, b, 142], 'black_matte');          // (the line between the two)
+  for (const [f, a, b] of [[front, -326, W], [front, -W, -434], [right, 0, R.d]]) R.fb('trim', f, [0, a, 138.6], [0.25, b, 142], 'black_matte');          // (the line between the two)
   // the floor: rolls of rubber side by side, each its own batch
   for (let y = -W, i = 0; y < W - 1; y += 122.2, i++) {
     R.box('floor', [0, y + 0.15, 0], [R.d, Math.min(W, y + 122.05), 0.6], i % 3 === 1 ? 'gym_floor_b' : 'gym_floor', { off: [i * 31.7, i * 17.3] });

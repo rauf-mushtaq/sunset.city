@@ -14,9 +14,12 @@ Then, in a run of its own with a renderer (paint_in_unreal: what they look like)
   5. Paints of our own (solid, seen from both sides, with holes, leaves, glass, marks on a wall), every picture brought in once, and an instance of a paint
      for every surface and every model's material, put on the meshes. The importer's own materials cannot be on many copies of a thing at once.
   6. The view through an open door, and the seas.
+Both keep a list of what they made from what (Ledger), so an update brings in and makes again only what has changed.
 
 The geometry work is plain Python (no Unreal) so it can be tried anywhere: python3 sunset_interiors.py selftest | measure | build.
 """
+import hashlib
+import inspect
 import json
 import math
 import os
@@ -1240,6 +1243,92 @@ def build_all(spec, src_root, out_root, axes, log=print, only=None):
     return made
 
 
+# ---------------------------------------------------------------------------------------------------------------------------- what is there already
+
+LEDGER = 1          # (another number: everything is brought in and made anew)
+_prints = {}
+
+
+def stamp_of(*parts):
+    """A short fingerprint of some words, numbers, lists or bytes."""
+    h = hashlib.sha1()
+    for p in parts:
+        h.update(p if isinstance(p, (bytes, bytearray)) else json.dumps(p, sort_keys=True).encode("utf-8"))
+        h.update(b"|")
+    return h.hexdigest()[:20]
+
+
+def file_print(path):
+    """A file's name and what is in it, as a fingerprint (None without one)."""
+    if not path or not os.path.isfile(path):
+        return None
+    if path not in _prints:
+        with open(path, "rb") as f:
+            _prints[path] = os.path.basename(path) + " " + hashlib.sha1(f.read()).hexdigest()[:20]
+    return _prints[path]
+
+
+def shape_print(path, nanite):
+    """A glTF's shape and which paint goes where, as a fingerprint: not what the paints look like, which is no reason to bring it in again."""
+    with open(path) as f:
+        j = json.load(f)
+    with open(os.path.splitext(path)[0] + ".bin", "rb") as f:
+        blob = f.read()
+    return stamp_of(nanite, [m.get("name") for m in j.get("materials", [])], j.get("meshes"), j.get("accessors"), blob)
+
+
+class Ledger:
+    """What is in the project already and what it was made from, so that an update brings in and makes again only what has changed since. Kept next
+    to what was built here; without it, or with another version's, everything is made anew."""
+
+    def __init__(self, path, version):
+        self.path, self.version, self.made, self.seen = path, version, {}, set()
+        try:
+            with open(path) as f:
+                j = json.load(f)
+            if j["version"] == version:
+                self.made = j["made"]
+        except Exception:
+            pass
+
+    def any(self, kind):
+        return any(w.startswith(kind + " ") for w in self.made)
+
+    def same(self, what, made_from):
+        """Its record if it was made from the same things, else None."""
+        self.seen.add(what)
+        r = self.made.get(what)
+        return r if r and r.get("from") == made_from else None
+
+    def keep(self, what, made_from, **more):
+        self.seen.add(what)
+        self.made[what] = dict(more, **{"from": made_from})
+        return self.made[what]
+
+    def lose(self, what):
+        self.made.pop(what, None)
+
+    def gone(self, kind):
+        """[(what, its record)] of a kind that nothing asked for this time, struck off the list."""
+        out = [(w, self.made[w]) for w in sorted(self.made) if w.startswith(kind + " ") and w not in self.seen]
+        for w, r in out:
+            del self.made[w]
+        return out
+
+    def save(self):
+        with open(self.path + ".new", "w") as f:
+            json.dump({"version": self.version, "made": self.made}, f, indent=0, sort_keys=True)
+        os.replace(self.path + ".new", self.path)
+
+
+def ledger_of(unreal, work):
+    try:
+        engine = str(unreal.SystemLibrary.get_engine_version())
+    except Exception:
+        engine = "?"
+    return Ledger(os.path.join(work, "ledger.json"), "%d %s" % (LEDGER, engine))
+
+
 # ---------------------------------------------------------------------------------------------------------------------------- in the editor
 
 def make_portal(unreal, base):
@@ -1287,7 +1376,13 @@ class Graph:
 
     def __init__(self, unreal, name, folder, **settings):
         self.unreal, self.mel, self.joined = unreal, unreal.MaterialEditingLibrary, []
-        self.m = unreal.AssetToolsHelpers.get_asset_tools().create_asset(name, folder, unreal.Material, unreal.MaterialFactoryNew())
+        there = unreal.EditorAssetLibrary.load_asset(folder + "/" + name) if unreal.EditorAssetLibrary.does_asset_exist(folder + "/" + name) else None
+        if isinstance(there, unreal.Material):          # (made anew where it is: what wears it goes on wearing it)
+            self.m = there
+            self.mel.delete_all_material_expressions(there)
+            settings = dict({"blend_mode": unreal.BlendMode.BLEND_OPAQUE, "shading_model": unreal.MaterialShadingModel.MSM_DEFAULT_LIT, "two_sided": False}, **settings)
+        else:
+            self.m = unreal.AssetToolsHelpers.get_asset_tools().create_asset(name, folder, unreal.Material, unreal.MaterialFactoryNew())
         if not self.m:
             raise RuntimeError(name + " could not be made")
         for k, v in settings.items():
@@ -1516,14 +1611,19 @@ def import_file(unreal, path, dest, orders=None, name=None):
         return []
 
 
-def bring_picture(unreal, folder, path, use):
+def bring_picture(unreal, folder, path, use, led):
     """A picture into the project, once however many things wear it, set up for what it is used for ("color", "normal" or "surface")."""
     eal = unreal.EditorAssetLibrary
     name = "T_SC_" + re.sub(r"[^A-Za-z0-9]+", "_", os.path.splitext(os.path.basename(path))[0])
-    if not eal.does_asset_exist(folder + "/" + name):
+    here = eal.does_asset_exist(folder + "/" + name)
+    if not (led.same("picture " + name, file_print(path)) and here):
+        if here:
+            eal.delete_asset(folder + "/" + name)
         import_file(unreal, path, folder, None, name)
+        led.keep("picture " + name, file_print(path))
     t = eal.load_asset(folder + "/" + name)
     if not isinstance(t, unreal.Texture2D):
+        led.lose("picture " + name)
         raise RuntimeError(os.path.basename(path) + " was not imported")
     kinds = unreal.TextureCompressionSettings
     want = {"srgb": use == "color", "compression_settings": {"color": kinds.TC_DEFAULT, "normal": kinds.TC_NORMALMAP, "surface": kinds.TC_MASKS}[use],
@@ -1649,37 +1749,60 @@ def make_paint(unreal, base, kind, own, thin=True):
     return g.done()
 
 
-def paint_everything(unreal, base, spec, src_root, work, meshes, log, warn):
+def paint_everything(unreal, base, spec, src_root, work, meshes, log, warn, led):
     """Every wall, floor and thing dressed: the paints made, every picture brought in once, an instance of a paint for every surface and every
     model's material, and those put on the meshes by their slots' names. Returns how many instances there are, and {name: path} of the marks."""
     eal, mel = unreal.EditorAssetLibrary, unreal.MaterialEditingLibrary
     tools = unreal.AssetToolsHelpers.get_asset_tools()
     folder = base + "/Paints"
-    if eal.does_directory_exist(folder):
+    if not led.any("paint") and eal.does_directory_exist(folder):
         eal.delete_directory(folder)
-    own = {}
+    own, prints = {}, []
     for key, path, use in (("plain", plain_map(os.path.join(work, "Plain.png"), (255, 255, 255)), "color"), ("full", plain_map(os.path.join(work, "Full.png"), (255, 255, 255)), "surface"),
                            ("flat", plain_map(os.path.join(work, "Flat.png"), (128, 128, 255)), "normal"), ("wear", wear_map(os.path.join(work, "Wear.png")), "surface"),
                            ("grain", grain_map(os.path.join(work, "Grain.png")), "normal"), ("brushed", brushed_map(os.path.join(work, "Brushed.png")), "normal"),
                            ("marks", os.path.join(src_root, MARKS) if os.path.isfile(os.path.join(src_root, MARKS)) else plain_map(os.path.join(work, "None.png"), (0, 0, 0)), "surface")):
-        own[key] = bring_picture(unreal, base + "/Pictures", path, use)
+        own[key] = bring_picture(unreal, base + "/Pictures", path, use, led)
+        prints.append(file_print(path))
     wanted = paints_wanted(spec, src_root)
     paints = {}
+    how = stamp_of(prints, inspect.getsource(make_paint), inspect.getsource(Graph))
     for kind in sorted(set(p["kind"] for p in wanted.values())):
+        there = folder + "/M_SC_" + kind.capitalize()
+        if led.same("master " + kind, how) and eal.does_asset_exist(there):
+            paints[kind] = eal.load_asset(there)
+            continue
         try:
             paints[kind] = make_paint(unreal, base, kind, own)
         except Exception as e:
             if kind != "glass":
                 raise
             warn("really clear glass: %s (the plainer kind instead)" % e)
-            eal.delete_asset(folder + "/M_SC_Glass")
+            eal.delete_asset(there)
             paints[kind] = make_paint(unreal, base, kind, own, False)
+        led.keep("master " + kind, how)
     made, marks = {}, {}
+
+    def dress(name):          # (the paint of that name itself, not where it is)
+        if isinstance(made.get(name), str):
+            made[name] = eal.load_asset(made[name])
+        return made.get(name)
+
     for n, (name, p) in enumerate(sorted(wanted.items())):
         if n % 20 == 0:
             log("Sunset City interiors: importing %d of %d: the paints" % (n + 1, len(wanted)))
+        fine = DETAILS.get(p["detail"], (None,))[0]
+        what = dict(p, detail_print=file_print(os.path.join(src_root, fine)) if fine else None, **{k: file_print(p[k]) for k in ("color", "normal", "surface", "glow_color")})
+        if led.same("paint " + name, stamp_of(PAINTED, what)) and eal.does_asset_exist(folder + "/MI_" + name):
+            made[name] = folder + "/MI_" + name
+            continue
+        wrong = []
         try:
-            mi = tools.create_asset("MI_" + name, folder, unreal.MaterialInstanceConstant, unreal.MaterialInstanceConstantFactoryNew())
+            mi = eal.load_asset(folder + "/MI_" + name) if eal.does_asset_exist(folder + "/MI_" + name) else None
+            if isinstance(mi, unreal.MaterialInstanceConstant):
+                mel.clear_all_material_instance_parameters(mi)
+            else:
+                mi = tools.create_asset("MI_" + name, folder, unreal.MaterialInstanceConstant, unreal.MaterialInstanceConstantFactoryNew())
             mel.set_material_instance_parent(mi, paints[p["kind"]])
             mel.set_material_instance_vector_parameter_value(mi, "Tint", unreal.LinearColor(p["tint"][0], p["tint"][1], p["tint"][2], 1.0))
             numbers = {"Rough": p["rough"], "Marks": p["marks"], "MarksTile": p["marks_tile"]}
@@ -1688,18 +1811,17 @@ def paint_everything(unreal, base, spec, src_root, work, meshes, log, warn):
             else:
                 numbers.update({"Metal": p["metal"], "Shade": p["shade"], "Bump": p["bump"], "Wear": p["wear"], "DetailBump": p["detail_bump"], "DetailTile": p["detail_tile"],
                                 "Dust": p["dust"], "Vary": p["vary"], "GlowPower": p["power"]})
-                fine = DETAILS.get(p["detail"], (None,))[0]
                 if p["detail_bump"] > 0 and p["detail"] != "grain":
                     try:
-                        mel.set_material_instance_texture_parameter_value(mi, "Detail", bring_picture(unreal, base + "/Pictures", os.path.join(src_root, fine), "normal") if fine else own[p["detail"]])
+                        mel.set_material_instance_texture_parameter_value(mi, "Detail", bring_picture(unreal, base + "/Pictures", os.path.join(src_root, fine), "normal", led) if fine else own[p["detail"]])
                     except Exception as e:
-                        warn("a picture of %s: %s" % (name, e))
+                        wrong.append("a picture of %s: %s" % (name, e))
                 for param, key, use in (("Color", "color", "color"), ("Normal", "normal", "normal"), ("Surface", "surface", "surface"), ("Glow", "glow_color", "color")):
                     if p[key]:
                         try:
-                            mel.set_material_instance_texture_parameter_value(mi, param, bring_picture(unreal, base + "/Pictures", p[key], use))
+                            mel.set_material_instance_texture_parameter_value(mi, param, bring_picture(unreal, base + "/Pictures", p[key], use, led))
                         except Exception as e:
-                            warn("a picture of %s: %s" % (name, e))
+                            wrong.append("a picture of %s: %s" % (name, e))
                 if p["power"] > 0:
                     mel.set_material_instance_vector_parameter_value(mi, "GlowColor", unreal.LinearColor(p["glow"][0], p["glow"][1], p["glow"][2], 0.0))
             for k, v in numbers.items():
@@ -1707,15 +1829,33 @@ def paint_everything(unreal, base, spec, src_root, work, meshes, log, warn):
             mel.update_material_instance(mi)
             eal.save_loaded_asset(mi)
             made[name] = mi
+            if not wrong:
+                led.keep("paint " + name, stamp_of(PAINTED, what))
         except Exception as e:
-            warn("the paint of %s: %s (a plain colour stands in for it)" % (name, e))
+            wrong.append("the paint of %s: %s (a plain colour stands in for it)" % (name, e))
+        if wrong:
+            led.lose("paint " + name)          # (another go at it next time)
+            for w in wrong:
+                warn(w)
+    for what, r in led.gone("paint"):
+        if eal.does_asset_exist(folder + "/MI_" + what.split(" ", 1)[1]):
+            eal.delete_asset(folder + "/MI_" + what.split(" ", 1)[1])
     # what is painted, stained or scuffed on them
     try:
-        mark = make_mark(unreal, base, own) if spec.get("marks") else None
+        how = stamp_of(prints, inspect.getsource(make_mark), inspect.getsource(Graph))
+        mark = None
+        if spec.get("marks"):
+            mark = eal.load_asset(folder + "/M_SC_Mark") if led.same("master mark", how) and eal.does_asset_exist(folder + "/M_SC_Mark") else make_mark(unreal, base, own)
+            led.keep("master mark", how)
         for name, d in sorted(spec.get("marks", {}).items()):
-            mi = tools.create_asset("MI_SCD_" + name + "_X", folder, unreal.MaterialInstanceConstant, unreal.MaterialInstanceConstantFactoryNew())
+            there = folder + "/MI_SCD_" + name + "_X"
+            sign = stamp_of(PAINTED, d, file_print(os.path.join(src_root, d["pic"])))
+            if led.same("mark " + name, sign) and eal.does_asset_exist(there):
+                marks["SCD_" + name + "_X"] = there + "." + there.rsplit("/", 1)[1]
+                continue
+            mi = eal.load_asset(there) if eal.does_asset_exist(there) else tools.create_asset("MI_SCD_" + name + "_X", folder, unreal.MaterialInstanceConstant, unreal.MaterialInstanceConstantFactoryNew())
             mel.set_material_instance_parent(mi, mark)
-            mel.set_material_instance_texture_parameter_value(mi, "Color", bring_picture(unreal, base + "/Pictures", os.path.join(src_root, d["pic"]), "color"))
+            mel.set_material_instance_texture_parameter_value(mi, "Color", bring_picture(unreal, base + "/Pictures", os.path.join(src_root, d["pic"]), "color", led))
             c = d.get("color", [1.0, 1.0, 1.0])
             mel.set_material_instance_vector_parameter_value(mi, "Tint", unreal.LinearColor(c[0], c[1], c[2], 1.0))
             mel.set_material_instance_scalar_parameter_value(mi, "Rough", d.get("rough", 0.7))
@@ -1723,6 +1863,7 @@ def paint_everything(unreal, base, spec, src_root, work, meshes, log, warn):
             mel.update_material_instance(mi)
             eal.save_loaded_asset(mi)
             marks["SCD_" + name + "_X"] = mi.get_path_name()
+            led.keep("mark " + name, sign)
     except Exception as e:
         warn("what is painted on the walls: %s" % e)
     # on with them
@@ -1730,24 +1871,33 @@ def paint_everything(unreal, base, spec, src_root, work, meshes, log, warn):
     for n, (tok, path) in enumerate(sorted(meshes.items())):
         if n % 20 == 0:
             log("Sunset City interiors: importing %d of %d: painting" % (n + 1, len(meshes)))
+        r = led.made.get("shape " + tok, {})
+        if r.get("painted") and not any(b in made for b in r.get("bare", ())):
+            bare.update(r.get("bare", ()))
+            continue          # (it wears them already)
         sm = eal.load_asset(path)
         if not isinstance(sm, unreal.StaticMesh):
             continue
-        changed = False
+        changed, without = False, []
         for i, slot in enumerate(sm.get_editor_property("static_materials")):
             name = str(slot.get_editor_property("material_slot_name"))
-            mi = made.get(name)
+            mi = dress(name)
             if mi is None:
-                bare.add(name)
+                without.append(name)
             elif slot.get_editor_property("material_interface") != mi:
                 sm.set_material(i, mi)
                 changed = True
         if changed:
             eal.save_loaded_asset(sm)
+        bare.update(without)
+        r.update(painted=True, bare=without)
     bare = sorted(b for b in bare if not b.startswith("SCP_"))
     if bare:
         warn("%d parts have no paint (%s) (a plain colour stands in for it)" % (len(bare), ", ".join(bare[:6])))
     return len(made), marks
+
+
+PAINTED = 1          # (another number: every instance of a paint is set up again)
 
 
 def paint_in_unreal(src_root, json_path, report_path):
@@ -1763,30 +1913,47 @@ def paint_in_unreal(src_root, json_path, report_path):
     eal = unreal.EditorAssetLibrary
     work = os.path.join(src_root, "_built")
     os.makedirs(work, exist_ok=True)
+    led = ledger_of(unreal, work)
     lines, warnings, painted = [], [], 0
     try:
         meshes = dict(l.split("=", 1) for l in report if l.startswith(("SCM_", "SCR_")) and "=" in l)
-        painted, marks = paint_everything(unreal, base, spec, src_root, work, meshes, unreal.log, warnings.append)
+        painted, marks = paint_everything(unreal, base, spec, src_root, work, meshes, unreal.log, warnings.append, led)
         lines.extend("%s=%s" % m for m in sorted(marks.items()))
     except Exception as e:
         warnings.append("the paints: %s (plain colours stand in for it)" % e)
-    for folder in ("/Doors", "/Sea"):          # (made anew, if this was run before)
+
+    def there(what, sign, folder):          # (made before from the same things: its lines in the report; else its folder cleared for it to be made)
+        r = led.same(what, sign)
+        if r and all(eal.does_asset_exist(l.split("=", 1)[1]) for l in r["lines"]):
+            lines.extend(r["lines"])
+            return True
         if eal.does_directory_exist(base + folder):
             eal.delete_directory(base + folder)
-    try:
-        portal = make_portal(unreal, base)
-        if portal:
-            lines.append("SCX_portal_X=" + portal)
-    except Exception as e:
-        warnings.append("the view through an open door: %s (a plain glow stands in for it)" % e)
-    try:
-        marks = os.path.join(src_root, MARKS)
-        lines.append("SCX_view_X=" + make_view(unreal, base, bring_picture(unreal, base + "/Pictures", marks if os.path.isfile(marks) else plain_map(os.path.join(work, "None.png"), (0, 0, 0)), "surface")))
-    except Exception as e:
-        warnings.append("the street in the windows: %s (plain daylight stands in for it)" % e)
+        return False
+
+    # the view through an open door, and out of a window
+    smears = os.path.join(src_root, MARKS)
+    smears = smears if os.path.isfile(smears) else plain_map(os.path.join(work, "None.png"), (0, 0, 0))
+    sign = stamp_of(inspect.getsource(make_portal), inspect.getsource(make_view), inspect.getsource(Graph), LOOK_OUT, file_print(smears))
+    if not there("other doors", sign, "/Doors"):
+        n, w = len(lines), len(warnings)
+        try:
+            portal = make_portal(unreal, base)
+            if portal:
+                lines.append("SCX_portal_X=" + portal)
+        except Exception as e:
+            warnings.append("the view through an open door: %s (a plain glow stands in for it)" % e)
+        try:
+            lines.append("SCX_view_X=" + make_view(unreal, base, bring_picture(unreal, base + "/Pictures", smears, "surface", led)))
+        except Exception as e:
+            warnings.append("the street in the windows: %s (plain daylight stands in for it)" % e)
+        if len(warnings) == w:
+            led.keep("other doors", sign, lines=lines[n:])
     # the sea round an island: its two pictures made here, then its paint
-    waves = None
-    for name, sea in sorted(spec.get("seas", {}).items()):
+    waves, seas = None, spec.get("seas", {})
+    sign = stamp_of(seas, inspect.getsource(make_water), inspect.getsource(wave_map), inspect.getsource(sea_map), inspect.getsource(Graph))
+    n, w, done = len(lines), len(warnings), there("other seas", sign, "/Sea")
+    for name, sea in [] if done else sorted(seas.items()):
         try:
             pictures = []
             for path in ([] if waves else [wave_map(os.path.join(work, "T_SC_Waves.png"))]) + [sea_map(os.path.join(work, "T_SC_Depth_%s.png" % name), sea)]:
@@ -1809,7 +1976,9 @@ def paint_in_unreal(src_root, json_path, report_path):
             lines.append("SCX_sea_%s_X=%s" % (name, make_water(unreal, base, name, depth, waves, across)))
         except Exception as e:
             warnings.append("the sea at %s: %s (still water stands in for it)" % (name, e))
-    eal.save_directory(base, only_if_is_dirty=True, recursive=True)
+    if not done and len(warnings) == w:
+        led.keep("other seas", sign, lines=lines[n:])
+    led.save()
     for w in warnings:
         lines.append("#warning " + w)
         unreal.log_warning("Sunset City interiors: " + w)
@@ -1832,10 +2001,11 @@ def run_in_unreal(src_root, json_path, report_path):
     eal = unreal.EditorAssetLibrary
     lines = ["# Sunset City's interiors (made by Interiors/sunset_interiors.py; the game reads this)"]
     warnings = []
-    if eal.does_directory_exist(base):
-        eal.delete_directory(base)
     work = os.path.join(src_root, "_built")
     os.makedirs(work, exist_ok=True)
+    led = ledger_of(unreal, work)
+    if not led.any("shape") and eal.does_directory_exist(base):
+        eal.delete_directory(base)
     orders, flat = shapes_only(unreal), shapes_only(unreal, False)
     # (Nanite draws no see-through glass, and is not worth it for water and wires)
     see_through = set(n for n, s in spec["surfaces"].items() if s.get("alpha", 1.0) < 1.0)
@@ -1843,8 +2013,8 @@ def run_in_unreal(src_root, json_path, report_path):
                     if p in ("sea", "wires") or any(sh["s"] in see_through for sh in shapes))
     no_nanite.update(model_token(k) for k, m in spec["models"].items() if m.get("clear"))
 
-    def meshes_in(folder):
-        """{token: object path} for every static mesh under folder whose name carries a token (SCM_..._X, SCR_..._X, SCP_..._X)."""
+    def meshes_in(folder, some=None):
+        """{token: object path} for every static mesh under folder whose name carries a token (SCM_..._X, SCR_..._X, SCP_..._X), or only some of them."""
         found = {}
         if not eal.does_directory_exist(folder):
             return found
@@ -1858,6 +2028,8 @@ def run_in_unreal(src_root, json_path, report_path):
                 if end < 0:
                     continue
                 tok = name[at:end + 2]
+                if some is not None and tok not in some:
+                    continue
                 a = eal.load_asset(p)
                 if isinstance(a, unreal.StaticMesh):
                     found[tok] = a.get_path_name()
@@ -1890,23 +2062,41 @@ def run_in_unreal(src_root, json_path, report_path):
 
     # 2, 3. the models and the rooms, written as glTF, then imported
     made = build_all(spec, src_root, work, axes, lambda m: warnings.append(m))
+    fresh, found = {}, {}
     for n, (tok, path, kind, size) in enumerate(made):
+        sign = shape_print(path, tok not in no_nanite)
+        r = led.same("shape " + tok, sign)
+        if r and r.get("path") and eal.does_asset_exist(r["path"]):
+            found[tok] = r["path"]
+            continue
         log("Sunset City interiors: importing %d of %d: %s" % (n + 1, len(made), tok))
+        old = led.made.get("shape " + tok, {}).get("path")
+        if old and eal.does_asset_exist(old):
+            eal.delete_asset(old)
+        led.lose("shape " + tok)
+        fresh[tok] = sign
         try:
             import_file(unreal, path, base + ("/Models" if kind == "model" else "/Rooms"), flat if tok in no_nanite else orders)
         except Exception as e:
             warnings.append("%s: %s" % (tok, e))
-    eal.save_directory(base, only_if_is_dirty=True, recursive=True)
+    for what, r in led.gone("shape"):
+        if r.get("path") and eal.does_asset_exist(r["path"]):
+            eal.delete_asset(r["path"])
+    log("Sunset City interiors: %d brought in, %d there already" % (len(fresh), len(found)))
 
     # 4. what is there now
-    found = meshes_in(base)
+    if fresh:
+        eal.save_directory(base, only_if_is_dirty=True, recursive=True)
+        found.update(meshes_in(base, fresh))
     for tok, path, kind, size in made:
         p = found.get(tok)
         if not p:
             warnings.append("%s was not imported" % tok)
             continue
         lines.append("%s=%s" % (tok, p))
-        if size:
+        if tok in fresh:
+            led.keep("shape " + tok, fresh[tok], path=p, painted=False)
+        if size and tok in fresh:
             lo, hi = bounds(p)
             got = [hi[i] - lo[i] for i in range(3)]
             if any(abs(got[i] - size[i]) > max(2.0, 0.05 * size[i]) for i in range(3)):
@@ -1914,6 +2104,7 @@ def run_in_unreal(src_root, json_path, report_path):
     for w in warnings:
         lines.append("#warning " + w)
         unreal.log_warning("Sunset City interiors: " + w)
+    led.save()
     lines.append("#made %d of %d" % (len(found), len(made)))
     with open(report_path, "w") as f:
         f.write("\n".join(lines) + "\n")
@@ -2025,6 +2216,20 @@ def _selftest():
         raw = zlib.decompress(data[data.index(b"IDAT") + 4:-16])
         flat = [b for r in range(64) for b in raw[r * 193 + 1:(r + 1) * 193]]
         check(len(raw) == 64 * 193 and max(flat) - min(flat) > 60, "%s is a picture with something on it" % name)
+    # an update makes again only what has changed
+    wall = lambda s, x: (export_piece(town, "SCR_t_town_X", [{"t": "box", "s": "w", "min": [0, 0, 0], "max": [x, 100, 10]}], {"w": s}, tmp, ax), shape_print(town, True))[1]
+    first = wall({"size": 2.0, "color": [1, 0, 0]}, 100)
+    check(first == wall({"size": 2.0, "color": [0, 1, 0]}, 100) and first != wall({"size": 2.0, "color": [1, 0, 0]}, 120) and first != shape_print(town, False),
+          "another colour does not bring a wall in again, another length does")
+    book = os.path.join(tmp, "ledger.json")
+    led = Ledger(book, "1")
+    led.keep("shape a", "x", path="/a")
+    led.keep("shape b", "y")
+    led.keep("paint a", "z")
+    led.save()
+    led = Ledger(book, "1")
+    check(led.same("shape a", "x")["path"] == "/a" and not led.same("shape a", "other") and led.any("paint") and [w for w, r in led.gone("shape")] == ["shape b"] and led.same("paint a", "z")
+          and not Ledger(book, "2").made, "what is there already is known, what is not wanted any more is found, another version starts anew")
     print("all passed" if ok else "FAILED")
     return 0 if ok else 1
 

@@ -70,11 +70,21 @@ const extra = [...paths].filter(p => ![...used].some(u => p === u || (u.endsWith
 check('and nothing the rooms do not use', !extra.length, extra.slice(0, 5).join(' '));
 
 console.log('the rooms');
+// where a wall, a strip or a pipe is: its lowest corner and its highest
+const spanOf = s => {
+  if (s.t === 'box') return [s.min, s.max];
+  if (s.t !== 'cyl') return null;
+  const along = 'xyz'.indexOf(s.axis || 'z'), half = [0, 1, 2].map(i => i === along ? s.len / 2 : s.r);
+  return [s.c.map((v, i) => v - half[i]), s.c.map((v, i) => v + half[i])];
+};
 const cpp = fs.readFileSync(CPP, 'utf8');
 const handled = new Set([...cpp.matchAll(/Is\(S(?:pot)?\.Kind, "(\w+)"\)/g)].map(m => m[1]));
 for (const R of rooms) {
   const kinds = R.spots.map(s => s.kind);
   const pieces = Object.keys(R.pieces).filter(k => R.pieces[k].length);
+  // (one strip put down outside it, and the game takes the whole room for a bad import: plain walls instead of all of them)
+  const out = pieces.filter(k => R.pieces[k].some(s => { const b = spanOf(s); return b && (b[0][0] < -60 || b[1][0] > R.d + 60 || b[0][1] < -R.w / 2 - 60 || b[1][1] > R.w / 2 + 60 || b[0][2] < -60 || b[1][2] > R.h + 60); }));
+  check(`${R.name}: all of it is inside its walls`, !out.length, out.join(' '));
   check(`${R.name}: it has a floor, walls and a ceiling`, ['floor', 'ceiling'].every(p => pieces.includes(p)) && pieces.filter(p => p.startsWith('wall')).length >= 4, pieces.join(' '));
   check(`${R.name}: it has a way out, by the door`, kinds.includes('exit') && R.spots.find(s => s.kind === 'exit').at[0] < 200);
   const unknown = kinds.filter(k => !handled.has(k));
