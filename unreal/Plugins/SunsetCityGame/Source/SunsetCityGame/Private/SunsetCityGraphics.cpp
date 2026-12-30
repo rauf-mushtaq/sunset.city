@@ -250,7 +250,7 @@ void FSunsetCityGraphics::Apply(UWorld* World, int32 Preset)
 	Set(TEXT("r.AntiAliasingMethod"), TEXT("4"));
 	Set(TEXT("r.ScreenPercentage"), *FString::FromInt(Percent));
 	Set(TEXT("r.TSR.History.ScreenPercentage"), Preset == Cinematic && !bSmall ? TEXT("200") : TEXT("100"));
-	Set(TEXT("r.Tonemapper.Sharpen"), TEXT("0.8"));
+	Set(TEXT("r.Tonemapper.Sharpen"), TEXT("0.3"));          // (a touch, to give back what TSR takes: more than this and every edge looks drawn)
 	// No motion blur and no depth of field: both smear the picture (turning the camera blurred the whole street).
 	Set(TEXT("r.MotionBlurQuality"), TEXT("0"));
 	Set(TEXT("r.DepthOfFieldQuality"), TEXT("0"));
@@ -297,7 +297,7 @@ bool FSunsetCityGraphics::Grade(FPostProcessSettings& S, const TCHAR* Name, doub
 // The camera's settings in a room (its exposure aside: SunsetRooms::RoomExposure). A room is small and the city over it is not drawn, so there is
 // time for what a street cannot have: reflections of the room as it is really lit (Ultra's and Cinematic's in the street), glass that mirrors it,
 // every lamp's own soft shadow, finer light in the corners and under things. Fast keeps to Lumen's plainer copy of the room.
-void FSunsetCityGraphics::Indoors(FPostProcessSettings& S)
+void FSunsetCityGraphics::Indoors(FPostProcessSettings& S, float WhiteKelvin)
 {
 	const int32 P = Now();
 	const bool bFast = P == Fast, bFilm = P == Cinematic, bUltra = P == Ultra;
@@ -317,18 +317,29 @@ void FSunsetCityGraphics::Indoors(FPostProcessSettings& S)
 	Grade(S, TEXT("LocalExposureShadowContrastScale"), 0.82);
 	Grade(S, TEXT("LocalExposureDetailStrength"), 1.0);
 	// A lens, not a filter: a little glow round what is really bright, corners a touch darker, nothing that blurs.
-	Grade(S, TEXT("BloomIntensity"), 0.4);
+	Grade(S, TEXT("BloomIntensity"), 0.3);
 	Grade(S, TEXT("BloomThreshold"), -1.0);
-	Grade(S, TEXT("VignetteIntensity"), 0.28);
+	Grade(S, TEXT("VignetteIntensity"), 0.22);
 	Grade(S, TEXT("SceneFringeIntensity"), 0.0);
 	Grade(S, TEXT("FilmGrainIntensity"), bFilm ? 0.06 : 0.0);
 	Grade(S, TEXT("MotionBlurAmount"), 0.0);
 	Grade(S, TEXT("DepthOfFieldFocalDistance"), 0.0);
-	S.bOverride_ColorSaturation = true;       S.ColorSaturation = FVector4(1.0, 1.0, 1.0, 1.04);
-	S.bOverride_ColorContrast = true;         S.ColorContrast = FVector4(1.0, 1.0, 1.0, 1.05);
+	S.bOverride_ColorSaturation = true;       S.ColorSaturation = FVector4(1.0, 1.0, 1.0, 0.98);
+	S.bOverride_ColorContrast = true;         S.ColorContrast = FVector4(1.0, 1.0, 1.0, 1.04);
 	S.bOverride_ColorGain = true;             S.ColorGain = FVector4(1.0, 1.0, 1.0, 1.0);
-	S.bOverride_ColorGainHighlights = true;   S.ColorGainHighlights = FVector4(1.02, 1.0, 0.97, 1.0);          // (lamps a shade warmer,
-	S.bOverride_ColorGainShadows = true;      S.ColorGainShadows = FVector4(0.97, 0.99, 1.03, 1.0);            //  what they leave dark a shade cooler)
+	S.bOverride_ColorGainHighlights = true;   S.ColorGainHighlights = FVector4(1.0, 1.0, 1.0, 1.0);
+	S.bOverride_ColorGainShadows = true;      S.ColorGainShadows = FVector4(1.0, 1.0, 1.0, 1.0);
+	WhiteBalance(S, WhiteKelvin);
+}
+
+// What the camera takes for white: between a room's lamps and the daylight in its windows, as whoever photographs it would set it (else lamps are
+// orange and nothing white is white).
+void FSunsetCityGraphics::WhiteBalance(FPostProcessSettings& S, float Kelvin)
+{
+	if (Kelvin < 1500.f) return;
+	Grade(S, TEXT("TemperatureType"), 0);          // (0: as a camera's white balance)
+	Grade(S, TEXT("WhiteTemp"), Kelvin);
+	Grade(S, TEXT("WhiteTint"), 0.0);
 }
 
 void FSunsetCityGraphics::SpawnLook(UWorld* World)

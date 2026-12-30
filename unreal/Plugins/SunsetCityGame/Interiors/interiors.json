@@ -18,6 +18,12 @@
     "glass"
    ]
   },
+  "atm": {
+   "id": "sc_atm",
+   "drop": [
+    "glass"
+   ]
+  },
   "bag_rail": {
    "id": "sc_gym_bagrail",
    "drop": [
@@ -48,8 +54,157 @@
     "glass"
    ]
   },
+  "barmchair": {
+   "id": "sc_barmchair",
+   "drop": [
+    "glass"
+   ]
+  },
   "barrel": {
    "id": "Barrel_01",
+   "drop": [
+    "glass"
+   ]
+  },
+  "batm": {
+   "id": "sc_batm",
+   "glow": {
+    "GLOW_cash": 80
+   },
+   "drop": [
+    "glass"
+   ]
+  },
+  "bbeams": {
+   "id": "sc_bbeams",
+   "drop": [
+    "glass"
+   ]
+  },
+  "bbench": {
+   "id": "sc_bbench",
+   "drop": [
+    "glass"
+   ]
+  },
+  "bbin": {
+   "id": "sc_bbin",
+   "drop": [
+    "glass"
+   ]
+  },
+  "bbust": {
+   "id": "sc_bbust",
+   "drop": [
+    "glass"
+   ]
+  },
+  "bcalc": {
+   "id": "sc_bcalc",
+   "drop": [
+    "glass"
+   ]
+  },
+  "bcalendar": {
+   "id": "sc_bcalendar",
+   "drop": [
+    "glass"
+   ]
+  },
+  "bcap_flat": {
+   "id": "sc_bcap_flat",
+   "drop": [
+    "glass"
+   ]
+  },
+  "bcapital": {
+   "id": "sc_bcapital",
+   "drop": [
+    "glass"
+   ]
+  },
+  "bcarpet": {
+   "id": "sc_bcarpet",
+   "drop": [
+    "glass"
+   ]
+  },
+  "bchair_captain": {
+   "id": "sc_bchair_captain",
+   "drop": [
+    "glass"
+   ]
+  },
+  "bchair_exec": {
+   "id": "sc_bchair_exec",
+   "drop": [
+    "glass"
+   ]
+  },
+  "bclock": {
+   "id": "sc_bclock",
+   "drop": [
+    "glass"
+   ]
+  },
+  "bcoffer_a": {
+   "id": "sc_bcoffer_a",
+   "drop": [
+    "glass"
+   ]
+  },
+  "bcoffer_b": {
+   "id": "sc_bcoffer_b",
+   "drop": [
+    "glass"
+   ]
+  },
+  "bcoffer_c": {
+   "id": "sc_bcoffer_c",
+   "drop": [
+    "glass"
+   ]
+  },
+  "bcoffer_d": {
+   "id": "sc_bcoffer_d",
+   "drop": [
+    "glass"
+   ]
+  },
+  "bcolumn": {
+   "id": "sc_bcolumn",
+   "drop": [
+    "glass"
+   ]
+  },
+  "bcooler": {
+   "id": "sc_bcooler",
+   "drop": [
+    "glass"
+   ]
+  },
+  "bcornice": {
+   "id": "sc_bcornice",
+   "drop": [
+    "glass"
+   ]
+  },
+  "bcounter": {
+   "id": "sc_bcounter",
+   "glow": {
+    "GLOW_number": 260,
+    "GLOW_lamp": 700
+   },
+   "drop": [
+    "glass"
+   ]
+  },
+  "bcounter_glass": {
+   "id": "sc_bcounter_glass",
+   "clear": true
+  },
+  "bdesk": {
+   "id": "sc_bdesk",
    "drop": [
     "glass"
    ]
@@ -84,14 +239,95 @@
     "glass"
    ]
   },
+  "bfiles": {
+   "id": "sc_bfiles",
+   "drop": [
+    "glass"
+   ]
+  },
+  "bfiles_open": {
+   "id": "sc_bfiles_open",
+   "drop": [
+    "glass"
+   ]
+  },
+  "bfloor": {
+   "id": "sc_bfloor",
+   "drop": [
+    "glass"
+   ]
+  },
   "bin": {
    "id": "metal_trash_can",
    "drop": [
     "glass"
    ]
   },
+  "binsured": {
+   "id": "sc_binsured",
+   "drop": [
+    "glass"
+   ]
+  },
+  "bkeys": {
+   "id": "sc_bkeys",
+   "drop": [
+    "glass"
+   ]
+  },
+  "blamp_desk": {
+   "id": "sc_blamp_desk",
+   "drop": [
+    "glass"
+   ]
+  },
   "bleach": {
    "id": "bleach_bottle",
+   "drop": [
+    "glass"
+   ]
+  },
+  "bleaflets": {
+   "id": "sc_bleaflets",
+   "drop": [
+    "glass"
+   ]
+  },
+  "bmags": {
+   "id": "sc_bmags",
+   "drop": [
+    "glass"
+   ]
+  },
+  "bmedal": {
+   "id": "sc_bmedal",
+   "drop": [
+    "glass"
+   ]
+  },
+  "bmonitor": {
+   "id": "sc_bmonitor",
+   "glow": {
+    "GLOW_screen": 120
+   },
+   "drop": [
+    "glass"
+   ]
+  },
+  "bnext": {
+   "id": "sc_bnext",
+   "drop": [
+    "glass"
+   ]
+  },
+  "bnotes": {
+   "id": "sc_bnotes",
+   "drop": [
+    "glass"
+   ]
+  },
+  "bnotice": {
+   "id": "sc_bnotice",
    "drop": [
     "glass"
    ]
@@ -146,6 +382,132 @@
     "glass"
    ]
   },
+  "bpalm": {
+   "id": "sc_bpalm",
+   "drop": [
+    "glass"
+   ]
+  },
+  "bpendant": {
+   "id": "sc_bpendant",
+   "glow": {
+    "GLOW_alabaster": 140
+   },
+   "drop": [
+    "glass"
+   ]
+  },
+  "bpens": {
+   "id": "sc_bpens",
+   "drop": [
+    "glass"
+   ]
+  },
+  "bplant_white": {
+   "id": "sc_bplant_white",
+   "drop": [
+    "glass"
+   ]
+  },
+  "bplanter": {
+   "id": "sc_bplanter",
+   "drop": [
+    "glass"
+   ]
+  },
+  "bposter_car": {
+   "id": "sc_bposter_car",
+   "drop": [
+    "glass"
+   ]
+  },
+  "bposter_home": {
+   "id": "sc_bposter_home",
+   "drop": [
+    "glass"
+   ]
+  },
+  "bposter_light": {
+   "id": "sc_bposter_light",
+   "drop": [
+    "glass"
+   ]
+  },
+  "bprinter": {
+   "id": "sc_bprinter",
+   "drop": [
+    "glass"
+   ]
+  },
+  "bqueue": {
+   "id": "sc_bqueue",
+   "drop": [
+    "glass"
+   ]
+  },
+  "brates": {
+   "id": "sc_brates",
+   "drop": [
+    "glass"
+   ]
+  },
+  "brosette": {
+   "id": "sc_brosette",
+   "drop": [
+    "glass"
+   ]
+  },
+  "brunner": {
+   "id": "sc_brunner",
+   "drop": [
+    "glass"
+   ]
+  },
+  "bsconce": {
+   "id": "sc_bsconce",
+   "glow": {
+    "GLOW_cloth": 110
+   },
+   "drop": [
+    "glass"
+   ]
+  },
+  "bshredder": {
+   "id": "sc_bshredder",
+   "drop": [
+    "glass"
+   ]
+  },
+  "bsofa": {
+   "id": "sc_bsofa",
+   "drop": [
+    "glass"
+   ]
+  },
+  "bstamps": {
+   "id": "sc_bstamps",
+   "drop": [
+    "glass"
+   ]
+  },
+  "btable": {
+   "id": "sc_btable",
+   "drop": [
+    "glass"
+   ]
+  },
+  "btray": {
+   "id": "sc_btray",
+   "drop": [
+    "glass"
+   ]
+  },
+  "btray_clear": {
+   "id": "sc_btray_clear",
+   "drop": [
+    "glass"
+   ]
+  },
   "buns": {
    "id": "hamburger_buns",
    "drop": [
@@ -154,6 +516,48 @@
   },
   "bust": {
    "id": "marble_bust_01",
+   "drop": [
+    "glass"
+   ]
+  },
+  "bvault": {
+   "id": "sc_bvault",
+   "drop": [
+    "glass"
+   ]
+  },
+  "bvaultdoor": {
+   "id": "sc_bvaultdoor",
+   "drop": [
+    "glass"
+   ]
+  },
+  "bwall_back": {
+   "id": "sc_bwall_back",
+   "drop": [
+    "glass"
+   ]
+  },
+  "bwall_front": {
+   "id": "sc_bwall_front",
+   "drop": [
+    "glass"
+   ]
+  },
+  "bwall_left": {
+   "id": "sc_bwall_left",
+   "drop": [
+    "glass"
+   ]
+  },
+  "bwall_right": {
+   "id": "sc_bwall_right",
+   "drop": [
+    "glass"
+   ]
+  },
+  "bwrite": {
+   "id": "sc_bwrite",
    "drop": [
     "glass"
    ]
@@ -357,6 +761,39 @@
     "glass"
    ]
   },
+  "fdata": {
+   "id": "sc_fdata",
+   "drop": [
+    "glass"
+   ]
+  },
+  "fdome": {
+   "id": "sc_fdome",
+   "drop": [
+    "glass"
+   ]
+  },
+  "femergency": {
+   "id": "sc_femergency",
+   "drop": [
+    "glass"
+   ]
+  },
+  "fexit": {
+   "id": "sc_fexit",
+   "glow": {
+    "GLOW_ft_exit": 150
+   },
+   "drop": [
+    "glass"
+   ]
+  },
+  "fgrille_b": {
+   "id": "sc_fgrille_b",
+   "drop": [
+    "glass"
+   ]
+  },
   "fire_alarm": {
    "id": "fire_alarm",
    "drop": [
@@ -372,6 +809,60 @@
   "fizz": {
    "id": "wine_bottles_01",
    "node": "champagne"
+  },
+  "fkeypad": {
+   "id": "sc_fkeypad",
+   "drop": [
+    "glass"
+   ]
+  },
+  "fpull": {
+   "id": "sc_fpull",
+   "drop": [
+    "glass"
+   ]
+  },
+  "fsmoke": {
+   "id": "sc_fsmoke",
+   "drop": [
+    "glass"
+   ]
+  },
+  "fsocket": {
+   "id": "sc_fsocket",
+   "drop": [
+    "glass"
+   ]
+  },
+  "fspeaker": {
+   "id": "sc_fspeaker",
+   "drop": [
+    "glass"
+   ]
+  },
+  "fsprinkler": {
+   "id": "sc_fsprinkler",
+   "drop": [
+    "glass"
+   ]
+  },
+  "fstrobe": {
+   "id": "sc_fstrobe",
+   "drop": [
+    "glass"
+   ]
+  },
+  "fswitch": {
+   "id": "sc_fswitch",
+   "drop": [
+    "glass"
+   ]
+  },
+  "ftherm": {
+   "id": "sc_ftherm",
+   "drop": [
+    "glass"
+   ]
   },
   "generator": {
    "id": "portable_generator",
@@ -459,6 +950,12 @@
   },
   "jerrycan": {
    "id": "metal_jerrycan",
+   "drop": [
+    "glass"
+   ]
+  },
+  "jplinth": {
+   "id": "sc_jplinth",
    "drop": [
     "glass"
    ]
@@ -659,6 +1156,12 @@
   },
   "pillows": {
    "id": "throw_pillows_01",
+   "drop": [
+    "glass"
+   ]
+  },
+  "pinpad": {
+   "id": "sc_pinpad",
    "drop": [
     "glass"
    ]
@@ -1085,14 +1588,18 @@
   "adobe_pale": {"maps":{"diff":"surfaces/white_stucco/white_stucco_diff_2k.jpg","nor":"surfaces/white_stucco/white_stucco_nor_gl_2k.jpg","arm":"surfaces/white_stucco/white_stucco_arm_2k.jpg"},"size":2.4,"color":[0.95,0.78,0.58]},
   "asphalt": {"maps":{"diff":"surfaces/asphalt_02/asphalt_02_diff_2k.jpg","nor":"surfaces/asphalt_02/asphalt_02_nor_gl_2k.jpg","arm":"surfaces/asphalt_02/asphalt_02_arm_2k.jpg"},"size":4,"color":[0.62,0.63,0.68]},
   "asphalt_old": {"maps":{"diff":"surfaces/asphalt_02/asphalt_02_diff_2k.jpg","nor":"surfaces/asphalt_02/asphalt_02_nor_gl_2k.jpg","arm":"surfaces/asphalt_02/asphalt_02_arm_2k.jpg"},"size":4},
+  "bark": {"maps":{},"size":2,"color":[0.16,0.095,0.055],"rough":0.95,"metal":0,"detail":"grain","detail_tile":9,"detail_bump":0.8},
   "bark_palm": {"maps":{"diff":"surfaces/palm_bark/palm_bark_diff_1k.jpg","nor":"surfaces/palm_bark/palm_bark_nor_gl_1k.jpg","arm":"surfaces/palm_bark/palm_bark_arm_1k.jpg"},"size":1.2},
   "black_gloss": {"maps":{},"size":2,"color":[0.012,0.012,0.014],"rough":0.12,"metal":0},
   "black_matte": {"maps":{},"size":2,"color":[0.03,0.03,0.03],"rough":0.7,"metal":0},
+  "blind_green": {"maps":{"diff":"surfaces/sc_fabric061/sc_fabric061_diff_2k.jpg","nor":"surfaces/sc_fabric061/sc_fabric061_nor_gl_2k.jpg","arm":"surfaces/sc_fabric061/sc_fabric061_arm_2k.jpg"},"size":0.42,"color":[0.075,0.14,0.1],"rough":0.9,"marks":0.05,"dust":0.15},
   "boards": {"maps":{"diff":"surfaces/weathered_planks/weathered_planks_diff_1k.jpg","nor":"surfaces/weathered_planks/weathered_planks_nor_gl_1k.jpg","arm":"surfaces/weathered_planks/weathered_planks_arm_1k.jpg"},"size":2.4,"lift":2.4},
   "brass": {"maps":{},"size":2,"color":[0.74,0.53,0.24],"rough":0.26,"metal":1,"detail":"brushed","detail_bump":0.12,"marks":0.4},
+  "brass_worn": {"maps":{},"size":2,"color":[0.62,0.43,0.19],"rough":0.34,"metal":1,"detail":"brushed","detail_bump":0.12,"marks":0.6,"dust":0.05,"wear":0.4},
   "brick": {"maps":{"diff":"surfaces/brick_wall_001/brick_wall_001_diff_2k.jpg","nor":"surfaces/brick_wall_001/brick_wall_001_nor_gl_2k.jpg","arm":"surfaces/brick_wall_001/brick_wall_001_arm_2k.jpg"},"size":3},
+  "bronze": {"maps":{},"size":2,"color":[0.4,0.255,0.125],"rough":0.36,"metal":1,"detail":"brushed","detail_bump":0.1,"marks":0.45,"wear":0.3},
+  "bronze_dark": {"maps":{},"size":2,"color":[0.105,0.075,0.05],"rough":0.48,"metal":0.85,"detail":"grain","detail_bump":0.15,"marks":0.45,"dust":0.12,"wear":0.35},
   "cactus": {"maps":{},"size":2,"color":[0.1,0.135,0.062],"rough":0.75,"metal":0,"double":true},
-  "canvas": {"maps":{"diff":"surfaces/cotton_jersey/cotton_jersey_diff_1k.jpg","nor":"surfaces/cotton_jersey/cotton_jersey_nor_gl_1k.jpg","arm":"surfaces/cotton_jersey/cotton_jersey_arm_1k.jpg"},"size":0.5,"color":[0.82,0.8,0.74]},
   "cash": {"maps":{},"size":2,"color":[0.22,0.36,0.2],"rough":0.8,"metal":0},
   "ceiling": {"maps":{"diff":"surfaces/white_stucco/white_stucco_diff_2k.jpg","nor":"surfaces/white_stucco/white_stucco_nor_gl_2k.jpg","arm":"surfaces/white_stucco/white_stucco_arm_2k.jpg"},"size":3,"color":[0.95,0.95,0.94]},
   "ceiling_dark": {"maps":{"diff":"surfaces/hangar_concrete_floor/hangar_concrete_floor_diff_2k.jpg","nor":"surfaces/hangar_concrete_floor/hangar_concrete_floor_nor_gl_2k.jpg","arm":"surfaces/hangar_concrete_floor/hangar_concrete_floor_arm_2k.jpg"},"size":3,"color":[0.32,0.32,0.34]},
@@ -1110,16 +1617,21 @@
   "deco_sky": {"maps":{"diff":"surfaces/white_stucco/white_stucco_diff_2k.jpg","nor":"surfaces/white_stucco/white_stucco_nor_gl_2k.jpg","arm":"surfaces/white_stucco/white_stucco_arm_2k.jpg"},"size":2,"color":[0.45,0.73,0.92]},
   "diamond": {"maps":{"diff":"surfaces/sc_diamondplate009/sc_diamondplate009_diff_2k.jpg","nor":"surfaces/sc_diamondplate009/sc_diamondplate009_nor_gl_2k.jpg","arm":"surfaces/sc_diamondplate009/sc_diamondplate009_arm_2k.jpg"},"size":0.9,"color":[0.92,0.94,0.97]},
   "door_wood": {"maps":{"diff":"surfaces/dark_paneled_wood/dark_paneled_wood_diff_1k.jpg","nor":"surfaces/dark_paneled_wood/dark_paneled_wood_nor_gl_1k.jpg","arm":"surfaces/dark_paneled_wood/dark_paneled_wood_arm_1k.jpg"},"size":1.4},
+  "earth": {"maps":{},"size":2,"color":[0.045,0.032,0.022],"rough":0.98,"metal":0,"detail":"grain","detail_tile":5,"detail_bump":1,"dust":0.1},
   "far_green": {"maps":{},"size":2,"color":[0.06,0.1,0.03],"rough":0.9,"metal":0},
   "fridge_white": {"maps":{},"size":2,"color":[0.8,0.8,0.78],"rough":0.3,"metal":0},
   "galvanised": {"maps":{},"size":2,"color":[0.55,0.57,0.58],"rough":0.42,"metal":1,"detail":"brushed","detail_bump":0.25,"marks":0.5,"dust":0.2},
   "gem_blue": {"maps":{},"size":2,"color":[0.02,0.07,0.5],"rough":0.05,"metal":0},
   "gem_green": {"maps":{},"size":2,"color":[0.01,0.35,0.12],"rough":0.05,"metal":0},
   "gem_red": {"maps":{},"size":2,"color":[0.5,0.01,0.04],"rough":0.05,"metal":0},
+  "gilt": {"maps":{},"size":2,"color":[0.8,0.57,0.26],"rough":0.42,"metal":1,"detail":"grain","detail_bump":0.2,"marks":0.25,"dust":0.2,"wear":0.4},
   "glass": {"maps":{},"size":2,"color":[0.75,0.85,0.84],"rough":0.03,"metal":0,"alpha":0.16},
+  "glass_clear": {"maps":{},"size":2,"color":[0.86,0.94,0.91],"rough":0.03,"metal":0,"alpha":0.09,"marks":0.3},
   "glass_dark": {"maps":{},"size":2,"color":[0.02,0.025,0.03],"rough":0.05,"metal":0},
+  "glow_led_red": {"maps":{},"size":2,"color":[1,0.06,0.03],"glow":260},
   "gold": {"maps":{},"size":2,"color":[0.95,0.68,0.26],"rough":0.18,"metal":1},
   "grass": {"maps":{"diff":"surfaces/leafy_grass/leafy_grass_diff_1k.jpg","nor":"surfaces/leafy_grass/leafy_grass_nor_gl_1k.jpg","arm":"surfaces/leafy_grass/leafy_grass_arm_1k.jpg"},"size":3,"color":[0.42,0.78,0.34]},
+  "grout": {"maps":{},"size":2,"color":[0.24,0.21,0.17],"rough":0.95,"metal":0,"detail":"grain","detail_tile":8,"detail_bump":0.6,"dust":0.3},
   "gym_brick": {"maps":{"diff":"surfaces/sc_bricks097/sc_bricks097_diff_2k.jpg","nor":"surfaces/sc_bricks097/sc_bricks097_nor_gl_2k.jpg","arm":"surfaces/sc_bricks097/sc_bricks097_arm_2k.jpg"},"size":2,"color":[0.86,0.84,0.84],"bump":1.1,"dust":0.12},
   "gym_brick_dado": {"maps":{"diff":"surfaces/sc_paintedbricks001/sc_paintedbricks001_diff_2k.jpg","nor":"surfaces/sc_paintedbricks001/sc_paintedbricks001_nor_gl_2k.jpg","arm":"surfaces/sc_paintedbricks001/sc_paintedbricks001_arm_2k.jpg"},"size":1.55,"color":[0.3,0.04,0.03],"marks":0.5},
   "gym_brick_white": {"maps":{"diff":"surfaces/sc_bricks060/sc_bricks060_diff_2k.jpg","nor":"surfaces/sc_bricks060/sc_bricks060_nor_gl_2k.jpg","arm":"surfaces/sc_bricks060/sc_bricks060_arm_2k.jpg"},"size":1.05,"color":[0.86,0.85,0.82]},
@@ -1136,9 +1648,15 @@
   "lamp_white": {"maps":{},"size":2,"color":[1,0.95,0.86],"rough":0.4,"metal":0,"glow":7000},
   "leather": {"maps":{"diff":"surfaces/brown_leather/brown_leather_diff_1k.jpg","nor":"surfaces/brown_leather/brown_leather_nor_gl_1k.jpg","arm":"surfaces/brown_leather/brown_leather_arm_1k.jpg"},"size":0.4},
   "leather_red": {"maps":{"diff":"surfaces/leather_red_02/leather_red_02_diff_1k.jpg","nor":"surfaces/leather_red_02/leather_red_02_nor_gl_1k.jpg","arm":"surfaces/leather_red_02/leather_red_02_arm_1k.jpg"},"size":0.6},
+  "leatherette_green": {"maps":{},"size":2,"color":[0.01,0.048,0.034],"rough":0.45,"metal":0,"detail":"leather","detail_tile":14,"detail_bump":0.35,"marks":0.2},
   "line_white": {"maps":{},"size":2,"color":[0.74,0.74,0.7],"rough":0.7,"metal":0},
   "line_yellow": {"maps":{},"size":2,"color":[0.8,0.48,0.03],"rough":0.7,"metal":0},
   "marble": {"maps":{"diff":"surfaces/marble_01/marble_01_diff_1k.jpg","nor":"surfaces/marble_01/marble_01_nor_gl_1k.jpg","arm":"surfaces/marble_01/marble_01_arm_1k.jpg"},"size":1.5},
+  "marble_black": {"maps":{"diff":"surfaces/sc_marble006/sc_marble006_diff_2k.jpg","nor":"surfaces/sc_marble006/sc_marble006_nor_gl_2k.jpg","arm":"surfaces/sc_marble006/sc_marble006_arm_2k.jpg"},"size":1.6,"rough":0.55,"marks":0.35},
+  "marble_brown": {"maps":{"diff":"surfaces/sc_marble008/sc_marble008_diff_2k.jpg","nor":"surfaces/sc_marble008/sc_marble008_nor_gl_2k.jpg","arm":"surfaces/sc_marble008/sc_marble008_arm_2k.jpg"},"size":1.7,"rough":0.42,"marks":0.35},
+  "marble_cream": {"maps":{"diff":"surfaces/sc_marble014/sc_marble014_diff_4k.jpg","nor":"surfaces/sc_marble014/sc_marble014_nor_gl_4k.jpg","arm":"surfaces/sc_marble014/sc_marble014_arm_4k.jpg"},"size":2.2,"rough":0.44,"marks":0.45,"dust":0.1},
+  "marble_verde": {"maps":{"diff":"surfaces/sc_marble009/sc_marble009_diff_4k.jpg","nor":"surfaces/sc_marble009/sc_marble009_nor_gl_4k.jpg","arm":"surfaces/sc_marble009/sc_marble009_arm_4k.jpg"},"size":1.9,"rough":0.4,"marks":0.4},
+  "marble_white": {"maps":{"diff":"surfaces/sc_marble021/sc_marble021_diff_2k.jpg","nor":"surfaces/sc_marble021/sc_marble021_nor_gl_2k.jpg","arm":"surfaces/sc_marble021/sc_marble021_arm_2k.jpg"},"size":1.8,"rough":0.6,"marks":0.35},
   "mat": {"maps":{"diff":"surfaces/poly_wool_herringbone/poly_wool_herringbone_diff_1k.jpg","nor":"surfaces/poly_wool_herringbone/poly_wool_herringbone_nor_gl_1k.jpg","arm":"surfaces/poly_wool_herringbone/poly_wool_herringbone_arm_1k.jpg"},"size":0.27,"color":[0.22,0.22,0.24]},
   "metal_blue": {"maps":{"diff":"surfaces/blue_metal_plate/blue_metal_plate_diff_1k.jpg","nor":"surfaces/blue_metal_plate/blue_metal_plate_nor_gl_1k.jpg","arm":"surfaces/blue_metal_plate/blue_metal_plate_arm_1k.jpg"},"size":2.5},
   "mirror": {"maps":{},"size":2,"color":[0.94,0.94,0.94],"rough":0.02,"metal":1},
@@ -1162,15 +1680,23 @@
   "parquet": {"maps":{"diff":"surfaces/herringbone_parquet/herringbone_parquet_diff_2k.jpg","nor":"surfaces/herringbone_parquet/herringbone_parquet_nor_gl_2k.jpg","arm":"surfaces/herringbone_parquet/herringbone_parquet_arm_2k.jpg"},"size":3.4},
   "pavement": {"maps":{"diff":"surfaces/concrete_pavement/concrete_pavement_diff_1k.jpg","nor":"surfaces/concrete_pavement/concrete_pavement_nor_gl_1k.jpg","arm":"surfaces/concrete_pavement/concrete_pavement_arm_1k.jpg"},"size":2.6,"color":[0.74,0.86,1],"lift":1.9},
   "paving": {"maps":{"diff":"surfaces/concrete_pavement/concrete_pavement_diff_1k.jpg","nor":"surfaces/concrete_pavement/concrete_pavement_nor_gl_1k.jpg","arm":"surfaces/concrete_pavement/concrete_pavement_arm_1k.jpg"},"size":3.4,"color":[1,0.88,0.9],"lift":1.9},
+  "pencil": {"maps":{},"size":2,"color":[0.62,0.38,0.06],"rough":0.38,"metal":0,"marks":0.3},
   "plaster_grey": {"maps":{"diff":"surfaces/plastered_wall_04/plastered_wall_04_diff_2k.jpg","nor":"surfaces/plastered_wall_04/plastered_wall_04_nor_gl_2k.jpg","arm":"surfaces/plastered_wall_04/plastered_wall_04_arm_2k.jpg"},"size":3.2},
+  "plaster_ivory": {"maps":{"diff":"surfaces/sc_paintedplaster017/sc_paintedplaster017_diff_2k.jpg","nor":"surfaces/sc_paintedplaster017/sc_paintedplaster017_nor_gl_2k.jpg","arm":"surfaces/sc_paintedplaster017/sc_paintedplaster017_arm_2k.jpg"},"size":2.5,"color":[0.98,0.93,0.83],"rough":1,"dust":0.15,"wear":0.12},
+  "plaster_sage": {"maps":{"diff":"surfaces/sc_paintedplaster017/sc_paintedplaster017_diff_2k.jpg","nor":"surfaces/sc_paintedplaster017/sc_paintedplaster017_nor_gl_2k.jpg","arm":"surfaces/sc_paintedplaster017/sc_paintedplaster017_arm_2k.jpg"},"size":2.5,"color":[0.36,0.42,0.38],"rough":1,"dust":0.12,"wear":0.15},
+  "plastic_blue": {"maps":{},"size":2,"color":[0.02,0.055,0.25],"rough":0.38,"metal":0,"detail":"grain","detail_tile":26,"detail_bump":0.15,"marks":0.3},
+  "plastic_dark": {"maps":{},"size":2,"color":[0.028,0.029,0.031],"rough":0.52,"metal":0,"detail":"grain","detail_tile":26,"detail_bump":0.25,"marks":0.3,"dust":0.12},
+  "plastic_red": {"maps":{},"size":2,"color":[0.42,0.022,0.02],"rough":0.42,"metal":0,"detail":"grain","detail_tile":26,"detail_bump":0.15,"marks":0.3},
+  "plastic_warm": {"maps":{},"size":2,"color":[0.5,0.48,0.43],"rough":0.5,"metal":0,"detail":"grain","detail_tile":26,"detail_bump":0.25,"marks":0.35,"dust":0.12,"wear":0.2},
+  "plastic_white": {"maps":{},"size":2,"color":[0.7,0.69,0.655],"rough":0.42,"metal":0,"detail":"grain","detail_tile":26,"detail_bump":0.12,"marks":0.35,"dust":0.1,"wear":0.1},
   "plywood": {"maps":{"diff":"surfaces/plywood/plywood_diff_1k.jpg","nor":"surfaces/plywood/plywood_nor_gl_1k.jpg","arm":"surfaces/plywood/plywood_arm_1k.jpg"},"size":1,"rough":0.8,"marks":0.4},
   "pool_water": {"maps":{},"size":2,"color":[0.03,0.36,0.42],"rough":0.05,"metal":0},
   "rock_far": {"maps":{"diff":"surfaces/rock_face_03/rock_face_03_diff_1k.jpg","nor":"surfaces/rock_face_03/rock_face_03_nor_gl_1k.jpg","arm":"surfaces/rock_face_03/rock_face_03_arm_1k.jpg"},"size":90,"color":[1,0.52,0.33]},
   "rock_grey": {"maps":{"diff":"surfaces/rock_face_03/rock_face_03_diff_1k.jpg","nor":"surfaces/rock_face_03/rock_face_03_nor_gl_1k.jpg","arm":"surfaces/rock_face_03/rock_face_03_arm_1k.jpg"},"size":3.5,"color":[0.95,0.92,0.86]},
   "rock_red": {"maps":{"diff":"surfaces/rock_face_03/rock_face_03_diff_1k.jpg","nor":"surfaces/rock_face_03/rock_face_03_nor_gl_1k.jpg","arm":"surfaces/rock_face_03/rock_face_03_arm_1k.jpg"},"size":6,"color":[1,0.56,0.36]},
   "roof_clay": {"maps":{"diff":"surfaces/clay_roof_tiles_02/clay_roof_tiles_02_diff_1k.jpg","nor":"surfaces/clay_roof_tiles_02/clay_roof_tiles_02_nor_gl_1k.jpg","arm":"surfaces/clay_roof_tiles_02/clay_roof_tiles_02_arm_1k.jpg"},"size":2.5},
-  "rope_red": {"maps":{},"size":2,"color":[0.5,0.03,0.03],"rough":0.8,"metal":0},
   "rubber_black": {"maps":{},"size":2,"color":[0.02,0.02,0.02],"rough":0.85,"metal":0},
+  "rubber_red": {"maps":{},"size":2,"color":[0.3,0.05,0.035],"rough":0.85,"metal":0,"detail":"grain","detail_tile":26,"detail_bump":0.3,"dust":0.1},
   "rug": {"maps":{"diff":"surfaces/poly_wool_herringbone/poly_wool_herringbone_diff_1k.jpg","nor":"surfaces/poly_wool_herringbone/poly_wool_herringbone_nor_gl_1k.jpg","arm":"surfaces/poly_wool_herringbone/poly_wool_herringbone_arm_1k.jpg"},"size":0.27},
   "sage": {"maps":{},"size":2,"color":[0.17,0.18,0.11],"rough":0.85,"metal":0,"double":true},
   "sand_dry": {"maps":{"diff":"surfaces/aerial_sand/aerial_sand_diff_2k.jpg","nor":"surfaces/aerial_sand/aerial_sand_nor_gl_2k.jpg","arm":"surfaces/aerial_sand/aerial_sand_arm_2k.jpg"},"size":11,"color":[0.9,1,0.9],"lift":1.7},
@@ -1181,8 +1707,9 @@
   "shutter": {"maps":{"diff":"surfaces/painted_metal_shutter/painted_metal_shutter_diff_1k.jpg","nor":"surfaces/painted_metal_shutter/painted_metal_shutter_nor_gl_1k.jpg","arm":"surfaces/painted_metal_shutter/painted_metal_shutter_arm_1k.jpg"},"size":2},
   "siding": {"maps":{"diff":"surfaces/weathered_plank_siding/weathered_plank_siding_diff_1k.jpg","nor":"surfaces/weathered_plank_siding/weathered_plank_siding_nor_gl_1k.jpg","arm":"surfaces/weathered_plank_siding/weathered_plank_siding_arm_1k.jpg"},"size":2.2,"lift":2.2},
   "silver": {"maps":{},"size":2,"color":[0.93,0.93,0.95],"rough":0.14,"metal":1},
-  "steel": {"maps":{},"size":2,"color":[0.62,0.63,0.65],"rough":0.32,"metal":1},
+  "steel": {"maps":{},"size":2,"color":[0.62,0.63,0.65],"rough":0.32,"metal":1,"detail":"brushed","detail_bump":0.08,"marks":0.35},
   "steel_beam": {"maps":{},"size":2,"color":[0.045,0.05,0.055],"rough":0.5,"metal":0,"detail":"grain","detail_bump":0.18,"marks":0.4,"dust":0.3},
+  "steel_dark": {"maps":{},"size":2,"color":[0.27,0.28,0.3],"rough":0.44,"metal":1,"detail":"brushed","detail_bump":0.18,"marks":0.6,"dust":0.12,"wear":0.35},
   "straw": {"maps":{},"size":2,"color":[0.46,0.34,0.15],"rough":0.85,"metal":0,"double":true},
   "stucco": {"maps":{"diff":"surfaces/white_stucco/white_stucco_diff_2k.jpg","nor":"surfaces/white_stucco/white_stucco_nor_gl_2k.jpg","arm":"surfaces/white_stucco/white_stucco_arm_2k.jpg"},"size":2},
   "stucco_navy": {"maps":{"diff":"surfaces/white_stucco/white_stucco_diff_2k.jpg","nor":"surfaces/white_stucco/white_stucco_nor_gl_2k.jpg","arm":"surfaces/white_stucco/white_stucco_arm_2k.jpg"},"size":2,"color":[0.16,0.2,0.3]},
@@ -1191,7 +1718,11 @@
   "tbar": {"maps":{},"size":2,"color":[0.82,0.82,0.8],"rough":0.4,"metal":0.3},
   "terrazzo": {"maps":{"diff":"surfaces/terrazzo_tiles/terrazzo_tiles_diff_2k.jpg","nor":"surfaces/terrazzo_tiles/terrazzo_tiles_nor_gl_2k.jpg","arm":"surfaces/terrazzo_tiles/terrazzo_tiles_arm_2k.jpg"},"size":2},
   "tiles_white": {"maps":{"diff":"surfaces/long_white_tiles/long_white_tiles_diff_1k.jpg","nor":"surfaces/long_white_tiles/long_white_tiles_nor_gl_1k.jpg","arm":"surfaces/long_white_tiles/long_white_tiles_arm_1k.jpg"},"size":1.27},
+  "travertine": {"maps":{"diff":"surfaces/sc_travertine009/sc_travertine009_diff_4k.jpg","nor":"surfaces/sc_travertine009/sc_travertine009_nor_gl_4k.jpg","arm":"surfaces/sc_travertine009/sc_travertine009_arm_4k.jpg"},"size":2.6,"rough":0.92,"marks":0.2,"dust":0.1,"wear":0.12},
+  "travertine_b": {"maps":{"diff":"surfaces/sc_travertine009/sc_travertine009_diff_4k.jpg","nor":"surfaces/sc_travertine009/sc_travertine009_nor_gl_4k.jpg","arm":"surfaces/sc_travertine009/sc_travertine009_arm_4k.jpg"},"size":2.6,"color":[0.9,0.89,0.87],"rough":0.95,"marks":0.2,"dust":0.12,"wear":0.12},
   "velvet": {"maps":{},"size":2,"color":[0.02,0.012,0.03],"rough":0.95,"metal":0},
+  "velvet_red": {"maps":{},"size":2,"color":[0.17,0.008,0.012],"rough":0.92,"metal":0,"detail":"grain","detail_tile":40,"detail_bump":0.3,"marks":0.05,"wear":0.25,"fuzz":2},
+  "walnut": {"maps":{"diff":"surfaces/black_walnut_veneer_02/black_walnut_veneer_02_diff_2k.jpg","nor":"surfaces/black_walnut_veneer_02/black_walnut_veneer_02_nor_gl_2k.jpg","arm":"surfaces/black_walnut_veneer_02/black_walnut_veneer_02_arm_2k.jpg"},"size":1,"color":[0.44,0.38,0.32],"rough":0.55,"marks":0.25},
   "wire": {"maps":{},"size":2,"color":[0.02,0.02,0.02],"rough":0.6,"metal":0,"double":true}
  },
  "marks": {"chalk":{"pic":"marks/sc_chalk.png","rough":0.9,"opacity":0.6},"grime_low":{"pic":"marks/sc_grime_low.png","rough":0.85,"opacity":0.8},"gym_mural":{"pic":"marks/sc_gym_mural.png","rough":0.62},"leak":{"pic":"marks/sc_leak_a.png","rough":0.8,"opacity":0.75},"leak_long":{"pic":"marks/sc_leak_b.png","rough":0.8,"opacity":0.7},"scuffs":{"pic":"marks/sc_scuffs.png","rough":0.6,"opacity":0.7},"scuffs_floor":{"pic":"marks/sc_scuffs_floor.png","rough":0.75,"opacity":0.6},"stain":{"pic":"marks/sc_stain.png","rough":0.35,"opacity":0.55}},
@@ -1224,7 +1755,7 @@
     {"t":"box","min":[-14,-170,217],"max":[-8,440,223],"s":"steel"}
    ],
    "floor": [
-    {"t":"box","min":[-20,-470,-20],"max":[1120,470,0],"s":"terrazzo"}
+    {"t":"box","min":[-20,-470,-24],"max":[1120,470,0],"s":"terrazzo"}
    ],
    "ceiling": [
     {"t":"box","min":[-20,-470,300],"max":[1120,470,320],"s":"ceiling"}
@@ -1523,7 +2054,7 @@
     {"t":"box","min":[762,402.2,174.8],"max":[938,405,175.1],"s":"paint_white"}
    ],
    "floor": [
-    {"t":"box","min":[-20,-420,-20],"max":[1020,420,0],"s":"parquet"}
+    {"t":"box","min":[-20,-420,-24],"max":[1020,420,0],"s":"parquet"}
    ],
    "ceiling": [
     {"t":"box","min":[-20,-420,270],"max":[1020,420,290],"s":"ceiling"}
@@ -1634,14 +2165,14 @@
     {"t":"box","min":[259,373,78],"max":[401,377,160],"s":"black_gloss"}
    ],
    "lights": [
-    {"t":"cyl","c":[180,110,269.4],"len":1.2,"r":6.5,"s":"paint_white","n":16},
-    {"t":"cyl","c":[180,300,269.4],"len":1.2,"r":6.5,"s":"paint_white","n":16},
-    {"t":"cyl","c":[460,110,269.4],"len":1.2,"r":6.5,"s":"paint_white","n":16},
-    {"t":"cyl","c":[460,310,269.4],"len":1.2,"r":6.5,"s":"paint_white","n":16},
-    {"t":"cyl","c":[210,-250,269.4],"len":1.2,"r":6.5,"s":"paint_white","n":16},
-    {"t":"cyl","c":[400,-250,269.4],"len":1.2,"r":6.5,"s":"paint_white","n":16},
-    {"t":"cyl","c":[800,-200,269.4],"len":1.2,"r":6.5,"s":"paint_white","n":16},
-    {"t":"cyl","c":[800,150,269.4],"len":1.2,"r":6.5,"s":"paint_white","n":16}
+    {"t":"cyl","c":[180,110,269.4],"len":1.2,"r":6.5,"s":"paint_white","n":24},
+    {"t":"cyl","c":[180,300,269.4],"len":1.2,"r":6.5,"s":"paint_white","n":24},
+    {"t":"cyl","c":[460,110,269.4],"len":1.2,"r":6.5,"s":"paint_white","n":24},
+    {"t":"cyl","c":[460,310,269.4],"len":1.2,"r":6.5,"s":"paint_white","n":24},
+    {"t":"cyl","c":[210,-250,269.4],"len":1.2,"r":6.5,"s":"paint_white","n":24},
+    {"t":"cyl","c":[400,-250,269.4],"len":1.2,"r":6.5,"s":"paint_white","n":24},
+    {"t":"cyl","c":[800,-200,269.4],"len":1.2,"r":6.5,"s":"paint_white","n":24},
+    {"t":"cyl","c":[800,150,269.4],"len":1.2,"r":6.5,"s":"paint_white","n":24}
    ],
    "wardrobe": [
     {"t":"box","min":[943,-390,0],"max":[1000,-150,8],"s":"black_matte"},
@@ -1689,7 +2220,7 @@
     {"t":"box","min":[1177,-564,300],"max":[1183,-558,395],"s":"steel_beam"}
    ],
    "floor": [
-    {"t":"box","min":[-20,-570,-20],"max":[1420,570,0],"s":"concrete"},
+    {"t":"box","min":[-20,-570,-24],"max":[1420,570,0],"s":"concrete"},
     {"t":"box","min":[0,-549.8,0],"max":[1400,-427.9,0.6],"s":"gym_floor","off":[0,0]},
     {"t":"box","min":[0,-427.6,0],"max":[1400,-305.7,0.6],"s":"gym_floor_b","off":[31.7,17.3]},
     {"t":"box","min":[0,-305.5,0],"max":[1400,-183.5,0.6],"s":"gym_floor","off":[63.4,34.6]},
@@ -1852,7 +2383,7 @@
     {"t":"box","min":[782,-364,270],"max":[788,-358,330],"s":"black_matte"}
    ],
    "floor": [
-    {"t":"box","min":[-20,-370,-20],"max":[1020,370,0],"s":"concrete"}
+    {"t":"box","min":[-20,-370,-24],"max":[1020,370,0],"s":"concrete"}
    ],
    "ceiling": [
     {"t":"box","min":[-20,-370,380],"max":[1020,370,400],"s":"ceiling_dark"}
@@ -1985,270 +2516,119 @@
   } },
   "bank": { "pieces": {
    "door": [
-    {"t":"box","min":[-20,-48,0],"max":[0,-46,212],"s":"paint_dark"},
-    {"t":"box","min":[-20,46,0],"max":[0,48,212],"s":"paint_dark"},
-    {"t":"box","min":[-20,-48,210],"max":[0,48,212],"s":"paint_dark"},
-    {"t":"box","min":[0,-55,0],"max":[1.8,-47,219],"s":"paint_dark"},
-    {"t":"box","min":[0,47,0],"max":[1.8,55,219],"s":"paint_dark"},
-    {"t":"box","min":[0,-55,211],"max":[1.8,55,219],"s":"paint_dark"}
+    {"t":"box","min":[-20,-48,0],"max":[0,-46,212],"s":"bronze_dark"},
+    {"t":"box","min":[-20,46,0],"max":[0,48,212],"s":"bronze_dark"},
+    {"t":"box","min":[-20,-48,210],"max":[0,48,212],"s":"bronze_dark"},
+    {"t":"box","min":[0,-55,0],"max":[1.8,-47,219],"s":"bronze_dark"},
+    {"t":"box","min":[0,47,0],"max":[1.8,55,219],"s":"bronze_dark"},
+    {"t":"box","min":[0,-55,211],"max":[1.8,55,219],"s":"bronze_dark"}
    ],
    "windows": [
-    {"t":"box","min":[-14,-500,70],"max":[-8,-495,380],"s":"paint_dark"},
-    {"t":"box","min":[-14,-145,70],"max":[-8,-140,380],"s":"paint_dark"},
-    {"t":"box","min":[-14,-500,70],"max":[-8,-140,75],"s":"paint_dark"},
-    {"t":"box","min":[-14,-500,375],"max":[-8,-140,380],"s":"paint_dark"},
-    {"t":"box","min":[-14,-413,70],"max":[-8,-407,380],"s":"paint_dark"},
-    {"t":"box","min":[-14,-323,70],"max":[-8,-317,380],"s":"paint_dark"},
-    {"t":"box","min":[-14,-233,70],"max":[-8,-227,380],"s":"paint_dark"},
-    {"t":"box","min":[-14,-500,297],"max":[-8,-140,303],"s":"paint_dark"},
-    {"t":"box","min":[-8,-505,67],"max":[4,-135,70],"s":"marble"},
-    {"t":"box","min":[-14,140,70],"max":[-8,145,380],"s":"paint_dark"},
-    {"t":"box","min":[-14,495,70],"max":[-8,500,380],"s":"paint_dark"},
-    {"t":"box","min":[-14,140,70],"max":[-8,500,75],"s":"paint_dark"},
-    {"t":"box","min":[-14,140,375],"max":[-8,500,380],"s":"paint_dark"},
-    {"t":"box","min":[-14,227,70],"max":[-8,233,380],"s":"paint_dark"},
-    {"t":"box","min":[-14,317,70],"max":[-8,323,380],"s":"paint_dark"},
-    {"t":"box","min":[-14,407,70],"max":[-8,413,380],"s":"paint_dark"},
-    {"t":"box","min":[-14,140,297],"max":[-8,500,303],"s":"paint_dark"},
-    {"t":"box","min":[-8,135,67],"max":[4,505,70],"s":"marble"},
-    {"t":"box","min":[415,-564,320],"max":[420,-558,420],"s":"paint_dark"},
-    {"t":"box","min":[200,-564,320],"max":[205,-558,420],"s":"paint_dark"},
-    {"t":"box","min":[200,-564,320],"max":[420,-558,325],"s":"paint_dark"},
-    {"t":"box","min":[200,-564,415],"max":[420,-558,420],"s":"paint_dark"},
-    {"t":"box","min":[307,-564,320],"max":[313,-558,420],"s":"paint_dark"},
-    {"t":"box","min":[200,558,320],"max":[205,564,420],"s":"paint_dark"},
-    {"t":"box","min":[415,558,320],"max":[420,564,420],"s":"paint_dark"},
-    {"t":"box","min":[200,558,320],"max":[420,564,325],"s":"paint_dark"},
-    {"t":"box","min":[200,558,415],"max":[420,564,420],"s":"paint_dark"},
-    {"t":"box","min":[307,558,320],"max":[313,564,420],"s":"paint_dark"},
-    {"t":"box","min":[735,-564,320],"max":[740,-558,420],"s":"paint_dark"},
-    {"t":"box","min":[520,-564,320],"max":[525,-558,420],"s":"paint_dark"},
-    {"t":"box","min":[520,-564,320],"max":[740,-558,325],"s":"paint_dark"},
-    {"t":"box","min":[520,-564,415],"max":[740,-558,420],"s":"paint_dark"},
-    {"t":"box","min":[627,-564,320],"max":[633,-558,420],"s":"paint_dark"},
-    {"t":"box","min":[520,558,320],"max":[525,564,420],"s":"paint_dark"},
-    {"t":"box","min":[735,558,320],"max":[740,564,420],"s":"paint_dark"},
-    {"t":"box","min":[520,558,320],"max":[740,564,325],"s":"paint_dark"},
-    {"t":"box","min":[520,558,415],"max":[740,564,420],"s":"paint_dark"},
-    {"t":"box","min":[627,558,320],"max":[633,564,420],"s":"paint_dark"}
+    {"t":"box","min":[-14,-500,70],"max":[-8,-495,380],"s":"bronze_dark"},
+    {"t":"box","min":[-14,-145,70],"max":[-8,-140,380],"s":"bronze_dark"},
+    {"t":"box","min":[-14,-500,70],"max":[-8,-140,75],"s":"bronze_dark"},
+    {"t":"box","min":[-14,-500,375],"max":[-8,-140,380],"s":"bronze_dark"},
+    {"t":"box","min":[-14,-413,70],"max":[-8,-407,380],"s":"bronze_dark"},
+    {"t":"box","min":[-14,-323,70],"max":[-8,-317,380],"s":"bronze_dark"},
+    {"t":"box","min":[-14,-233,70],"max":[-8,-227,380],"s":"bronze_dark"},
+    {"t":"box","min":[-14,-500,297],"max":[-8,-140,303],"s":"bronze_dark"},
+    {"t":"box","min":[-14,140,70],"max":[-8,145,380],"s":"bronze_dark"},
+    {"t":"box","min":[-14,495,70],"max":[-8,500,380],"s":"bronze_dark"},
+    {"t":"box","min":[-14,140,70],"max":[-8,500,75],"s":"bronze_dark"},
+    {"t":"box","min":[-14,140,375],"max":[-8,500,380],"s":"bronze_dark"},
+    {"t":"box","min":[-14,227,70],"max":[-8,233,380],"s":"bronze_dark"},
+    {"t":"box","min":[-14,317,70],"max":[-8,323,380],"s":"bronze_dark"},
+    {"t":"box","min":[-14,407,70],"max":[-8,413,380],"s":"bronze_dark"},
+    {"t":"box","min":[-14,140,297],"max":[-8,500,303],"s":"bronze_dark"},
+    {"t":"box","min":[415,-564,320],"max":[420,-558,420],"s":"bronze_dark"},
+    {"t":"box","min":[200,-564,320],"max":[205,-558,420],"s":"bronze_dark"},
+    {"t":"box","min":[200,-564,320],"max":[420,-558,325],"s":"bronze_dark"},
+    {"t":"box","min":[200,-564,415],"max":[420,-558,420],"s":"bronze_dark"},
+    {"t":"box","min":[307,-564,320],"max":[313,-558,420],"s":"bronze_dark"},
+    {"t":"box","min":[200,558,320],"max":[205,564,420],"s":"bronze_dark"},
+    {"t":"box","min":[415,558,320],"max":[420,564,420],"s":"bronze_dark"},
+    {"t":"box","min":[200,558,320],"max":[420,564,325],"s":"bronze_dark"},
+    {"t":"box","min":[200,558,415],"max":[420,564,420],"s":"bronze_dark"},
+    {"t":"box","min":[307,558,320],"max":[313,564,420],"s":"bronze_dark"},
+    {"t":"box","min":[735,-564,320],"max":[740,-558,420],"s":"bronze_dark"},
+    {"t":"box","min":[520,-564,320],"max":[525,-558,420],"s":"bronze_dark"},
+    {"t":"box","min":[520,-564,320],"max":[740,-558,325],"s":"bronze_dark"},
+    {"t":"box","min":[520,-564,415],"max":[740,-558,420],"s":"bronze_dark"},
+    {"t":"box","min":[627,-564,320],"max":[633,-558,420],"s":"bronze_dark"},
+    {"t":"box","min":[520,558,320],"max":[525,564,420],"s":"bronze_dark"},
+    {"t":"box","min":[735,558,320],"max":[740,564,420],"s":"bronze_dark"},
+    {"t":"box","min":[520,558,320],"max":[740,564,325],"s":"bronze_dark"},
+    {"t":"box","min":[520,558,415],"max":[740,564,420],"s":"bronze_dark"},
+    {"t":"box","min":[627,558,320],"max":[633,564,420],"s":"bronze_dark"}
    ],
    "floor": [
-    {"t":"box","min":[-20,-570,-20],"max":[1320,570,0],"s":"marble"}
+    {"t":"box","min":[-20,-570,-24],"max":[1320,570,-2.1],"s":"grout"}
    ],
    "ceiling": [
-    {"t":"box","min":[-20,-570,460],"max":[1320,570,480],"s":"ceiling"}
+    {"t":"box","min":[-20,-570,460],"max":[1320,570,480],"s":"plaster_ivory"}
    ],
    "wall_front": [
-    {"t":"box","min":[-20,-570,0],"max":[0,-500,460],"s":"stucco_warm"},
-    {"t":"box","min":[-20,-500,0],"max":[0,-140,70],"s":"stucco_warm"},
-    {"t":"box","min":[-20,-500,380],"max":[0,-140,460],"s":"stucco_warm"},
-    {"t":"box","min":[-20,-140,0],"max":[0,-50,460],"s":"stucco_warm"},
-    {"t":"box","min":[-20,-50,214],"max":[0,50,460],"s":"stucco_warm"},
-    {"t":"box","min":[-20,50,0],"max":[0,140,460],"s":"stucco_warm"},
-    {"t":"box","min":[-20,140,0],"max":[0,500,70],"s":"stucco_warm"},
-    {"t":"box","min":[-20,140,380],"max":[0,500,460],"s":"stucco_warm"},
-    {"t":"box","min":[-20,500,0],"max":[0,570,460],"s":"stucco_warm"}
+    {"t":"box","min":[-20,-570,0],"max":[0,-500,460],"s":"grout"},
+    {"t":"box","min":[-20,-500,0],"max":[0,-140,70],"s":"grout"},
+    {"t":"box","min":[-20,-500,380],"max":[0,-140,460],"s":"grout"},
+    {"t":"box","min":[-20,-140,0],"max":[0,-50,460],"s":"grout"},
+    {"t":"box","min":[-20,-50,214],"max":[0,50,460],"s":"grout"},
+    {"t":"box","min":[-20,50,0],"max":[0,140,460],"s":"grout"},
+    {"t":"box","min":[-20,140,0],"max":[0,500,70],"s":"grout"},
+    {"t":"box","min":[-20,140,380],"max":[0,500,460],"s":"grout"},
+    {"t":"box","min":[-20,500,0],"max":[0,570,460],"s":"grout"}
    ],
    "wall_back": [
-    {"t":"box","min":[1300,-570,0],"max":[1320,570,460],"s":"stucco_warm"}
+    {"t":"box","min":[1300,-570,0],"max":[1320,-150,460],"s":"grout"},
+    {"t":"box","min":[1300,-150,290],"max":[1320,150,460],"s":"grout"},
+    {"t":"box","min":[1300,150,0],"max":[1320,570,460],"s":"grout"}
    ],
    "wall_left": [
-    {"t":"box","min":[0,-570,0],"max":[200,-550,460],"s":"stucco_warm"},
-    {"t":"box","min":[200,-570,0],"max":[420,-550,320],"s":"stucco_warm"},
-    {"t":"box","min":[200,-570,420],"max":[420,-550,460],"s":"stucco_warm"},
-    {"t":"box","min":[420,-570,0],"max":[520,-550,460],"s":"stucco_warm"},
-    {"t":"box","min":[520,-570,0],"max":[740,-550,320],"s":"stucco_warm"},
-    {"t":"box","min":[520,-570,420],"max":[740,-550,460],"s":"stucco_warm"},
-    {"t":"box","min":[740,-570,0],"max":[1300,-550,460],"s":"stucco_warm"}
+    {"t":"box","min":[0,-570,0],"max":[200,-550,460],"s":"grout"},
+    {"t":"box","min":[200,-570,0],"max":[420,-550,320],"s":"grout"},
+    {"t":"box","min":[200,-570,420],"max":[420,-550,460],"s":"grout"},
+    {"t":"box","min":[420,-570,0],"max":[520,-550,460],"s":"grout"},
+    {"t":"box","min":[520,-570,0],"max":[740,-550,320],"s":"grout"},
+    {"t":"box","min":[520,-570,420],"max":[740,-550,460],"s":"grout"},
+    {"t":"box","min":[740,-570,0],"max":[1300,-550,460],"s":"grout"}
    ],
    "wall_right": [
-    {"t":"box","min":[0,550,0],"max":[200,570,460],"s":"stucco_warm"},
-    {"t":"box","min":[200,550,0],"max":[420,570,320],"s":"stucco_warm"},
-    {"t":"box","min":[200,550,420],"max":[420,570,460],"s":"stucco_warm"},
-    {"t":"box","min":[420,550,0],"max":[520,570,460],"s":"stucco_warm"},
-    {"t":"box","min":[520,550,0],"max":[740,570,320],"s":"stucco_warm"},
-    {"t":"box","min":[520,550,420],"max":[740,570,460],"s":"stucco_warm"},
-    {"t":"box","min":[740,550,0],"max":[1300,570,460],"s":"stucco_warm"}
-   ],
-   "wainscot": [
-    {"t":"box","min":[0,-550,0],"max":[1300,-547.8,12],"s":"black_matte"},
-    {"t":"box","min":[0,-550,12],"max":[1300,-548.4,118],"s":"panels"},
-    {"t":"box","min":[0,-550,118],"max":[1300,-546.5,124],"s":"door_wood"},
-    {"t":"box","min":[0,547.8,0],"max":[1300,550,12],"s":"black_matte"},
-    {"t":"box","min":[0,548.4,12],"max":[1300,550,118],"s":"panels"},
-    {"t":"box","min":[0,546.5,118],"max":[1300,550,124],"s":"door_wood"},
-    {"t":"box","min":[1297.8,160,0],"max":[1300,550,12],"s":"black_matte"},
-    {"t":"box","min":[1298.4,160,12],"max":[1300,550,118],"s":"panels"},
-    {"t":"box","min":[1296.5,160,118],"max":[1300,550,124],"s":"door_wood"},
-    {"t":"box","min":[1297.8,-550,0],"max":[1300,-160,12],"s":"black_matte"},
-    {"t":"box","min":[1298.4,-550,12],"max":[1300,-160,118],"s":"panels"},
-    {"t":"box","min":[1296.5,-550,118],"max":[1300,-160,124],"s":"door_wood"}
-   ],
-   "coffers": [
-    {"t":"box","min":[123,-550,432],"max":[147,550,460],"s":"paint_white"},
-    {"t":"box","min":[318,-550,432],"max":[342,550,460],"s":"paint_white"},
-    {"t":"box","min":[513,-550,432],"max":[537,550,460],"s":"paint_white"},
-    {"t":"box","min":[708,-550,432],"max":[732,550,460],"s":"paint_white"},
-    {"t":"box","min":[903,-550,432],"max":[927,550,460],"s":"paint_white"},
-    {"t":"box","min":[1098,-550,432],"max":[1122,550,460],"s":"paint_white"},
-    {"t":"box","min":[0,-342,432],"max":[1300,-318,460],"s":"paint_white"},
-    {"t":"box","min":[0,-122,432],"max":[1300,-98,460],"s":"paint_white"},
-    {"t":"box","min":[0,98,432],"max":[1300,122,460],"s":"paint_white"},
-    {"t":"box","min":[0,318,432],"max":[1300,342,460],"s":"paint_white"},
-    {"t":"box","min":[0,-550,426],"max":[1300,-534,460],"s":"paint_white"},
-    {"t":"box","min":[0,534,426],"max":[1300,550,460],"s":"paint_white"},
-    {"t":"box","min":[1284,-550,426],"max":[1300,550,460],"s":"paint_white"},
-    {"t":"box","min":[0,-550,426],"max":[16,550,460],"s":"paint_white"}
-   ],
-   "columns": [
-    {"t":"box","min":[288,-372,0],"max":[372,-288,18],"s":"marble"},
-    {"t":"cyl","c":[330,-330,22],"len":8,"r":37,"s":"marble","n":32},
-    {"t":"cyl","c":[330,-330,221],"len":390,"r":30,"s":"marble","n":32},
-    {"t":"cyl","c":[330,-330,420],"len":8,"r":35,"s":"marble","n":32},
-    {"t":"box","min":[290,-370,424],"max":[370,-290,432],"s":"paint_white"},
-    {"t":"box","min":[288,288,0],"max":[372,372,18],"s":"marble"},
-    {"t":"cyl","c":[330,330,22],"len":8,"r":37,"s":"marble","n":32},
-    {"t":"cyl","c":[330,330,221],"len":390,"r":30,"s":"marble","n":32},
-    {"t":"cyl","c":[330,330,420],"len":8,"r":35,"s":"marble","n":32},
-    {"t":"box","min":[290,290,424],"max":[370,370,432],"s":"paint_white"},
-    {"t":"box","min":[678,-372,0],"max":[762,-288,18],"s":"marble"},
-    {"t":"cyl","c":[720,-330,22],"len":8,"r":37,"s":"marble","n":32},
-    {"t":"cyl","c":[720,-330,221],"len":390,"r":30,"s":"marble","n":32},
-    {"t":"cyl","c":[720,-330,420],"len":8,"r":35,"s":"marble","n":32},
-    {"t":"box","min":[680,-370,424],"max":[760,-290,432],"s":"paint_white"},
-    {"t":"box","min":[678,288,0],"max":[762,372,18],"s":"marble"},
-    {"t":"cyl","c":[720,330,22],"len":8,"r":37,"s":"marble","n":32},
-    {"t":"cyl","c":[720,330,221],"len":390,"r":30,"s":"marble","n":32},
-    {"t":"cyl","c":[720,330,420],"len":8,"r":35,"s":"marble","n":32},
-    {"t":"box","min":[680,290,424],"max":[760,370,432],"s":"paint_white"}
-   ],
-   "floor_bits": [
-    {"t":"box","min":[130,-100,0],"max":[640,100,1],"s":"rug"},
-    {"t":"box","min":[4,-80,0],"max":[124,80,1.2],"s":"mat"}
-   ],
-   "counter": [
-    {"t":"box","min":[933,-550,0],"max":[1005,550,10],"s":"black_matte"},
-    {"t":"box","min":[930,-550,10],"max":[1005,550,100],"s":"panels"},
-    {"t":"box","min":[925,-550,100],"max":[1010,550,105],"s":"marble"},
-    {"t":"box","min":[928,-497,14],"max":[930,-493,96],"s":"door_wood"},
-    {"t":"box","min":[928,-387,14],"max":[930,-383,96],"s":"door_wood"},
-    {"t":"box","min":[928,-277,14],"max":[930,-273,96],"s":"door_wood"},
-    {"t":"box","min":[928,-167,14],"max":[930,-163,96],"s":"door_wood"},
-    {"t":"box","min":[928,-57,14],"max":[930,-53,96],"s":"door_wood"},
-    {"t":"box","min":[928,53,14],"max":[930,57,96],"s":"door_wood"},
-    {"t":"box","min":[928,163,14],"max":[930,167,96],"s":"door_wood"},
-    {"t":"box","min":[928,273,14],"max":[930,277,96],"s":"door_wood"},
-    {"t":"box","min":[928,383,14],"max":[930,387,96],"s":"door_wood"},
-    {"t":"box","min":[928,493,14],"max":[930,497,96],"s":"door_wood"},
-    {"t":"box","min":[940,-550,105],"max":[955,-375,250],"s":"panels"},
-    {"t":"box","min":[940,-225,105],"max":[955,-75,250],"s":"panels"},
-    {"t":"box","min":[940,75,105],"max":[955,225,250],"s":"panels"},
-    {"t":"box","min":[940,375,105],"max":[955,550,250],"s":"panels"},
-    {"t":"box","min":[937,-377.5,105],"max":[958,-372.5,250],"s":"steel"},
-    {"t":"box","min":[937,-227.5,105],"max":[958,-222.5,250],"s":"steel"},
-    {"t":"box","min":[922,-332,104],"max":[960,-268,105.6],"s":"steel"},
-    {"t":"box","min":[946,-373,112],"max":[949,-227,250],"s":"canvas"},
-    {"t":"box","min":[937,-77.5,105],"max":[958,-72.5,250],"s":"steel"},
-    {"t":"box","min":[937,72.5,105],"max":[958,77.5,250],"s":"steel"},
-    {"t":"box","min":[922,-32,104],"max":[960,32,105.6],"s":"steel"},
-    {"t":"box","min":[937,222.5,105],"max":[958,227.5,250],"s":"steel"},
-    {"t":"box","min":[937,372.5,105],"max":[958,377.5,250],"s":"steel"},
-    {"t":"box","min":[922,268,104],"max":[960,332,105.6],"s":"steel"},
-    {"t":"box","min":[946,227,112],"max":[949,373,250],"s":"canvas"},
-    {"t":"box","min":[926,-550,250],"max":[1009,550,300],"s":"panels"},
-    {"t":"box","min":[924,-550,300],"max":[1011,550,306],"s":"door_wood"}
+    {"t":"box","min":[0,550,0],"max":[200,570,460],"s":"grout"},
+    {"t":"box","min":[200,550,0],"max":[420,570,320],"s":"grout"},
+    {"t":"box","min":[200,550,420],"max":[420,570,460],"s":"grout"},
+    {"t":"box","min":[420,550,0],"max":[520,570,460],"s":"grout"},
+    {"t":"box","min":[520,550,0],"max":[740,570,320],"s":"grout"},
+    {"t":"box","min":[520,550,420],"max":[740,570,460],"s":"grout"},
+    {"t":"box","min":[740,550,0],"max":[1300,570,460],"s":"grout"}
    ],
    "vault": [
-    {"t":"box","min":[1290,-150,10],"max":[1300,150,290],"s":"steel"},
-    {"t":"cyl","c":[1289.5,0,150],"len":1,"r":118,"s":"black_matte","axis":"x","n":40},
-    {"t":"cyl","c":[1284,0,150],"len":10,"r":108,"s":"steel","axis":"x","n":40},
-    {"t":"cyl","c":[1278,0,150],"len":2,"r":112,"s":"chrome","axis":"x","n":40},
-    {"t":"cyl","c":[1275.5,0,150],"len":3,"r":100,"s":"steel","axis":"x","n":40},
-    {"t":"cyl","c":[1273,-90,150],"len":3,"r":3.5,"s":"chrome","axis":"x","n":10},
-    {"t":"cyl","c":[1273,-83.1,184.4],"len":3,"r":3.5,"s":"chrome","axis":"x","n":10},
-    {"t":"cyl","c":[1273,-63.6,213.6],"len":3,"r":3.5,"s":"chrome","axis":"x","n":10},
-    {"t":"cyl","c":[1273,-34.4,233.1],"len":3,"r":3.5,"s":"chrome","axis":"x","n":10},
-    {"t":"cyl","c":[1273,0,240],"len":3,"r":3.5,"s":"chrome","axis":"x","n":10},
-    {"t":"cyl","c":[1273,34.4,233.1],"len":3,"r":3.5,"s":"chrome","axis":"x","n":10},
-    {"t":"cyl","c":[1273,63.6,213.6],"len":3,"r":3.5,"s":"chrome","axis":"x","n":10},
-    {"t":"cyl","c":[1273,83.1,184.4],"len":3,"r":3.5,"s":"chrome","axis":"x","n":10},
-    {"t":"cyl","c":[1273,90,150],"len":3,"r":3.5,"s":"chrome","axis":"x","n":10},
-    {"t":"cyl","c":[1273,83.1,115.6],"len":3,"r":3.5,"s":"chrome","axis":"x","n":10},
-    {"t":"cyl","c":[1273,63.6,86.4],"len":3,"r":3.5,"s":"chrome","axis":"x","n":10},
-    {"t":"cyl","c":[1273,34.4,66.9],"len":3,"r":3.5,"s":"chrome","axis":"x","n":10},
-    {"t":"cyl","c":[1273,0,60],"len":3,"r":3.5,"s":"chrome","axis":"x","n":10},
-    {"t":"cyl","c":[1273,-34.4,66.9],"len":3,"r":3.5,"s":"chrome","axis":"x","n":10},
-    {"t":"cyl","c":[1273,-63.6,86.4],"len":3,"r":3.5,"s":"chrome","axis":"x","n":10},
-    {"t":"cyl","c":[1273,-83.1,115.6],"len":3,"r":3.5,"s":"chrome","axis":"x","n":10},
-    {"t":"box","min":[1272,-130,80],"max":[1292,-108,110],"s":"steel"},
-    {"t":"box","min":[1272,-130,190],"max":[1292,-108,220],"s":"steel"},
-    {"t":"cyl","c":[1270,0,150],"len":8,"r":14,"s":"chrome","axis":"x","n":24},
-    {"t":"cyl","c":[1265,0,150],"len":92,"r":2.2,"s":"chrome","axis":"y","n":10},
-    {"t":"cyl","c":[1265,0,150],"len":92,"r":2.2,"s":"chrome","axis":"z","n":10},
-    {"t":"cyl","c":[1265,-46,150],"len":6,"r":4,"s":"chrome","axis":"y","n":12},
-    {"t":"cyl","c":[1265,46,150],"len":6,"r":4,"s":"chrome","axis":"y","n":12},
-    {"t":"cyl","c":[1265,0,196],"len":6,"r":4,"s":"chrome","axis":"z","n":12},
-    {"t":"cyl","c":[1265,0,104],"len":6,"r":4,"s":"chrome","axis":"z","n":12},
-    {"t":"cyl","c":[1272,52,208],"len":4,"r":10,"s":"black_gloss","axis":"x","n":24},
-    {"t":"cyl","c":[1269,52,208],"len":2,"r":3,"s":"chrome","axis":"x","n":12}
+    {"t":"box","min":[1343,-170,-2],"max":[1346,170,300],"s":"black_matte"}
    ],
    "lights": [
-    {"t":"cyl","c":[1210,-60,459.4],"len":1.2,"r":6.5,"s":"paint_white","n":16},
-    {"t":"cyl","c":[1210,60,459.4],"len":1.2,"r":6.5,"s":"paint_white","n":16},
-    {"t":"cyl","c":[1120,-300,459.4],"len":1.2,"r":6.5,"s":"paint_white","n":16},
-    {"t":"cyl","c":[1120,0,459.4],"len":1.2,"r":6.5,"s":"paint_white","n":16},
-    {"t":"cyl","c":[1120,300,459.4],"len":1.2,"r":6.5,"s":"paint_white","n":16},
-    {"t":"cyl","c":[230,0,459.4],"len":1.2,"r":6.5,"s":"paint_white","n":16},
-    {"t":"cyl","c":[625,0,459.4],"len":1.2,"r":6.5,"s":"paint_white","n":16}
+    {"t":"cyl","c":[243,0,459.4],"len":1.2,"r":6.5,"s":"bronze","n":24},
+    {"t":"cyl","c":[616.5,0,459.4],"len":1.2,"r":6.5,"s":"bronze","n":24},
+    {"t":"cyl","c":[1007,-437,459.4],"len":1.2,"r":6.5,"s":"bronze","n":24},
+    {"t":"cyl","c":[1007,-212,459.4],"len":1.2,"r":6.5,"s":"bronze","n":24},
+    {"t":"cyl","c":[1007,212,459.4],"len":1.2,"r":6.5,"s":"bronze","n":24},
+    {"t":"cyl","c":[1007,437,459.4],"len":1.2,"r":6.5,"s":"bronze","n":24},
+    {"t":"cyl","c":[1190.3,-437,459.4],"len":1.2,"r":6.5,"s":"bronze","n":24},
+    {"t":"cyl","c":[1190.3,-212,459.4],"len":1.2,"r":6.5,"s":"bronze","n":24},
+    {"t":"cyl","c":[1208.3,-42,459.4],"len":1.2,"r":6.5,"s":"bronze","n":24},
+    {"t":"cyl","c":[1208.3,42,459.4],"len":1.2,"r":6.5,"s":"bronze","n":24},
+    {"t":"cyl","c":[1190.3,212,459.4],"len":1.2,"r":6.5,"s":"bronze","n":24},
+    {"t":"cyl","c":[1190.3,437,459.4],"len":1.2,"r":6.5,"s":"bronze","n":24}
    ],
-   "desks": [
-    {"t":"box","min":[480,-205,0],"max":[570,-165,100],"s":"panels"},
-    {"t":"box","min":[445,-217,100],"max":[605,-153,106],"s":"marble"},
-    {"t":"cyl","c":[500,-165,108],"len":4,"r":1,"s":"chrome","n":10},
-    {"t":"cyl","c":[550,-165,108],"len":4,"r":1,"s":"chrome","n":10},
-    {"t":"box","min":[480,165,0],"max":[570,205,100],"s":"panels"},
-    {"t":"box","min":[445,153,100],"max":[605,217,106],"s":"marble"},
-    {"t":"cyl","c":[500,165,108],"len":4,"r":1,"s":"chrome","n":10},
-    {"t":"cyl","c":[550,165,108],"len":4,"r":1,"s":"chrome","n":10}
-   ],
-   "queue": [
-    {"t":"cyl","c":[790,-420,1.5],"len":3,"r":15,"s":"chrome","n":20},
-    {"t":"cyl","c":[790,-420,49],"len":92,"r":2.5,"s":"chrome","n":12},
-    {"t":"cyl","c":[790,-420,97],"len":5,"r":4,"s":"chrome","n":12},
-    {"t":"cyl","c":[790,-270,1.5],"len":3,"r":15,"s":"chrome","n":20},
-    {"t":"cyl","c":[790,-270,49],"len":92,"r":2.5,"s":"chrome","n":12},
-    {"t":"cyl","c":[790,-270,97],"len":5,"r":4,"s":"chrome","n":12},
-    {"t":"cyl","c":[790,-150,1.5],"len":3,"r":15,"s":"chrome","n":20},
-    {"t":"cyl","c":[790,-150,49],"len":92,"r":2.5,"s":"chrome","n":12},
-    {"t":"cyl","c":[790,-150,97],"len":5,"r":4,"s":"chrome","n":12},
-    {"t":"cyl","c":[790,150,1.5],"len":3,"r":15,"s":"chrome","n":20},
-    {"t":"cyl","c":[790,150,49],"len":92,"r":2.5,"s":"chrome","n":12},
-    {"t":"cyl","c":[790,150,97],"len":5,"r":4,"s":"chrome","n":12},
-    {"t":"cyl","c":[790,270,1.5],"len":3,"r":15,"s":"chrome","n":20},
-    {"t":"cyl","c":[790,270,49],"len":92,"r":2.5,"s":"chrome","n":12},
-    {"t":"cyl","c":[790,270,97],"len":5,"r":4,"s":"chrome","n":12},
-    {"t":"cyl","c":[790,420,1.5],"len":3,"r":15,"s":"chrome","n":20},
-    {"t":"cyl","c":[790,420,49],"len":92,"r":2.5,"s":"chrome","n":12},
-    {"t":"cyl","c":[790,420,97],"len":5,"r":4,"s":"chrome","n":12},
-    {"t":"cyl","c":[790,-345,88],"len":142,"r":1.6,"s":"rope_red","axis":"y","n":10},
-    {"t":"cyl","c":[790,-210,88],"len":112,"r":1.6,"s":"rope_red","axis":"y","n":10},
-    {"t":"cyl","c":[790,210,88],"len":112,"r":1.6,"s":"rope_red","axis":"y","n":10},
-    {"t":"cyl","c":[790,345,88],"len":142,"r":1.6,"s":"rope_red","axis":"y","n":10}
-   ],
-   "atm": [
-    {"t":"box","min":[120,508,0],"max":[190,550,165],"s":"paint_grey"},
-    {"t":"box","min":[124,507,108],"max":[186,508,150],"s":"black_gloss"},
-    {"t":"box","min":[130,498,88],"max":[180,508,92],"s":"steel"},
-    {"t":"box","min":[168,506,98],"max":[180,508,101],"s":"black_matte"},
-    {"t":"box","min":[128,506,60],"max":[182,508,66],"s":"black_matte"}
+   "floor_bits": [
+    {"t":"box","min":[5,-80,0.2],"max":[125,80,1],"s":"bronze_dark"},
+    {"t":"box","min":[7,-78,1],"max":[123,78,1.6],"s":"mat"}
    ],
    "safety": [
-    {"t":"box","min":[0,-104,82],"max":[3,-96,90],"s":"black_matte"},
-    {"t":"cyl","c":[10.5,-100,62],"len":46,"r":7.5,"s":"paint_red","n":18,"axis":"z"},
-    {"t":"cyl","c":[10.5,-100,87],"len":4,"r":3.2,"s":"black_matte","n":12,"axis":"z"},
-    {"t":"cyl","c":[10.5,-100,92],"len":6,"r":1.4,"s":"chrome","n":8,"axis":"z"},
-    {"t":"box","min":[9,-99,93],"max":[11,-91,94.5],"s":"black_matte"},
-    {"t":"cyl","c":[17.5,-100,76],"len":22,"r":0.9,"s":"black_matte","n":6,"axis":"z"}
+    {"t":"box","min":[118,-550,82],"max":[126,-547,90],"s":"black_matte"},
+    {"t":"cyl","c":[122,-539.5,62],"len":46,"r":7.5,"s":"paint_red","n":18,"axis":"z"},
+    {"t":"cyl","c":[122,-539.5,87],"len":4,"r":3.2,"s":"black_matte","n":12,"axis":"z"},
+    {"t":"cyl","c":[122,-539.5,92],"len":6,"r":1.4,"s":"chrome","n":8,"axis":"z"},
+    {"t":"box","min":[113,-541,93],"max":[121,-539,94.5],"s":"black_matte"},
+    {"t":"cyl","c":[122,-532.5,76],"len":22,"r":0.9,"s":"black_matte","n":6,"axis":"z"}
    ]
   } },
   "liquor": { "pieces": {
@@ -2271,7 +2651,7 @@
     {"t":"box","min":[-14,255,60],"max":[-8,261,250],"s":"black_matte"}
    ],
    "floor": [
-    {"t":"box","min":[-20,-400,-20],"max":[920,400,0],"s":"concrete"}
+    {"t":"box","min":[-20,-400,-24],"max":[920,400,0],"s":"concrete"}
    ],
    "ceiling": [
     {"t":"box","min":[-20,-400,290],"max":[920,400,310],"s":"ceiling_dark"}
@@ -2400,7 +2780,7 @@
     {"t":"box","min":[412,488,110],"max":[418,494,250],"s":"chrome"}
    ],
    "floor": [
-    {"t":"box","min":[-20,-500,-20],"max":[880,500,0],"s":"marble"}
+    {"t":"box","min":[-20,-500,-24],"max":[880,500,0],"s":"marble"}
    ],
    "ceiling": [
     {"t":"box","min":[-20,-500,310],"max":[880,500,330],"s":"ceiling"}
@@ -2770,7 +3150,7 @@
     {"t":"box","min":[0,-55,211],"max":[1.8,55,219],"s":"black_gloss"}
    ],
    "floor": [
-    {"t":"box","min":[-20,-420,-20],"max":[880,420,0],"s":"marble"}
+    {"t":"box","min":[-20,-420,-24],"max":[880,420,0],"s":"marble"}
    ],
    "ceiling": [
     {"t":"box","min":[-20,-420,340],"max":[880,420,360],"s":"ceiling"}
@@ -3969,16 +4349,16 @@
     {"t":"box","min":[830,93,160],"max":[860,213,162],"s":"glass"}
    ],
    "lights": [
-    {"t":"cyl","c":[150,-200,339.4],"len":1.2,"r":6.5,"s":"paint_white","n":16},
-    {"t":"cyl","c":[150,200,339.4],"len":1.2,"r":6.5,"s":"paint_white","n":16},
-    {"t":"cyl","c":[330,-320,339.4],"len":1.2,"r":6.5,"s":"paint_white","n":16},
-    {"t":"cyl","c":[330,320,339.4],"len":1.2,"r":6.5,"s":"paint_white","n":16},
-    {"t":"cyl","c":[560,-320,339.4],"len":1.2,"r":6.5,"s":"paint_white","n":16},
-    {"t":"cyl","c":[560,320,339.4],"len":1.2,"r":6.5,"s":"paint_white","n":16},
-    {"t":"cyl","c":[450,-160,339.4],"len":1.2,"r":6.5,"s":"paint_white","n":16},
-    {"t":"cyl","c":[450,160,339.4],"len":1.2,"r":6.5,"s":"paint_white","n":16},
-    {"t":"cyl","c":[740,-120,339.4],"len":1.2,"r":6.5,"s":"paint_white","n":16},
-    {"t":"cyl","c":[740,120,339.4],"len":1.2,"r":6.5,"s":"paint_white","n":16}
+    {"t":"cyl","c":[150,-200,339.4],"len":1.2,"r":6.5,"s":"paint_white","n":24},
+    {"t":"cyl","c":[150,200,339.4],"len":1.2,"r":6.5,"s":"paint_white","n":24},
+    {"t":"cyl","c":[330,-320,339.4],"len":1.2,"r":6.5,"s":"paint_white","n":24},
+    {"t":"cyl","c":[330,320,339.4],"len":1.2,"r":6.5,"s":"paint_white","n":24},
+    {"t":"cyl","c":[560,-320,339.4],"len":1.2,"r":6.5,"s":"paint_white","n":24},
+    {"t":"cyl","c":[560,320,339.4],"len":1.2,"r":6.5,"s":"paint_white","n":24},
+    {"t":"cyl","c":[450,-160,339.4],"len":1.2,"r":6.5,"s":"paint_white","n":24},
+    {"t":"cyl","c":[450,160,339.4],"len":1.2,"r":6.5,"s":"paint_white","n":24},
+    {"t":"cyl","c":[740,-120,339.4],"len":1.2,"r":6.5,"s":"paint_white","n":24},
+    {"t":"cyl","c":[740,120,339.4],"len":1.2,"r":6.5,"s":"paint_white","n":24}
    ]
   } },
   "office": { "pieces": {
@@ -4049,7 +4429,7 @@
     {"t":"box","min":[162,482.2,169.2],"max":[558,485,169.5],"s":"paint_white"}
    ],
    "floor": [
-    {"t":"box","min":[-20,-500,-20],"max":[1070,500,0],"s":"mat"}
+    {"t":"box","min":[-20,-500,-24],"max":[1070,500,0],"s":"mat"}
    ],
    "ceiling": [
     {"t":"box","min":[-20,-500,290],"max":[1070,500,310],"s":"ceiling"}
@@ -4303,7 +4683,7 @@
     {"t":"box","min":[195,496,67],"max":[485,508,70],"s":"paint_white"}
    ],
    "floor": [
-    {"t":"box","min":[-20,-520,-20],"max":[1120,520,0],"s":"parquet"}
+    {"t":"box","min":[-20,-520,-24],"max":[1120,520,0],"s":"parquet"}
    ],
    "ceiling": [
     {"t":"box","min":[-20,-520,275],"max":[1120,520,295],"s":"ceiling"}
@@ -4472,20 +4852,20 @@
     {"t":"box","min":[920,-58,40],"max":[923,-54,56],"s":"chrome"}
    ],
    "lights": [
-    {"t":"cyl","c":[150,-60,274.4],"len":1.2,"r":6.5,"s":"paint_white","n":16},
-    {"t":"cyl","c":[150,300,274.4],"len":1.2,"r":6.5,"s":"paint_white","n":16},
-    {"t":"cyl","c":[450,120,274.4],"len":1.2,"r":6.5,"s":"paint_white","n":16},
-    {"t":"cyl","c":[450,400,274.4],"len":1.2,"r":6.5,"s":"paint_white","n":16},
-    {"t":"cyl","c":[200,-330,274.4],"len":1.2,"r":6.5,"s":"paint_white","n":16},
-    {"t":"cyl","c":[520,-200,274.4],"len":1.2,"r":6.5,"s":"paint_white","n":16},
-    {"t":"cyl","c":[560,-400,274.4],"len":1.2,"r":6.5,"s":"paint_white","n":16},
-    {"t":"cyl","c":[760,110,274.4],"len":1.2,"r":6.5,"s":"paint_white","n":16},
-    {"t":"cyl","c":[960,420,274.4],"len":1.2,"r":6.5,"s":"paint_white","n":16},
-    {"t":"cyl","c":[960,130,274.4],"len":1.2,"r":6.5,"s":"paint_white","n":16},
-    {"t":"cyl","c":[740,440,274.4],"len":1.2,"r":6.5,"s":"paint_white","n":16},
-    {"t":"cyl","c":[740,-400,274.4],"len":1.2,"r":6.5,"s":"paint_white","n":16},
-    {"t":"cyl","c":[740,-80,274.4],"len":1.2,"r":6.5,"s":"paint_white","n":16},
-    {"t":"cyl","c":[1000,-420,274.4],"len":1.2,"r":6.5,"s":"paint_white","n":16}
+    {"t":"cyl","c":[150,-60,274.4],"len":1.2,"r":6.5,"s":"paint_white","n":24},
+    {"t":"cyl","c":[150,300,274.4],"len":1.2,"r":6.5,"s":"paint_white","n":24},
+    {"t":"cyl","c":[450,120,274.4],"len":1.2,"r":6.5,"s":"paint_white","n":24},
+    {"t":"cyl","c":[450,400,274.4],"len":1.2,"r":6.5,"s":"paint_white","n":24},
+    {"t":"cyl","c":[200,-330,274.4],"len":1.2,"r":6.5,"s":"paint_white","n":24},
+    {"t":"cyl","c":[520,-200,274.4],"len":1.2,"r":6.5,"s":"paint_white","n":24},
+    {"t":"cyl","c":[560,-400,274.4],"len":1.2,"r":6.5,"s":"paint_white","n":24},
+    {"t":"cyl","c":[760,110,274.4],"len":1.2,"r":6.5,"s":"paint_white","n":24},
+    {"t":"cyl","c":[960,420,274.4],"len":1.2,"r":6.5,"s":"paint_white","n":24},
+    {"t":"cyl","c":[960,130,274.4],"len":1.2,"r":6.5,"s":"paint_white","n":24},
+    {"t":"cyl","c":[740,440,274.4],"len":1.2,"r":6.5,"s":"paint_white","n":24},
+    {"t":"cyl","c":[740,-400,274.4],"len":1.2,"r":6.5,"s":"paint_white","n":24},
+    {"t":"cyl","c":[740,-80,274.4],"len":1.2,"r":6.5,"s":"paint_white","n":24},
+    {"t":"cyl","c":[1000,-420,274.4],"len":1.2,"r":6.5,"s":"paint_white","n":24}
    ]
   } },
   "front_shop": { "pieces": {

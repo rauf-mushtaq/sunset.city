@@ -30,6 +30,7 @@
 #include "GameFramework/PlayerController.h"
 #include "HAL/FileManager.h"
 #include "HAL/IConsoleManager.h"
+#include "LODSyncInterface.h"
 #include "Materials/MaterialInstanceDynamic.h"
 #include "Materials/MaterialInterface.h"
 #include "Misc/FileHelper.h"
@@ -123,6 +124,56 @@ namespace SunsetPeople
 			}
 		}
 		return Names;
+	}
+
+	float Smart(const USunsetLook* Look)
+	{
+		if (!Look) return 0.f;
+		struct FWord { const TCHAR* Word; float Worth; };
+		static const FWord Words[] = { { TEXT("blazer"), 2.f }, { TEXT("_tie"), 1.5f }, { TEXT("vest"), 1.f }, { TEXT("buttondown"), 1.f }, { TEXT("slacks"), 1.f }, { TEXT("skirt"), 0.7f },
+			{ TEXT("turtleneck"), 0.5f }, { TEXT("oxfords"), 0.6f }, { TEXT("loafers"), 0.5f }, { TEXT("dressflats"), 0.5f }, { TEXT("hair_"), 0.6f },
+			{ TEXT("hoodie"), -2.f }, { TEXT("tank"), -2.f }, { TEXT("shorts"), -2.f }, { TEXT("cropped"), -1.f }, { TEXT("jeans"), -0.6f }, { TEXT("sneaker"), -0.5f }, { TEXT("crewneck"), -0.4f },
+			{ TEXT("beanie"), -1.5f }, { TEXT("_cap"), -1.f }, { TEXT("_hat"), -1.f } };
+		float Sum = 0.f;
+		TArray<FString> Names = AssetNames(Look);
+		for (FString& N : Names) N.ToLowerInline();
+		for (const FWord& W : Words) for (const FString& N : Names) if (N.Contains(W.Word)) { Sum += W.Worth; break; }
+		return Sum;
+	}
+
+	void BestDetail(AActor* Who)
+	{
+		if (!Who) return;
+		TArray<UPrimitiveComponent*> Parts;
+		Who->GetComponents<UPrimitiveComponent>(Parts);
+		for (UPrimitiveComponent* P : Parts)
+		{
+			if (ILODSyncInterface* L = Cast<ILODSyncInterface>(P))
+			{
+				L->SetForceStreamedLOD(0);
+				L->SetForceRenderedLOD(0);
+			}
+		}
+	}
+
+	void Tell(const AActor* Who, const TCHAR* Whose)
+	{
+		if (!Who) return;
+		TArray<UPrimitiveComponent*> Parts;
+		Who->GetComponents<UPrimitiveComponent>(Parts);
+		for (const UPrimitiveComponent* P : Parts)
+		{
+			FString What;
+			for (TFieldIterator<FObjectPropertyBase> It(P->GetClass()); It; ++It)
+			{
+				if (It->HasAnyPropertyFlags(CPF_Transient | CPF_Deprecated)) continue;
+				const UObject* V = It->GetObjectPropertyValue_InContainer(P);
+				if (V && IsLoadable(V) && !V->IsA<UClass>() && !V->IsA<UMaterialInterface>()) What += TEXT(" ") + V->GetName();
+			}
+			const ILODSyncInterface* L = Cast<ILODSyncInterface>(P);
+			UE_LOG(LogTemp, Log, TEXT("Sunset City %s: %s on %s%s:%s, %d levels, best now %d, wants %d, told %d"), Whose, *P->GetClass()->GetName(), *GetNameSafe(P->GetAttachParent()),
+				P->IsVisible() ? TEXT("") : TEXT(" (hidden)"), *What, L ? L->GetNumSyncLODs() : -1, L ? L->GetBestAvailableLOD() : -1, L ? L->GetDesiredSyncLOD() : -1, L ? L->GetForceRenderedLOD() : -1);
+		}
 	}
 
 	SunsetLookText::FLook ToText(const USunsetLook* Look)
@@ -406,6 +457,21 @@ USunsetLook* ASunsetCityDirector::PickLook(const USunsetLook* Avoid) const
 	return Can.Num() > 0 ? Can[FMath::RandRange(0, Can.Num() - 1)] : nullptr;
 }
 
+// Someone for a room: not one of those in there already (Worn), nor the one you are; bSmart: the best dressed of them (behind a bank's counter).
+// Null if everyone seen is in there already.
+USunsetLook* ASunsetCityDirector::PickLookFor(bool bSmart, const TArray<USunsetLook*>& Worn) const
+{
+	USunsetLook* Best = nullptr;
+	float BestScore = -1.e9f;
+	for (USunsetLook* L : Looks)
+	{
+		if (!L || !L->bFits || L == PlayerLook || Worn.Contains(L)) continue;
+		const float Score = FMath::FRand() + (bSmart ? 1.5f * SunsetPeople::Smart(L) : 0.f);
+		if (Score > BestScore) { BestScore = Score; Best = L; }
+	}
+	return Best;
+}
+
 FString ASunsetCityDirector::LookName(const USunsetLook* Look) const
 {
 	if (!Look) return FString();
@@ -467,7 +533,8 @@ void ASunsetCityDirector::TintClothes(ACharacter* Who, const FLinearColor& Colou
 {
 	if (!Who) return;
 	static const TCHAR* const Clothes[] = { TEXT("top"), TEXT("btm"), TEXT("bottom"), TEXT("outfit"), TEXT("jacket"), TEXT("coat"), TEXT("shirt"), TEXT("hoodie"),
-		TEXT("sweater"), TEXT("jumper"), TEXT("suit"), TEXT("blazer"), TEXT("trousers"), TEXT("pants"), TEXT("jeans"), TEXT("vest"), TEXT("dress"), TEXT("uniform") };
+		TEXT("sweater"), TEXT("jumper"), TEXT("suit"), TEXT("blazer"), TEXT("trousers"), TEXT("pants"), TEXT("jeans"), TEXT("vest"), TEXT("dress"), TEXT("uniform"),
+		TEXT("buttondown"), TEXT("buttonopen"), TEXT("slacks"), TEXT("skirt"), TEXT("crewneck"), TEXT("scoopneck"), TEXT("turtleneck") };
 	static const TCHAR* const Skin[] = { TEXT("body"), TEXT("head"), TEXT("face"), TEXT("hair"), TEXT("skin"), TEXT("eye"), TEXT("teeth"), TEXT("brow"), TEXT("lash") };
 	TArray<UMeshComponent*> Parts;
 	Who->GetComponents<UMeshComponent>(Parts);

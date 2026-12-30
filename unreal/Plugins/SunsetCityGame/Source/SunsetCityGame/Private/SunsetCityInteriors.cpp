@@ -30,6 +30,7 @@
 #include "SunsetCityBodyAnim.h"
 #include "SunsetCityDoorPath.h"
 #include "SunsetCityGraphics.h"
+#include "SunsetCityPeople.h"
 #include "SunsetCityRooms.h"
 #include "SunsetCitySynth.h"
 
@@ -76,6 +77,8 @@
 #if WITH_EDITOR
 #include "AssetCompilingManager.h"
 #endif
+
+static TAutoConsoleVariable<int32> CVarScFolk(TEXT("sc.Folk"), 1, TEXT("People in the rooms besides the clerk: customers, more who work there (1), or not (0)."));
 
 // (Names here are always written in full, SunsetRooms:: and SunsetInteriorData::, as the build may put this file together with the others.)
 namespace SunsetRooms
@@ -714,7 +717,7 @@ void ASunsetCityDirector::UpdateInterior(APlayerController* PC, float Real)
 	{
 		// (another graphics setting chosen while a room is there: its camera follows at once, its lamps when it is next built)
 		RoomPreset = FSunsetCityGraphics::Now();
-		FSunsetCityGraphics::Indoors(RoomLook->Settings);
+		FSunsetCityGraphics::Indoors(RoomLook->Settings, BuiltRoom >= 0 ? SunsetInteriorData::Rooms[BuiltRoom].WB : 0.f);
 	}
 	if (DoorPhase >= SunsetRooms::WalkIn) { Hud.Fade = 0.f; UpdateWalk(PC, Real); return; }
 	UpdateDoors(Real);
@@ -788,6 +791,7 @@ void ASunsetCityDirector::UpdateInterior(APlayerController* PC, float Real)
 		UpdateRobbing(PC, Real);
 		// the clerk puts their hands up while the till is emptied, or once the place is being robbed
 		if (USunsetPersonAnim* Anim = IsValid(Clerk) ? PersonAnim(Clerk) : nullptr) Anim->bHandsUp = HoldUp >= 0.f || Robbing >= 0 || bRobbedHere;
+		UpdateFolk(Real);
 		const int32 Spot = (Train < 0.f && HoldUp < 0.f && Robbing < 0 && bOnFoot) ? SpotHere() : -1;
 		Hud.Prompt = Spot >= 0 ? SpotPrompt(Spot) : FString();
 		return;
@@ -1198,7 +1202,8 @@ void ASunsetCityDirector::BuildRoom(int32 Room)
 		if (!M) continue;
 		if (P.Take >= 0)
 		{
-			// (something that can be taken: on its own, to be gone when it is)
+			// (something that can be taken: on its own, to be gone when it is. From 100: it goes with the glass of number 0, 1...; from 200: it is
+			// what is left of that glass, there once it is broken)
 			UStaticMeshComponent* C = NewObject<UStaticMeshComponent>(A);
 			C->SetStaticMesh(M);
 			C->SetRelativeLocationAndRotation(FVector(P.X, P.Y, P.Z), FRotator(0.f, P.Yaw, 0.f));
@@ -1207,7 +1212,7 @@ void ASunsetCityDirector::BuildRoom(int32 Room)
 			C->SetCanEverAffectNavigation(false);
 			Put(C, EComponentMobility::Movable);
 			Shell.Add(C);
-			KeepTake(FString::Printf(TEXT("_take%d_X"), P.Take), C);
+			KeepTake(FString::Printf(TEXT("_%s%d_X"), P.Take >= 200 ? TEXT("shards") : P.Take >= 100 ? TEXT("glass") : TEXT("take"), P.Take % 100), C);
 			++Things;
 			continue;
 		}
@@ -1350,7 +1355,7 @@ void ASunsetCityDirector::BuildRoom(int32 Room)
 		PP->bEnabled = false;
 		FPostProcessSettings& S = PP->Settings;
 		SunsetRooms::RoomExposure(S, R.EV, 3.f);
-		FSunsetCityGraphics::Indoors(S);
+		FSunsetCityGraphics::Indoors(S, R.WB);
 		RoomPreset = FSunsetCityGraphics::Now();
 		Put(PP, EComponentMobility::Movable);
 		RoomLook = PP;
@@ -1365,6 +1370,10 @@ void ASunsetCityDirector::ClearRoom()
 {
 	if (IsValid(Clerk)) Clerk->Destroy();
 	Clerk = nullptr;
+	for (ACharacter* C : Folk) if (IsValid(C)) C->Destroy();
+	Folk.Reset();
+	FolkGlance.Reset();
+	RoomLooks.Reset();
 	if (IsValid(KeptCar)) KeptCar->Destroy();
 	KeptCar = nullptr;
 	if (IsValid(RoomActor)) RoomActor->Destroy();
@@ -1378,25 +1387,91 @@ void ASunsetCityDirector::ClearRoom()
 	BuiltFor = -1;
 }
 
-// The clerk (or the bank's teller) behind the counter: someone seen in the street, in a shop coat (a dark suit at the bank), standing at the
-// till with Sunset City's own animation. No one seen yet that the moves fit: no clerk; the counter works the same.
+// Someone standing (or sitting) in the room in Look, going round Move (one of the plugin's), their feet on Feet, at their best: you walk right
+// up to them. They stay where they are.
+ACharacter* ASunsetCityDirector::PutInRoom(const FVector& Feet, float Yaw, USunsetLook* Look, const TCHAR* Move, float StartAt)
+{
+	ACharacter* B = SpawnPerson(Feet, Yaw, Look, TEXT("SunsetClerk"), true);
+	if (!B) return nullptr;
+	if (USunsetPersonAnim* Anim = PersonAnim(B))
+	{
+		if (TSharedPtr<const SunsetMoves::FMove> Found = MoveBook->Find(Move)) Anim->Moves.Idle = Found;
+		Anim->StartAt = StartAt;
+	}
+	if (UCharacterMovementComponent* CM = B->GetCharacterMovement()) CM->DisableMovement();
+	// (nothing moves them down onto the floor: the body's own feet put on it)
+	B->SetActorLocation(FVector(Feet.X, Feet.Y, Feet.Z - Look->MeshPlace.GetLocation().Z), false, nullptr, ETeleportType::TeleportPhysics);
+	SunsetPeople::BestDetail(B);
+	if (USkeletalMeshComponent* M = B->GetMesh()) M->VisibilityBasedAnimTickOption = EVisibilityBasedAnimTickOption::AlwaysTickPose;
+	RoomLooks.Add(Look);
+	return B;
+}
+
+// The clerk (or the bank's teller) behind the counter: someone seen in the street, in their own clothes (at the bank and the jeweller's the
+// best dressed there is), standing at the till with Sunset City's own animation. No one seen yet that the moves fit: no clerk; the counter
+// works the same.
 void ASunsetCityDirector::SpawnClerk()
 {
 	if (BuiltRoom < 0) return;
 	const SunsetInteriorData::FRoom& Here = SunsetInteriorData::Rooms[BuiltRoom];
 	const SunsetInteriorData::FSpot* S = SunsetRooms::FindSpot(Here, "clerk");
 	if (!S) return;
-	ACharacter* B = SpawnPerson(RoomOrigin + FVector(S->X, S->Y, S->Z), S->Yaw, PickLook(), TEXT("SunsetClerk"), true);
-	if (!B) return;
-	const bool bSuit = SunsetRooms::Is(Here.Kind, "bank") || SunsetRooms::Is(Here.Kind, "jeweller");
-	TintClothes(B, bSuit ? FLinearColor(0.015f, 0.02f, 0.05f, 1.f) : SunsetRooms::Is(Here.Kind, "diner") ? FLinearColor(0.55f, 0.52f, 0.46f, 1.f)
-		: SunsetRooms::Is(Here.Kind, "liquor") ? FLinearColor(0.03f, 0.07f, 0.04f, 1.f) : FLinearColor(0.16f, 0.025f, 0.03f, 1.f));
-	if (USunsetPersonAnim* Anim = PersonAnim(B))
+	const bool bSmart = SunsetRooms::Is(Here.Kind, "bank") || SunsetRooms::Is(Here.Kind, "jeweller");
+	Clerk = PutInRoom(RoomOrigin + FVector(S->X, S->Y, S->Z), S->Yaw, PickLookFor(bSmart, TArray<USunsetLook*>()), TEXT("Idle_Counter"), 0.f);
+	if (!Clerk) return;
+	static bool bTold = false;
+	if (!bTold) { bTold = true; SunsetPeople::Tell(Clerk, TEXT("clerk")); }
+}
+
+// The others in the room: more who work there, and customers, each someone else seen in the street (when there is no one left who is not in
+// there already, no more: never the same person twice).
+void ASunsetCityDirector::SpawnFolk()
+{
+	if (BuiltRoom < 0 || CVarScFolk.GetValueOnGameThread() == 0) return;
+	const SunsetInteriorData::FRoom& Here = SunsetInteriorData::Rooms[BuiltRoom];
+	const bool bSmart = SunsetRooms::Is(Here.Kind, "bank") || SunsetRooms::Is(Here.Kind, "jeweller") || SunsetRooms::Is(Here.Kind, "office");
+	for (int32 i = 0; i < Here.NumFolk; ++i)
 	{
-		if (TSharedPtr<const SunsetMoves::FMove> Till = MoveBook->Find(TEXT("Idle_Counter"))) Anim->Moves.Idle = Till;
+		const SunsetInteriorData::FFolk& F = Here.Folk[i];
+		TArray<USunsetLook*> Worn;
+		for (USunsetLook* L : RoomLooks) Worn.Add(L);
+		USunsetLook* Look = PickLookFor(F.bStaff && bSmart, Worn);
+		if (!Look) break;
+		ACharacter* B = PutInRoom(RoomOrigin + FVector(F.X, F.Y, F.Z), F.Yaw, Look, *SunsetRooms::Str(F.Move), FMath::Frac(0.37f * float(i + 1)));
+		if (!B) continue;
+		if (USunsetPersonAnim* Anim = PersonAnim(B)) if (F.Move[0] == 'S') Anim->EyeUp = 34.f;          // (Sit_Wait, Sit_Type: their eyes are lower)
+		Folk.Add(B);
+		FolkGlance.Add(FMath::FRandRange(-6.f, -1.f));
 	}
-	if (UCharacterMovementComponent* CM = B->GetCharacterMovement()) CM->DisableMovement();
-	Clerk = B;
+	UE_LOG(LogTemp, Log, TEXT("Sunset City interiors: %d of %d people in %s (%d looks to choose from)"), Folk.Num(), Here.NumFolk, *SunsetRooms::Str(Here.Name), Looks.Num());
+}
+
+// They look at you now and then as you come near (someone who works there, longer), and put their hands up when a gun comes out.
+void ASunsetCityDirector::UpdateFolk(float Real)
+{
+	const bool bRobbery = HoldUp >= 0.f || Robbing >= 0 || bRobbedHere;
+	const bool bGunOut = bRobbery || (Weapon != 0 && bAiming);
+	auto Look = [&](ACharacter* C, bool bAtYou)
+	{
+		USunsetPersonAnim* Anim = IsValid(C) ? PersonAnim(C) : nullptr;
+		if (!Anim) return;
+		Anim->bLooks = bAtYou || bGunOut;
+		Anim->LooksAt = PlayerEye;
+	};
+	if (IsValid(Clerk)) Look(Clerk, FVector::Dist2D(Clerk->GetActorLocation(), PlayerLoc) < 420.0);
+	for (int32 i = 0; i < Folk.Num(); ++i)
+	{
+		ACharacter* C = Folk[i];
+		USunsetPersonAnim* Anim = IsValid(C) ? PersonAnim(C) : nullptr;
+		if (!Anim || !FolkGlance.IsValidIndex(i)) continue;
+		float& Glance = FolkGlance[i];
+		const bool bNear = FVector::Dist2D(C->GetActorLocation(), PlayerLoc) < 380.0;
+		if (Glance > 0.f) { Glance -= Real; if (Glance <= 0.f) Glance = FMath::FRandRange(-9.f, -4.f); }
+		else if (bNear) { Glance += Real; if (Glance >= 0.f) Glance = FMath::FRandRange(1.6f, 3.6f); }
+		Look(C, bNear && Glance > 0.f);
+		// (each a moment after the last, not all at once)
+		if (bGunOut != Anim->bHandsUp && (!bGunOut || FMath::FRand() < Real * 3.f)) Anim->bHandsUp = bGunOut;
+	}
 }
 
 // ------------------------------------------------------------------------------------------------------------------------ inside

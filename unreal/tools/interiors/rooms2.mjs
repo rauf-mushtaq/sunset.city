@@ -16,7 +16,7 @@ export const TAKES = ['case', 'loot', 'safe'];
 // ------------------------------------------------------------------------------------------------------------------ the liquor store
 
 function liquor() {
-  const R = new Room('liquor', 'LIQUOR STORE', { w: 760, d: 900, h: 290, ev: 7.0, kind: 'liquor' });
+  const R = new Room('liquor', 'LIQUOR STORE', { w: 760, d: 900, h: 290, ev: 7.0, wb: 3900, kind: 'liquor' });
   const W = 380, holes = { front: [], back: [], left: [], right: [] };
   holes.front.push(entryDoor(R, 'front', -200, { frame: 'black_matte' }));
   holes.front.push(windowIn(R, 'front', -110, 350, 60, 250, { frame: 'black_matte', sill: false, nits: 1900 }));
@@ -65,7 +65,7 @@ function liquor() {
 // ------------------------------------------------------------------------------------------------------------------ the diner
 
 function diner() {
-  const R = new Room('diner', 'DINER', { w: 960, d: 860, h: 310, ev: 7.4, kind: 'diner' });
+  const R = new Room('diner', 'DINER', { w: 960, d: 860, h: 310, ev: 7.4, wb: 4200, kind: 'diner' });
   const W = 480, holes = { front: [], back: [], left: [], right: [] };
   holes.front.push(entryDoor(R, 'front', 0, { frame: 'chrome' }));
   holes.front.push(windowIn(R, 'front', -460, -90, 80, 250, { frame: 'chrome', sill: false, nits: 2300 }));
@@ -152,7 +152,7 @@ function diner() {
 // ------------------------------------------------------------------------------------------------------------------ the jeweller's
 
 function jeweller() {
-  const R = new Room('jeweller', 'JEWELLER', { w: 800, d: 860, h: 340, ev: 6.6, kind: 'jeweller' });
+  const R = new Room('jeweller', 'JEWELLER', { w: 800, d: 860, h: 340, ev: 6.6, wb: 4400, kind: 'jeweller' });
   const W = 400, holes = { front: [], back: [], left: [], right: [] };
   holes.front.push(entryDoor(R, 'front', 0, { frame: 'black_gloss' }));
   shell(R, { floor: 'marble', ceiling: 'ceiling', walls: { front: 'stucco_warm', back: 'stucco_navy', left: 'stucco_warm', right: 'stucco_warm' }, holes, skirting: 'black_gloss' });
@@ -242,7 +242,7 @@ function safeBox(R, P, f, k) {
 }
 
 function office() {
-  const R = new Room('office', 'OFFICE', { w: 960, d: 1050, h: 290, ev: 7.4, kind: 'office' });
+  const R = new Room('office', 'OFFICE', { w: 960, d: 1050, h: 290, ev: 7.4, wb: 4800, kind: 'office' });
   const W = 480, holes = { front: [], back: [], left: [], right: [] };
   holes.front.push(entryDoor(R, 'front', -330, { frame: 'steel' }));
   holes.front.push(windowIn(R, 'front', -190, 440, 90, 250, { frame: 'steel', sill: false, nits: 2300, blinds: 0.35 }));
@@ -315,7 +315,7 @@ function office() {
 // ------------------------------------------------------------------------------------------------------------------ someone's house
 
 function house() {
-  const R = new Room('house', 'SOMEONE\'S HOUSE', { w: 1000, d: 1100, h: 275, ev: 5.8, kind: 'house' });
+  const R = new Room('house', 'SOMEONE\'S HOUSE', { w: 1000, d: 1100, h: 275, ev: 5.8, wb: 4100, kind: 'house' });
   const W = 500, holes = { front: [], back: [], left: [], right: [] };
   holes.front.push(entryDoor(R, 'front', -60, { frame: 'paint_white' }));
   holes.front.push(windowIn(R, 'front', 130, 440, 70, 225, { blinds: 0.3 }));

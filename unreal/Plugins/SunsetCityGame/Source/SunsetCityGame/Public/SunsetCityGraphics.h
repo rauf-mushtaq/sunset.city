@@ -39,6 +39,7 @@ struct SUNSETCITYGAME_API FSunsetCityGraphics
 	static void SpawnLook(UWorld* World);
 	static int32 Now();                                       // the preset in force
 	static bool SoftLamps();                                  // every lamp casts a soft shadow of its own (MegaLights): all but Fast
-	static void Indoors(FPostProcessSettings& S);             // the camera's settings in a room: its light, its glass, its colours
+	static void Indoors(FPostProcessSettings& S, float WhiteKelvin);             // the camera's settings in a room: its light, its glass, its colours
+	static void WhiteBalance(FPostProcessSettings& S, float Kelvin);             // what the camera takes for white (0: as the engine has it)
 	static bool Grade(FPostProcessSettings& S, const TCHAR* Name, double Value);          // one of the camera's settings by its name, if this engine has it
 };

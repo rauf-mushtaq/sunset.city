@@ -28,8 +28,10 @@ Moves/Hold_Pistol.txt
 Moves/Hold_Rocket.txt
 Moves/Hold_SMG.txt
 Moves/Hold_Shotgun.txt
+Moves/Idle_Clasp.txt
 Moves/Idle_Counter.txt
 Moves/Idle_Stand.txt
+Moves/Idle_Write.txt
 Moves/Jump.txt
 Moves/Kick_Front.txt
 Moves/Kick_Front2.txt
@@ -65,6 +67,8 @@ Moves/Roll_Front.txt
 Moves/Run_Jog.txt
 Moves/Run_Shoot.txt
 Moves/Run_Sprint.txt
+Moves/Sit_Type.txt
+Moves/Sit_Wait.txt
 Moves/SpinKick_1.txt
 Moves/SpinKick_2.txt
 Moves/Stab_Backhand.txt

@@ -118,6 +118,7 @@ struct FSunsetPersonProxy : public FAnimInstanceProxy
 	float Phase = 0.f, IdlePhase = 0.f, RaisePhase = 0.f;          // (how far round each cycle)
 	float Speed = 0.f, LegsYaw = 0.f, WalkShare = 0.f, RunShare = 0.f, SprintShare = 0.f;
 	float HoldAlpha = 0.f, AimAlpha = 0.f, RaiseAlpha = 0.f, Pitch = 0.f, Yaw = 0.f, Kick = 0.f;
+	float LookAlpha = 0.f, LookPitch = 0.f, LookYaw = 0.f;          // (the head turned to someone)
 };
 
 // The animation of a person the game puts out, on any body Sunset City's moves fit (City Sample's people): all its own, from the Moves
@@ -136,6 +137,11 @@ public:
 
 	void Shot() { PendingKick += 1.f; }
 	void PlayOnce(const TSharedPtr<const SunsetMoves::FMove>& Move) { PendingOnce = Move; }
+	// Someone to look at (their eyes, in the world), or no one: the head turns to them as far as a head does.
+	bool bLooks = false;
+	FVector LooksAt = FVector::ZeroVector;
+	float EyeUp = 72.f;          // (their eyes over the middle of their capsule)
+	float StartAt = -1.f;          // (how far round their move they start, 0 to 1: two who do the same do not do it together)
 
 	// (handed to the proxy)
 	float PendingKick = 0.f;

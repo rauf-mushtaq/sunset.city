@@ -37,16 +37,19 @@ bool ASunsetCityDirector::IsTaken(int32 Take) const
 	return Take >= 0 && Doors.IsValidIndex(BuiltFor) && (Doors[BuiltFor].Taken >> Take & 1u) != 0u;
 }
 
-// A piece or a thing of the room that goes when something is taken ("..._take2_X"), or the glass (or the safe's door) in front of it ("..._glass2_X").
+// A piece or a thing of the room that goes when something is taken ("..._take2_X"), or the glass (or the safe's door) in front of it and what stands
+// on it ("..._glass2_X"), or that is only there once that is broken ("..._shards2_X").
 void ASunsetCityDirector::KeepTake(const FString& Token, UStaticMeshComponent* Part)
 {
 	for (int32 n = 0; n < 16; ++n)
 	{
-		const bool bGoods = Token.EndsWith(FString::Printf(TEXT("_take%d_X"), n)), bGlass = Token.EndsWith(FString::Printf(TEXT("_glass%d_X"), n));
-		if (!bGoods && !bGlass) continue;
+		const bool bGoods = Token.EndsWith(FString::Printf(TEXT("_take%d_X"), n)), bGlass = Token.EndsWith(FString::Printf(TEXT("_glass%d_X"), n)), bShards = Token.EndsWith(FString::Printf(TEXT("_shards%d_X"), n));
+		if (!bGoods && !bGlass && !bShards) continue;
 		FSunsetTake T;
 		T.Number = n;
 		T.bGlass = bGlass;
+		T.bShards = bShards;
+		if (bShards && Part) Part->SetVisibility(false);
 		T.Part = Part;
 		Takes.Add(T);
 		return;
@@ -57,7 +60,7 @@ void ASunsetCityDirector::KeepTake(const FString& Token, UStaticMeshComponent* P
 void ASunsetCityDirector::ShowTaken()
 {
 	if (Doors.IsValidIndex(BuiltFor) && Doors[BuiltFor].Taken != 0u && GetWorld()->GetTimeSeconds() - Doors[BuiltFor].RobbedAt > SunsetRobbery::Restock) Doors[BuiltFor].Taken = 0u;
-	for (const FSunsetTake& T : Takes) if (IsValid(T.Part)) T.Part->SetVisibility(!IsTaken(T.Number));
+	for (const FSunsetTake& T : Takes) if (IsValid(T.Part)) T.Part->SetVisibility(T.bShards == IsTaken(T.Number));
 }
 
 void ASunsetCityDirector::StartRobbing(APlayerController* PC, int32 Spot)
@@ -98,7 +101,7 @@ void ASunsetCityDirector::UpdateRobbing(APlayerController* PC, float Real)
 	{
 		// the glass goes, and the alarm with it
 		RobStage = 1;
-		for (const FSunsetTake& T : Takes) if (T.Number == Take && T.bGlass && IsValid(T.Part)) T.Part->SetVisibility(false);
+		for (const FSunsetTake& T : Takes) if (T.Number == Take && (T.bGlass || T.bShards) && IsValid(T.Part)) T.Part->SetVisibility(T.bShards);
 		if (PlayerGun) PlayerGun->Smash();
 		Rumble(0.7f, 0.15f, true);
 		if (Wanted < 2) SetWanted(2, TEXT("The jeweller's alarm is ringing"));
@@ -116,7 +119,7 @@ void ASunsetCityDirector::UpdateRobbing(APlayerController* PC, float Real)
 	// taken
 	Robbing = -1;
 	if (Doors.IsValidIndex(BuiltFor) && Take >= 0) { Doors[BuiltFor].Taken |= 1u << Take; Doors[BuiltFor].RobbedAt = GetWorld()->GetTimeSeconds(); }
-	for (const FSunsetTake& T : Takes) if (T.Number == Take && IsValid(T.Part)) T.Part->SetVisibility(false);
+	for (const FSunsetTake& T : Takes) if (T.Number == Take && IsValid(T.Part)) T.Part->SetVisibility(T.bShards);
 	const int64 Got = 100 * int64(bCase ? FMath::RandRange(15, 48) : bSafe ? FMath::RandRange(45, 130) : FMath::RandRange(2, 14));
 	AddMoney(Got);
 	Rumble(0.25f, 0.1f, false);

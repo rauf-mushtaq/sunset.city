@@ -611,6 +611,68 @@ def book(m):
 
     cycle_('Idle_Counter', 'behind a counter, the hands on it, looking about', 6.0, at_counter)
 
+    # ---- people with nothing to do with you: customers, a guard, someone at a desk
+    def look_about(p, wide, up=0.0):
+        """the head going to one side for a while, back, and to the other (nobody's goes round and round)"""
+        a = smooth(min(1.0, max(0.0, math.sin(2 * math.pi * p) * 1.8))) - 0.7 * smooth(min(1.0, max(0.0, -math.sin(2 * math.pi * p + 0.5) * 2.2)))
+        return (wide * a, up - 2.0 * abs(a), 0.0)
+
+    def clasped(p):
+        """standing with the hands together in front, the weight going from one foot to the other"""
+        s = math.sin(2 * math.pi * p)
+        breath = 0.5 - 0.5 * math.cos(6 * math.pi * p)
+        v = merge(standing)
+        v.update(hips=(2.0 * s, 0.0, -2.2 * s), hips_at=(0.0, 3.0 * s, -3.0), chest=(-1.5 * s, 1.0 * breath, 1.8 * s), head=look_about(p, 22.0),
+                 l_foot=(1.0, -13.0, 9.0), l_toes=(-13.0, 0.0), r_foot=(-1.0, 13.0, 9.0), r_toes=(14.0, 0.0),
+                 r_hand=(20.0, 5.0 + 1.5 * s, 94.0 + 0.6 * breath), r_dir=(0.22, -0.72, -0.66), r_side=(0.55, -0.35, 0.75), r_elbow=(-0.55, 1.0, -0.1),
+                 l_hand=(17.5, -6.5 + 1.5 * s, 95.0 + 0.6 * breath), l_dir=(0.22, 0.72, -0.66), l_side=(0.55, 0.35, 0.75), l_elbow=(-0.55, -1.0, -0.1))
+        return v
+
+    cycle_('Idle_Clasp', 'standing with the hands together in front, waiting, looking about', 9.0, clasped)
+
+    def writing(p):
+        """at a high desk: bent over it a little, one hand flat on the paper, the other writing along the lines, a look up at the end"""
+        up = smooth(max(0.0, min(1.0, (p - 0.78) / 0.06))) * (1.0 - smooth(max(0.0, min(1.0, (p - 0.93) / 0.06))))
+        line = (p / 0.78 * 4.0) % 1.0 if p < 0.78 else 0.0
+        across = (line / 0.88 if line < 0.88 else (1.0 - line) / 0.12) if p < 0.78 else 0.0
+        jot = math.sin(2 * math.pi * 26 * p) * (1.0 if p < 0.78 and line < 0.88 else 0.0)
+        v = merge(standing)
+        v.update(hips=(0.0, -4.0, 1.5), hips_at=(-3.0, 1.0, -3.5), chest=(4.0, -13.0 + 5.0 * up, 0.0), head=(-4.0 + 26.0 * up, -26.0 + 27.0 * up, 0.0),
+                 l_foot=(6.0, -12.0, 9.0), l_toes=(-10.0, 0.0), r_foot=(-7.0, 12.0, 9.0), r_toes=(12.0, 0.0),
+                 r_hand=(29.0 + 0.5 * jot, 9.0 + 6.0 * across, 111.0 + 0.4 * jot), r_dir=(0.80, -0.50, -0.34), r_side=(0.25, -0.60, 0.76), r_elbow=(-0.5, 1.0, -0.35),
+                 l_hand=(26.0, -15.0, 109.0), l_dir=(0.72, 0.68, -0.12), l_side=(0.66, -0.72, 0.1), l_elbow=(-0.5, -1.0, -0.3))
+        return v
+
+    cycle_('Idle_Write', 'writing at a high desk, a look up now and then', 10.0, writing)
+
+    def seated(p):
+        """sitting back, the hands on the legs, looking about (the game puts the feet on the floor, and so the hips at a seat's height)"""
+        s = math.sin(2 * math.pi * p)
+        breath = 0.5 - 0.5 * math.cos(6 * math.pi * p)
+        v = merge(standing)
+        v.update(hips=(0.0, 9.0, 0.0), hips_at=(0.0, 0.0, -40.0), chest=(1.5 * s, -5.0 + 1.0 * breath, 0.0), head=look_about(p, 28.0, -5.0),
+                 l_foot=(44.0, -14.0, 9.0), l_toes=(-9.0, 0.0), l_knee=(0.0, 60.0), r_foot=(39.0, 15.0, 9.0), r_toes=(12.0, 0.0), r_knee=(0.0, 60.0),
+                 r_hand=(26.0, 13.0, 68.5), r_dir=(0.88, -0.32, -0.22), r_side=(-0.25, -0.86, 0.3), r_elbow=(-0.7, 0.9, -0.2),
+                 l_hand=(28.0, -11.5, 68.5), l_dir=(0.88, 0.32, -0.22), l_side=(-0.25, 0.86, 0.3), l_elbow=(-0.7, -0.9, -0.2))
+        return v
+
+    cycle_('Sit_Wait', 'sitting back on a seat, the hands on the legs, looking about', 11.0, seated)
+
+    def typing(p):
+        """at a desk: upright on a chair, both hands on the keys, reading the screen, now and then a look at the papers beside it"""
+        aside = smooth(max(0.0, min(1.0, (p - 0.62) / 0.05))) * (1.0 - smooth(max(0.0, min(1.0, (p - 0.86) / 0.05))))
+        tap = 1.0 - aside
+        a, b = math.sin(2 * math.pi * 41 * p) * tap, math.sin(2 * math.pi * 33 * p + 1.0) * tap
+        breath = 0.5 - 0.5 * math.cos(6 * math.pi * p)
+        v = merge(standing)
+        v.update(hips=(0.0, 1.0, 0.0), hips_at=(0.0, 0.0, -38.0), chest=(6.0 * aside, -6.0 + 1.0 * breath, 0.0), head=(24.0 * aside, -9.0 - 14.0 * aside, 0.0),
+                 l_foot=(36.0, -13.0, 9.0), l_toes=(-8.0, 0.0), l_knee=(0.0, 60.0), r_foot=(30.0, 14.0, 9.0), r_toes=(10.0, 0.0), r_knee=(0.0, 60.0),
+                 r_hand=(33.0, 10.0 + 8.0 * aside, 84.5 + 0.35 * a), r_dir=(0.95, -0.22, -0.20 + 0.04 * a), r_side=(-0.12, -0.96, 0.2), r_elbow=(-0.6, 0.8, -0.6),
+                 l_hand=(33.0, -10.0, 84.5 + 0.35 * b), l_dir=(0.95, 0.22, -0.20 + 0.04 * b), l_side=(-0.12, 0.96, 0.2), l_elbow=(-0.6, -0.8, -0.6))
+        return v
+
+    cycle_('Sit_Type', 'at a desk, typing, reading the screen, a look at the papers beside it', 9.0, typing)
+
     def hands_up(p):
         """the hands up by the head, palms out, shaking a little (the upper body only)"""
         shake = 0.8 * math.sin(2 * math.pi * 3 * p)

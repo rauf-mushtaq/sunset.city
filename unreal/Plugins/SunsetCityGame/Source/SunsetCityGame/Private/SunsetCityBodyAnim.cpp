@@ -402,6 +402,7 @@ void FSunsetPersonProxy::PreUpdate(UAnimInstance* InAnimInstance, float DeltaSec
 		if (SprintShare > 0.f && Moves.Sprint->Stride > 0.0) Stride = FMath::Lerp(Stride, Moves.Sprint->Stride * Leg, double(SprintShare));
 		if (Stride > 1.0) Phase = FMath::Fmod(Phase + (bBack ? -1.f : 1.f) * Dt * Speed / float(Stride) + 1.f, 1.f);
 	}
+	if (A->StartAt >= 0.f) { IdlePhase = FMath::Frac(A->StartAt); A->StartAt = -1.f; }
 	if (Moves.Idle.IsValid() && Moves.Idle->Length() > 0.0) IdlePhase = FMath::Fmod(IdlePhase + Dt / float(Moves.Idle->Length()), 1.f);
 	if (Moves.Raise.IsValid() && Moves.Raise->Length() > 0.0) RaisePhase = FMath::Fmod(RaisePhase + Dt / float(Moves.Raise->Length()), 1.f);
 
@@ -413,6 +414,22 @@ void FSunsetPersonProxy::PreUpdate(UAnimInstance* InAnimInstance, float DeltaSec
 	Yaw = A->AimYaw;
 	Kick = FMath::Min(1.5f, FMath::Max(0.f, Kick - Dt * 6.f) + A->PendingKick);
 	A->PendingKick = 0.f;
+
+	// looking at someone: no further round than a head goes, and not at someone behind them
+	bool bLook = false;
+	const AActor* Looker = A->bLooks ? A->GetOwningActor() : nullptr;
+	if (Looker)
+	{
+		const FVector To = Facing.UnrotateVector(A->LooksAt - (Looker->GetActorLocation() + FVector(0, 0, A->EyeUp)));
+		const float Way = float(FMath::Atan2(To.Y, To.X)), Up = float(FMath::Atan2(To.Z, To.Size2D()));
+		bLook = FMath::Abs(Way) < 1.75f && To.Size2D() > 25.0;
+		if (bLook)
+		{
+			LookYaw = FMath::FInterpTo(LookYaw, FMath::Clamp(Way, -1.15f, 1.15f), Dt, LookAlpha > 0.05f ? 5.f : 1000.f);
+			LookPitch = FMath::FInterpTo(LookPitch, FMath::Clamp(Up, -0.6f, 0.5f), Dt, LookAlpha > 0.05f ? 5.f : 1000.f);
+		}
+	}
+	LookAlpha = FMath::FInterpTo(LookAlpha, bLook ? 1.f : 0.f, Dt, 3.5f);
 
 	// a move played once (a flinch)
 	if (A->PendingOnce.IsValid())
@@ -462,6 +479,17 @@ bool FSunsetPersonProxy::Evaluate(FPoseContext& Output)
 
 	// hands up
 	if (Moves.Raise.IsValid()) Layer(SunsetMoves::SampleRound(*Moves.Raise, double(RaisePhase)), Moves.Raise->Mode, SunsetMoves::FHow(), RaiseAlpha);
+
+	// the head turned to who they look at, from whatever it was doing: shared out along the neck, eased in and out
+	if (LookAlpha > 0.004f && !R.Neck.empty())
+	{
+		Posed.From(R, Base);
+		const SunsetMoves::FRot Aim = SunsetMoves::AxisAngle(R.Up, double(LookYaw)) * SunsetMoves::AxisAngle(R.Right, -double(LookPitch));
+		const SunsetMoves::FRot Q = SunsetMoves::ToWanted(R, Posed, SunsetMoves::Head, SunsetMoves::Turn(Aim, R.Fwd), SunsetMoves::Turn(Aim, R.Up));
+		const double Each = double(FMath::SmoothStep(0.f, 1.f, LookAlpha)) * 0.9 / double(R.Neck.size());
+		for (int B : R.Neck) Posed.TurnBone(R, B, SunsetMoves::Part(Q, Each));
+		Base = Posed.Local;
+	}
 
 	// the pistol: low and ready in the right hand, or aimed where they look with both
 	if (Moves.Hold.IsValid() && HoldAlpha > 0.001f && !Moves.Hold->Frames.empty())

@@ -6,8 +6,20 @@
 #include "UObject/Object.h"
 #include "SunsetCityPeople.generated.h"
 
+class AActor;
 class USceneComponent;
+class USunsetLook;
 class UMaterialInstanceDynamic;
+
+namespace SunsetPeople
+{
+	// Someone you stand in front of: every part of them (the body, the clothes, the face, the hair) at its best, however far off they were seen.
+	void BestDetail(AActor* Who);
+	// What someone is made of, in the log: each part, whether it shows, how many levels of detail it has and the best there is of them now.
+	void Tell(const AActor* Who, const TCHAR* Whose);
+	// How smartly someone is dressed: a jacket and a tie well over nothing, a hooded top and shorts well under it.
+	float Smart(const USunsetLook* Look);
+}
 
 // One person's look: copies of the parts they are made of (their body and what is on it: clothes, shoes, a face, hair), never put in the
 // world themselves, only copied again onto whoever wears the look; where each is attached and whose pose it takes.

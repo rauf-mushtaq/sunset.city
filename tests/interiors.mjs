@@ -94,6 +94,8 @@ for (const R of rooms) {
   const inBlock = R.blocks.filter(b => b.kind === 1).some(b => R.spawn.at[0] > b.min[0] && R.spawn.at[0] < b.max[0] && R.spawn.at[1] > b.min[1] && R.spawn.at[1] < b.max[1]);
   check(`${R.name}: not inside the furniture`, !inBlock);
   check(`${R.name}: it has lights`, R.lamps.length >= 3 && R.lamps.every(l => l.lm > 0 && l.k >= 1500 && l.k <= 12000));
+  const moves = (R.folk || []).map(f => f.move).filter(m => !fs.existsSync(path.join(PLUGIN, 'Moves', m + '.txt')));
+  if ((R.folk || []).length) check(`${R.name}: the people in it do moves there are, inside it`, !moves.length && R.folk.every(f => inside(f.at, 15)), moves.join(' '));
   check(`${R.name}: with sensible things in it`, R.props.length > 20 && R.props.every(p => p.at.every(Number.isFinite) && p.scale.every(s => s > 0) && json.models[p.key]), R.props.length);
 }
 const byKind = k => rooms.find(R => R.kind === k).spots.map(s => s.kind);
@@ -109,7 +111,10 @@ check('the office and the house have a safe', byKind('office').includes('safe') 
 for (const R of rooms) {
   const takes = R.spots.filter(s => ['case', 'loot', 'safe'].includes(s.kind)).length;
   const gone = new Set([...Object.keys(R.pieces).filter(k => R.pieces[k].length).map(k => (k.match(/^take(\d+)$/) || [])[1]), ...R.props.map(p => p.take)].filter(t => t !== undefined && t !== null && +t >= 0).map(Number));
-  if (takes || gone.size) check(`${R.name}: each thing that can be taken is there to be seen, and nothing else goes`, takes <= 16 && gone.size === takes && [...gone].every(t => t < takes), `${takes} spots, goes: ${[...gone].join(' ')}`);
+  // (100 and up: what lies on the glass of a case, and goes with it; 200 and up: the glass broken, which is not there until then)
+  const taken = [...gone].filter(t => t < 100), glass = [...gone].filter(t => t >= 100);
+  if (takes || gone.size) check(`${R.name}: each thing that can be taken is there to be seen, and nothing else goes`, takes <= 16 && taken.length === takes && taken.every(t => t < takes), `${takes} spots, goes: ${taken.join(' ')}`);
+  if (glass.length) check(`${R.name}: glass that breaks is the glass of a case there is`, glass.every(t => t < 300 && t % 100 < takes), glass.join(' '));
 }
 
 console.log('the fronts');

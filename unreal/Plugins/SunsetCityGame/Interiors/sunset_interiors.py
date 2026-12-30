@@ -1087,8 +1087,9 @@ def plain_map(path, colour):
 
 
 # What a surface, or a part of one of our models (its extras: sc_detail...), can say about itself up close: which fine pattern is over it (DETAILS),
-# how many of it across one copy of its own picture, how deep; how much it has been touched and scratched (marks) and how much dust is on it.
-FINE = ("detail", "detail_tile", "detail_bump", "marks", "marks_tile", "dust", "wear", "vary")
+# how many of it across one copy of its own picture, how deep; how much it has been touched and scratched (marks) and how much dust is on it; the
+# pile of velvet and suede (fuzz: how much lighter it is seen along it); a cut stone (gem: how bright its sparks are, in nits).
+FINE = ("detail", "detail_tile", "detail_bump", "marks", "marks_tile", "dust", "wear", "vary", "fuzz", "gem")
 # The fine patterns: a normal map (none: made here), and how many metres across it is.
 DETAILS = {"grain": (None, 0.10), "leather": ("surfaces/sc_leather037/sc_leather037_nor_gl_2k.jpg", 0.30), "canvas": ("surfaces/sc_fabric030/sc_fabric030_nor_gl_2k.jpg", 0.12),
            "weave": ("surfaces/sc_fabric061/sc_fabric061_nor_gl_2k.jpg", 0.16), "brushed": (None, 0.25)}
@@ -1098,12 +1099,12 @@ MARKS = "surfaces/sc_marks/sc_marks_1k.jpg"          # (red, fingers and smears;
 LEAFY_MODELS = ("plant_big", "plant_mid", "plant_small", "shrub_a", "shrub_b")
 LEAFY_SURFACES = ("palm_leaf", "palm_dead", "sage", "straw", "cloth_blue", "cloth_red", "cloth_white", "cloth_yellow")
 # Too smooth to have a grain or a mark on them.
-CLEAN_SURFACES = ("glass", "glass_dark", "mirror", "water", "pool_water", "sea", "gem_blue", "gem_green", "gem_red", "gold", "silver", "chrome")
+CLEAN_SURFACES = ("glass", "glass_dark", "mirror", "water", "pool_water", "sea", "gem_blue", "gem_green", "gem_red", "gem_diamond", "gem_ruby", "gem_sapphire", "gem_emerald", "gem_amethyst", "gold", "silver", "chrome", "rosegold", "pearl")
 
 
 def paint_of(j, m, where):
-    """What a glTF material asks for: which of the paints it takes ("solid", "sheet": seen from both sides, "cut": with holes, "leaf", "glass"), its
-    pictures (paths) and its numbers. j: the glTF it is in; where: that glTF's folder."""
+    """What a glTF material asks for: which of the paints it takes ("solid", "sheet": seen from both sides, "cut": with holes, "leaf", "glass",
+    "gem": a cut stone), its pictures (paths) and its numbers. j: the glTF it is in; where: that glTF's folder."""
     pbr = m.get("pbrMetallicRoughness", {})
 
     def picture(ref):
@@ -1120,7 +1121,7 @@ def paint_of(j, m, where):
     glow = [float(c) for c in m.get("emissiveFactor", (0.0, 0.0, 0.0))]
     tint = [float(c) for c in pbr.get("baseColorFactor", (1.0, 1.0, 1.0, 1.0))]
     return {
-        "kind": "glass" if mode == "BLEND" else "cut" if mode == "MASK" else "sheet" if both else "solid",
+        "kind": "gem" if "sc_gem" in m.get("extras", {}) else "glass" if mode == "BLEND" else "cut" if mode == "MASK" else "sheet" if both else "solid",
         "tint": tint[:3], "opacity": tint[3], "color": picture(pbr.get("baseColorTexture")),
         "normal": picture(m.get("normalTexture")), "bump": float((m.get("normalTexture") or {}).get("scale", 1.0)),
         "surface": surface, "rough": float(pbr.get("roughnessFactor", 1.0)), "metal": float(pbr.get("metallicFactor", 1.0)),
@@ -1645,6 +1646,80 @@ def make_mark(unreal, base, own):
     return g.done()
 
 
+# What is seen in a cut stone: the look goes in, is bent, meets one of the eight big facets underneath (or a small one near the edge), is thrown
+# across to the one opposite and out through the top again, each colour a little further than the next. What it finds up there: a ceiling of lamps
+# (sparks), walls (soft patches), and where it cannot get out, or meets whoever is looking, darkness. Every stone has its own numbers: its place in
+# the picture is a whole number (which stone) and -0.45 to 0.45 across it. Far away it is its own average.
+GEM_LOOK = """float2 which = floor(UV + 0.5);
+float2 p = (UV - which) / 0.45;
+float seed = dot(which, float2(1.7, 0.9)) + 0.37;
+float3 v = normalize(View);
+float wide = saturate((max(length(Dx), length(Dy)) / 0.45 - 0.25) / 0.6);
+#if defined(LUMEN_CARD_CAPTURE) && LUMEN_CARD_CAPTURE
+wide = 1;
+#endif
+const float turn = 0.78539816;
+float3 seen = 0;
+for (int c = 0; c < 3; c++)
+{
+    float n = c == 0 ? 2.36 : c == 1 ? 2.42 : 2.50;
+    float3 d = float3(-v.xy / n, 0);
+    d.z = -sqrt(saturate(1 - dot(d.xy, d.xy)));
+    float2 q = p - d.xy / d.z * 0.5;
+    float a = atan2(q.y, q.x + 1e-5) / turn, s = floor(a + 0.5), f = a - s;
+    bool small = length(q) > 0.50 + 0.42 * abs(f);
+    float t = (small ? s + 0.30 * sign(f) : s) * turn;
+    float2 lean = small ? float2(0.672, 0.7405) : float2(0.654, 0.7565);
+    float3 r = reflect(d, float3(-cos(t) * lean.x, -sin(t) * lean.x, lean.y));
+    t = floor(atan2(r.y, r.x + 1e-5) / turn + 0.5) * turn;
+    r = reflect(r, float3(-cos(t) * 0.654, -sin(t) * 0.654, 0.7565));
+    float2 e = r.xy * n;
+    float up = sqrt(saturate(1 - dot(e, e)));
+    float2 cell = e * 4.2 + seed * float2(1.7, 0.9), at = floor(cell);
+    cell = cell - at - 0.5;
+    float h = frac(sin(dot(at, float2(127.1, 311.7))) * 43758.5453), h2 = frac(sin(dot(at.yx, float2(127.1, 311.7)) + 231.6) * 43758.5453);
+    float lamp = h > 0.76 ? pow(saturate(1 - dot(cell, cell) * 3.2), 2) * (0.15 + 0.85 * h2 * h2 * h2) * Power : 0;
+    at = floor(e * 2.6 + float2(seed, -seed));
+    h = frac(sin(dot(at, float2(127.1, 311.7)) + 127.0) * 43758.5453);
+    float wall = (4 + 66 * h * h) * (0.35 + 0.65 * up);
+    float self = saturate((length(e - v.xy) - 0.08) / 0.14);
+    float out1 = dot(e, e) > 1 ? 1.2 : (lamp + wall) * self * (0.55 + 0.45 * up);
+    out1 = lerp(out1, Power * 0.02 + 16, wide);
+    seen[c] = out1 * pow(Tint[c], 1.6) + (dot(e, e) > 1 ? 0 : lamp * 0.10 * (1 - wide));
+}
+return seen;"""
+
+
+def make_gem(unreal, base):
+    """A cut stone's paint: what is seen in it (GEM_LOOK), and the room mirrored on its facets."""
+    g = Graph(unreal, "M_SC_Gem", base + "/Paints", used_with_instanced_static_meshes=True, used_with_nanite=True)
+    node, join, give = g.node, g.join, g.give
+    tint = g.colour("Tint", (1.0, 1.0, 1.0, 1.0), -900, -300)
+    look = node("Custom", -450, 0, code=GEM_LOOK, output_type=unreal.CustomMaterialOutputType.CMOT_FLOAT3, description="GemLook")
+    pins = []
+    for name in ("UV", "View", "Dx", "Dy", "Power", "Tint"):
+        pin = unreal.CustomInput()
+        pin.set_editor_property("input_name", name)
+        pins.append(pin)
+    look.set_editor_property("inputs", pins)
+    uv = node("TextureCoordinate", -1200, 0)
+    join(uv, "", look, "UV")
+    view = node("Transform", -900, 100, transform_source_type=unreal.MaterialVectorCoordTransformSource.TRANSFORMSOURCE_WORLD, transform_type=unreal.MaterialVectorCoordTransform.TRANSFORM_TANGENT)
+    join(node("CameraVectorWS", -1200, 150), "", view, "")
+    join(view, "", look, "View")
+    for k, (kind, pin) in enumerate((("DDX", "Dx"), ("DDY", "Dy"))):
+        d = node(kind, -900, 250 + 100 * k)
+        join(uv, "", d, "")
+        join(d, "", look, pin)
+    join(g.number("Power", 600.0, -900, 480), "", look, "Power")
+    join(tint, "", look, "Tint")
+    give(look, "", "EMISSIVE_COLOR")
+    give(g.mix_colour((0.17, 0.17, 0.17), g.op("Multiply", tint, 0.17, -500, -300), node("Constant", -500, -180, r=0.6), -250, -250), "", "BASE_COLOR")
+    give(node("Constant", -250, -100, r=1.0), "", "METALLIC")
+    give(g.number("Rough", 0.02, -250, 150), "", "ROUGHNESS")
+    return g.done()
+
+
 def make_paint(unreal, base, kind, own, thin=True):
     """One of the paints everything in the rooms and the towns wears (paint_of's kinds), its pictures and numbers left open for each thing's own
     instance of it. It can be put on many copies of a thing at once (each a touch lighter or darker than the next) and on Nanite's meshes, which
@@ -1716,6 +1791,9 @@ def make_paint(unreal, base, kind, own, thin=True):
     g.join(clean, "", painted, "A")
     g.join(g.node("Constant3Vector", -900, -300, constant=unreal.LinearColor(0.30, 0.275, 0.24, 0.0)), "", painted, "B")
     g.join(dusty, "", painted, "Alpha")
+    # velvet and suede: their pile catches the light seen along it
+    pile = g.op("Multiply", g.node("Fresnel", -900, -850, exponent=3.0, base_reflect_fraction=0.0), g.op("Multiply", g.number("Fuzz", 0.0, -900, -950), 2.0, -700, -950), -550, -850)
+    painted = g.op("Multiply", painted, g.op("Add", pile, 1.0, -400, -800), -250, -500)
     g.give(painted, "", "BASE_COLOR")
     g.give(g.op("Multiply", surface, g.op("Multiply", g.number("Metal", 0.0, -1350, 0), g.op("Subtract", g.node("Constant", -1500, 60, r=1.0), dusty, -1350, 80), -1150, 20), -950, 0, "B"), "", "METALLIC")
     # shine: its own, dulled and polished in patches; smears and scratches go towards half dull, dust right to dull
@@ -1766,14 +1844,14 @@ def paint_everything(unreal, base, spec, src_root, work, meshes, log, warn, led)
         prints.append(file_print(path))
     wanted = paints_wanted(spec, src_root)
     paints = {}
-    how = stamp_of(prints, inspect.getsource(make_paint), inspect.getsource(Graph))
+    painter, cutter = stamp_of(prints, inspect.getsource(make_paint), inspect.getsource(Graph)), stamp_of(GEM_LOOK, inspect.getsource(make_gem), inspect.getsource(Graph))
     for kind in sorted(set(p["kind"] for p in wanted.values())):
-        there = folder + "/M_SC_" + kind.capitalize()
+        there, how = folder + "/M_SC_" + kind.capitalize(), cutter if kind == "gem" else painter
         if led.same("master " + kind, how) and eal.does_asset_exist(there):
             paints[kind] = eal.load_asset(there)
             continue
         try:
-            paints[kind] = make_paint(unreal, base, kind, own)
+            paints[kind] = make_gem(unreal, base) if kind == "gem" else make_paint(unreal, base, kind, own)
         except Exception as e:
             if kind != "glass":
                 raise
@@ -1806,11 +1884,13 @@ def paint_everything(unreal, base, spec, src_root, work, meshes, log, warn, led)
             mel.set_material_instance_parent(mi, paints[p["kind"]])
             mel.set_material_instance_vector_parameter_value(mi, "Tint", unreal.LinearColor(p["tint"][0], p["tint"][1], p["tint"][2], 1.0))
             numbers = {"Rough": p["rough"], "Marks": p["marks"], "MarksTile": p["marks_tile"]}
-            if p["kind"] == "glass":
+            if p["kind"] == "gem":
+                numbers = {"Rough": p["rough"], "Power": p["gem"]}
+            elif p["kind"] == "glass":
                 numbers["Opacity"] = p["opacity"]
             else:
                 numbers.update({"Metal": p["metal"], "Shade": p["shade"], "Bump": p["bump"], "Wear": p["wear"], "DetailBump": p["detail_bump"], "DetailTile": p["detail_tile"],
-                                "Dust": p["dust"], "Vary": p["vary"], "GlowPower": p["power"]})
+                                "Dust": p["dust"], "Vary": p["vary"], "GlowPower": p["power"], "Fuzz": p.get("fuzz", 0.0)})
                 if p["detail_bump"] > 0 and p["detail"] != "grain":
                     try:
                         mel.set_material_instance_texture_parameter_value(mi, "Detail", bring_picture(unreal, base + "/Pictures", os.path.join(src_root, fine), "normal", led) if fine else own[p["detail"]])
@@ -2211,6 +2291,9 @@ def _selftest():
           "glass is seen through, leaves let the light through, a lamp glows clean")
     check(c0["kind"] == "sheet" and c0["color"] == os.path.join(tmp, "models", "chair_01", "textures", "a diff_1k.jpg") and c0["bump"] == 0.5 and c0["metal"] == 1.0 and c1["kind"] == "cut" and c1["power"] == 900,
           "a chair wears its own (%s)" % c0["color"])
+    cut = paints_wanted({"surfaces": {"stone": {"color": [0.9, 0.9, 1.0], "metal": 1.0, "rough": 0.02, "size": 1, "gem": 900}, "cloth": {"color": [0.1, 0.2, 0.1], "fuzz": 1.5}}}, tmp)
+    check(cut["SCS_stone_X"]["kind"] == "gem" and cut["SCS_stone_X"]["gem"] == 900 and cut["SCS_cloth_X"]["kind"] == "solid" and cut["SCS_cloth_X"]["fuzz"] == 1.5, "a cut stone gets its own paint, velvet its pile")
+    check(GEM_LOOK.count("{") == GEM_LOOK.count("}") and GEM_LOOK.count("(") == GEM_LOOK.count(")") and GEM_LOOK.rstrip().endswith("return seen;"), "and its sums are whole")
     for make, name in ((wear_map, "wear.png"), (grain_map, "grain.png"), (brushed_map, "brushed.png")):
         data = open(make(os.path.join(tmp, name), 64), "rb").read()
         raw = zlib.decompress(data[data.index(b"IDAT") + 4:-16])

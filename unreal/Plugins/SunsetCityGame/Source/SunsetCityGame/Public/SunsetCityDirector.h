@@ -182,7 +182,7 @@ struct FSunsetTake
 	GENERATED_BODY()
 
 	int32 Number = 0;
-	bool bGlass = false;
+	bool bGlass = false, bShards = false;          // (in front of it; what is left of that when it is broken)
 	UPROPERTY() TObjectPtr<UStaticMeshComponent> Part = nullptr;
 };
 
@@ -390,6 +390,7 @@ private:
 	USunsetLook* CaptureLook(ACharacter* From);
 	USunsetLook* KeepLook(USunsetLook* Look);
 	USunsetLook* PickLook(const USunsetLook* Avoid = nullptr) const;
+	USunsetLook* PickLookFor(bool bSmart, const TArray<USunsetLook*>& Worn) const;
 	ACharacter* SpawnPerson(const FVector& Feet, float Yaw, USunsetLook* Look, FName Tag, bool bAlways);
 	USunsetPersonAnim* PersonAnim(const AActor* A) const;
 	void TintClothes(ACharacter* Who, const FLinearColor& Colour);
@@ -452,6 +453,9 @@ private:
 	void BuildRoom(int32 Room);
 	void ClearRoom();
 	void SpawnClerk();
+	void SpawnFolk();
+	ACharacter* PutInRoom(const FVector& Feet, float Yaw, USunsetLook* Look, const TCHAR* Move, float StartAt);
+	void UpdateFolk(float Real);
 	int32 SpotHere() const;
 	FString SpotPrompt(int32 Spot) const;
 	void UseSpot(APlayerController* PC, int32 Spot);
@@ -574,6 +578,9 @@ private:
 	UPROPERTY() TObjectPtr<AActor> RoomActor = nullptr;                  // the room you are in (its walls, furniture, lights)
 	UPROPERTY() TMap<FString, TObjectPtr<UStaticMesh>> InteriorMeshes;   // (loaded as the rooms need them)
 	UPROPERTY() TObjectPtr<ACharacter> Clerk = nullptr;
+	UPROPERTY() TArray<TObjectPtr<ACharacter>> Folk;                     // the others who are in the room: more who work there, customers
+	UPROPERTY() TArray<TObjectPtr<USunsetLook>> RoomLooks;               // (the looks the people in the room wear, the clerk's first)
+	TArray<float> FolkGlance;                                            // (how long each goes on looking at you, or, below 0, not)
 	UPROPERTY() TArray<TObjectPtr<USunsetLook>> Looks;                   // the people seen in the street (their looks), the first seen first
 	UPROPERTY() TObjectPtr<USunsetLook> PlayerLook = nullptr;            // the one the player wears (none: their own)
 	TArray<TWeakObjectPtr<USceneComponent>> WornParts;                   // (what wearing it put on the player)

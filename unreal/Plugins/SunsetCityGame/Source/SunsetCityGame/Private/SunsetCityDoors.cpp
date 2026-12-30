@@ -621,6 +621,7 @@ bool ASunsetCityDirector::ReadyRoom(int32 Room, int32 Door)
 	}
 	SetLeaf(Door, 0.f);
 	if (SunsetRooms::HasClerk(R)) SpawnClerk();
+	SpawnFolk();
 	if (SunsetRooms::Is(R.Kind, "garage")) SpawnKeptCar();
 	ShowTaken();
 	return true;
@@ -794,7 +795,7 @@ void ASunsetCityDirector::OpenView(APlayerController* PC, bool bIn)
 		E->bAlwaysPersistRenderingState = true;
 		E->bUseCustomProjectionMatrix = true;
 		FPostProcessSettings& S = E->PostProcessSettings;
-		if (bIn) { FSunsetCityGraphics::Indoors(S); SunsetRooms::RoomExposure(S, Ev, 20.f); } else StreetExposure(S, 20.f);
+		if (bIn) { FSunsetCityGraphics::Indoors(S, SunsetInteriorData::Rooms[BuiltRoom].WB); SunsetRooms::RoomExposure(S, Ev, 20.f); } else StreetExposure(S, 20.f);
 		S.bOverride_DynamicGlobalIlluminationMethod = true;
 		S.DynamicGlobalIlluminationMethod = EDynamicGlobalIlluminationMethod::Lumen;
 		S.bOverride_ReflectionMethod = true;
@@ -1028,7 +1029,12 @@ void ASunsetCityDirector::EaseLight(bool bIn)
 		DoorLight = P;
 	}
 	DoorLight->Settings = FPostProcessSettings();
-	if (bIn && BuiltRoom >= 0) SunsetRooms::RoomExposure(DoorLight->Settings, SunsetInteriorData::Rooms[BuiltRoom].EV, 14.f);
+	if (bIn && BuiltRoom >= 0)
+	{
+		const SunsetInteriorData::FRoom& R = SunsetInteriorData::Rooms[BuiltRoom];
+		SunsetRooms::RoomExposure(DoorLight->Settings, R.EV, 14.f);
+		FSunsetCityGraphics::WhiteBalance(DoorLight->Settings, R.WB);
+	}
 	else StreetExposure(DoorLight->Settings, 14.f);
 	DoorLight->bEnabled = true;
 	DoorLightFor = 1.2f;

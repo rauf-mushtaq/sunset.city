@@ -28,6 +28,27 @@ const own = (id, extra = {}) => ({ id: 'sc_' + id, res: 'own', ...extra });
 const OWN = JSON.parse(fs.readFileSync(path.join(here, 'own.json'), 'utf8'));          // { base: where they are, files: { path: [bytes, md5] } }
 
 export const MODELS = {
+  // the bank: a banking hall of 1924 in cream and green marble and bronze, and what is in it
+  bfloor: own('bfloor'), bwall_front: own('bwall_front'), bwall_left: own('bwall_left'), bwall_right: own('bwall_right'),
+  bwall_back: own('bwall_back'), bcornice: own('bcornice'), bcolumn: own('bcolumn'), bcoffer_a: own('bcoffer_a'), bcoffer_b: own('bcoffer_b'),
+  bcoffer_c: own('bcoffer_c'), bcoffer_d: own('bcoffer_d'), bbeams: own('bbeams'), brosette: own('brosette'), bvault: own('bvault'),
+  bcounter: own('bcounter', { glow: { GLOW_number: 260, GLOW_lamp: 700 } }), bcounter_glass: own('bcounter_glass', { clear: true }),
+  bvaultdoor: own('bvaultdoor'), bcapital: own('bcapital'), bcap_flat: own('bcap_flat'), bmedal: own('bmedal'), bbench: own('bbench'),
+  bclock: own('bclock'), bchair_exec: own('bchair_exec'), bchair_captain: own('bchair_captain'), barmchair: own('barmchair'), bdesk: own('bdesk'),
+  bfiles: own('bfiles'), bfiles_open: own('bfiles_open'), bprinter: own('bprinter'), btray: own('btray'), btray_clear: own('btray_clear'),
+  bcalc: own('bcalc'), bcalendar: own('bcalendar'), bshredder: own('bshredder'), bbin: own('bbin'), bkeys: own('bkeys'), bcooler: own('bcooler'),
+  bpalm: own('bpalm'), bplant_white: own('bplant_white'), bbust: own('bbust'), blamp_desk: own('blamp_desk'), burn: own('burn'),
+  bcarpet: own('bcarpet'), brunner: own('brunner'), bpendant: own('bpendant', { glow: { GLOW_alabaster: 140 } }),
+  bsconce: own('bsconce', { glow: { GLOW_cloth: 110 } }), bsofa: own('bsofa'), bwrite: own('bwrite'), bqueue: own('bqueue'),
+  bposter_light: own('bposter_light'), bposter_car: own('bposter_car'), bposter_boat: own('bposter_boat'), bposter_home: own('bposter_home'),
+  brates: own('brates'), bnotice: own('bnotice'), bleaflets: own('bleaflets'), bnext: own('bnext'), binsured: own('binsured'), btable: own('btable'), bmags: own('bmags'), jplinth: own('jplinth'),
+  bmonitor: own('bmonitor', { glow: { GLOW_screen: 120 } }), bnotes: own('bnotes'), bstamps: own('bstamps'), bpens: own('bpens'),
+  batm: own('batm', { glow: { GLOW_cash: 80 } }), bplanter: own('bplanter'), atm: own('atm'), pinpad: own('pinpad'),
+  // sockets, switches, air grilles, detectors, exit signs: what every real room has on its walls and ceiling
+  fsocket: own('fsocket'), fswitch: own('fswitch'), fdata: own('fdata'), ftherm: own('ftherm'), fgrille: own('fgrille'), fgrille_b: own('fgrille_b'),
+  fdiffuser: own('fdiffuser'), fsprinkler: own('fsprinkler'), fsmoke: own('fsmoke'), fexit: own('fexit', { glow: { GLOW_ft_exit: 150 } }),
+  femergency: own('femergency'), fpull: own('fpull'), fstrobe: own('fstrobe'), fkeypad: own('fkeypad'), fspeaker: own('fspeaker'),
+  fdome: own('fdome'), fstaff: own('fstaff'),
   // the boxing gym's own
   ring: own('ring'), ring_steps: own('ring_steps'), bag_rail: own('gym_bagrail'), speed_bag: own('gym_speedbag'),
   bag_vintage: own('bag_vintage'), bag_red: own('bag_red'), bag_black: own('bag_black'), bag_taped: own('bag_taped'),
@@ -188,7 +209,7 @@ export const SURFACES = {
   rug: s('poly_wool_herringbone', '1k', 0.27),
   mat: s('poly_wool_herringbone', '1k', 0.27, { color: [0.22, 0.22, 0.24] }),
   // plain ones
-  steel: { color: [0.62, 0.63, 0.65], metal: 1.0, rough: 0.32 },
+  steel: { color: [0.62, 0.63, 0.65], metal: 1.0, rough: 0.32, detail: 'brushed', detail_bump: 0.08, marks: 0.35 },
   chrome: { color: [0.9, 0.9, 0.9], metal: 1.0, rough: 0.12 },
   mirror: { color: [0.94, 0.94, 0.94], metal: 1.0, rough: 0.02 },
   black_gloss: { color: [0.012, 0.012, 0.014], metal: 0.0, rough: 0.12 },
@@ -292,6 +313,58 @@ export const SURFACES = {
   galvanised: { color: [0.55, 0.57, 0.58], metal: 1.0, rough: 0.42, detail: 'brushed', detail_bump: 0.25, marks: 0.5, dust: 0.2 },
   brass: { color: [0.74, 0.53, 0.24], metal: 1.0, rough: 0.26, detail: 'brushed', detail_bump: 0.12, marks: 0.4 },
   steel_brushed: { color: [0.62, 0.62, 0.62], metal: 1.0, rough: 0.30, detail: 'brushed', detail_bump: 0.4, marks: 0.5 },
+  // ---- the jeweller's: veneer, polished stone, suede and velvet (fuzz: how much lighter it is seen along it), precious metals, cut stones
+  // (gem: how bright their sparks are, in nits: worked out facet by facet, M_SC_Gem), pearls
+  walnut: s('black_walnut_veneer_02', '2k', 1.0, { color: [0.44, 0.38, 0.32], rough: 0.55, marks: 0.25 }),
+  marble_black: s('sc_marble006', '2k', 1.6, { rough: 0.55, marks: 0.35 }),
+  marble_grey: s('sc_marble012', '2k', 1.8, { rough: 0.6, marks: 0.4 }),
+  marble_white: s('sc_marble021', '2k', 1.8, { rough: 0.6, marks: 0.35 }),
+  lacquer_ivory: { color: [0.70, 0.64, 0.53], metal: 0.0, rough: 0.36, detail: 'grain', detail_bump: 0.05, marks: 0.25 },
+  lacquer_green: { color: [0.012, 0.040, 0.030], metal: 0.0, rough: 0.30, detail: 'grain', detail_bump: 0.05, marks: 0.35 },
+  // the bank: real stones (each slab and block is cut from its own part of them), bronze, plaster
+  marble_cream: s('sc_marble014', '4k', 2.2, { rough: 0.44, marks: 0.45, dust: 0.1 }),
+  marble_verde: s('sc_marble009', '4k', 1.9, { rough: 0.4, marks: 0.4 }),
+  marble_brown: s('sc_marble008', '2k', 1.7, { rough: 0.42, marks: 0.35 }),
+  travertine: s('sc_travertine009', '4k', 2.6, { rough: 0.92, marks: 0.2, dust: 0.1, wear: 0.12 }),
+  travertine_b: s('sc_travertine009', '4k', 2.6, { color: [0.90, 0.89, 0.87], rough: 0.95, marks: 0.2, dust: 0.12, wear: 0.12 }),
+  grout: { color: [0.24, 0.21, 0.17], metal: 0.0, rough: 0.95, detail: 'grain', detail_bump: 0.6, detail_tile: 8, dust: 0.3 },
+  bronze: { color: [0.40, 0.255, 0.125], metal: 1.0, rough: 0.36, detail: 'brushed', detail_bump: 0.1, marks: 0.45, wear: 0.3 },
+  bronze_dark: { color: [0.105, 0.075, 0.05], metal: 0.85, rough: 0.48, detail: 'grain', detail_bump: 0.15, marks: 0.45, dust: 0.12, wear: 0.35 },
+  gilt: { color: [0.80, 0.57, 0.26], metal: 1.0, rough: 0.42, detail: 'grain', detail_bump: 0.2, marks: 0.25, dust: 0.2, wear: 0.4 },
+  plaster_ivory: s('sc_paintedplaster017', '2k', 2.5, { color: [0.98, 0.93, 0.83], rough: 1.0, dust: 0.15, wear: 0.12 }),
+  plaster_sage: s('sc_paintedplaster017', '2k', 2.5, { color: [0.36, 0.42, 0.38], rough: 1.0, dust: 0.12, wear: 0.15 }),
+  steel_dark: { color: [0.27, 0.28, 0.30], metal: 1.0, rough: 0.44, detail: 'brushed', detail_bump: 0.18, marks: 0.6, dust: 0.12, wear: 0.35 },
+  blind_green: s('sc_fabric061', '2k', 0.42, { color: [0.075, 0.14, 0.10], rough: 0.9, marks: 0.05, dust: 0.15 }),          // (a window's blind)
+  brass_worn: { color: [0.62, 0.43, 0.19], metal: 1.0, rough: 0.34, detail: 'brushed', detail_bump: 0.12, marks: 0.6, wear: 0.4, dust: 0.05 },
+  plastic_white: { color: [0.70, 0.69, 0.655], metal: 0.0, rough: 0.42, detail: 'grain', detail_bump: 0.12, detail_tile: 26, marks: 0.35, dust: 0.10, wear: 0.1 },          // (switches, sockets, alarms: a little yellowed)
+  plastic_dark: { color: [0.028, 0.029, 0.031], metal: 0.0, rough: 0.52, detail: 'grain', detail_bump: 0.25, detail_tile: 26, marks: 0.3, dust: 0.12 },
+  plastic_warm: { color: [0.50, 0.48, 0.43], metal: 0.0, rough: 0.50, detail: 'grain', detail_bump: 0.25, detail_tile: 26, marks: 0.35, dust: 0.12, wear: 0.2 },
+  plastic_red: { color: [0.42, 0.022, 0.02], metal: 0.0, rough: 0.42, detail: 'grain', detail_bump: 0.15, detail_tile: 26, marks: 0.3 },
+  plastic_blue: { color: [0.02, 0.055, 0.25], metal: 0.0, rough: 0.38, detail: 'grain', detail_bump: 0.15, detail_tile: 26, marks: 0.3 },
+  rubber_red: { color: [0.30, 0.05, 0.035], metal: 0.0, rough: 0.85, detail: 'grain', detail_bump: 0.3, detail_tile: 26, dust: 0.1 },
+  pencil: { color: [0.62, 0.38, 0.06], metal: 0.0, rough: 0.38, marks: 0.3 },
+  earth: { color: [0.045, 0.032, 0.022], metal: 0.0, rough: 0.98, detail: 'grain', detail_bump: 1.0, detail_tile: 5, dust: 0.1 },
+  bark: { color: [0.16, 0.095, 0.055], metal: 0.0, rough: 0.95, detail: 'grain', detail_bump: 0.8, detail_tile: 9 },
+  glow_led_red: { color: [1.0, 0.06, 0.03], glow: 260 },          // (small figures that light up)
+  glass_clear: { color: [0.86, 0.94, 0.91], metal: 0.0, rough: 0.03, alpha: 0.09, marks: 0.3 },
+  velvet_red: { color: [0.17, 0.008, 0.012], metal: 0.0, rough: 0.92, detail: 'grain', detail_bump: 0.3, detail_tile: 40, marks: 0.05, wear: 0.25, fuzz: 2.0 },
+  suede_ivory: { color: [0.66, 0.60, 0.50], metal: 0.0, rough: 0.92, detail: 'grain', detail_bump: 0.35, detail_tile: 40, marks: 0.05, wear: 0.12, fuzz: 0.35 },
+  suede_taupe: { color: [0.235, 0.19, 0.145], metal: 0.0, rough: 0.94, detail: 'grain', detail_bump: 0.35, detail_tile: 40, marks: 0.05, wear: 0.2, fuzz: 0.7 },
+  suede_dark: { color: [0.035, 0.034, 0.036], metal: 0.0, rough: 0.94, detail: 'grain', detail_bump: 0.35, detail_tile: 40, marks: 0.05, wear: 0.2, fuzz: 1.2 },
+  velvet_green: { color: [0.008, 0.042, 0.028], metal: 0.0, rough: 0.95, detail: 'grain', detail_bump: 0.3, detail_tile: 40, marks: 0.05, wear: 0.25, fuzz: 2.2 },
+  leatherette: { color: [0.70, 0.65, 0.56], metal: 0.0, rough: 0.52, detail: 'leather', detail_bump: 0.3, detail_tile: 14, marks: 0.1 },
+  leatherette_green: { color: [0.010, 0.048, 0.034], metal: 0.0, rough: 0.45, detail: 'leather', detail_bump: 0.35, detail_tile: 14, marks: 0.2 },
+  rosegold: { color: [0.93, 0.56, 0.42], metal: 1.0, rough: 0.17 },
+  steel_watch: { color: [0.60, 0.60, 0.61], metal: 1.0, rough: 0.24, detail: 'brushed', detail_bump: 0.12, marks: 0.2 },
+  pearl: { color: [0.80, 0.74, 0.66], metal: 0.0, rough: 0.16 },
+  silk_greige: s('sc_fabric061', '2k', 0.42, { color: [0.95, 0.86, 0.74], rough: 0.8, marks: 0.05, fuzz: 0.5 }),          // (the walls' panels)
+  frosted: { color: [1.0, 0.86, 0.66], glow: 2600 },          // (a small lamp's shade)
+  gem_crystal: { color: [0.94, 0.95, 0.97], metal: 1.0, rough: 0.03, size: 1, gem: 700 },
+  gem_diamond: { color: [0.96, 0.97, 1.0], metal: 1.0, rough: 0.02, size: 1, gem: 900 },
+  gem_ruby: { color: [0.80, 0.012, 0.045], metal: 1.0, rough: 0.02, size: 1, gem: 420 },
+  gem_sapphire: { color: [0.035, 0.10, 0.85], metal: 1.0, rough: 0.02, size: 1, gem: 420 },
+  gem_emerald: { color: [0.015, 0.55, 0.19], metal: 1.0, rough: 0.02, size: 1, gem: 380 },
+  gem_amethyst: { color: [0.36, 0.08, 0.70], metal: 1.0, rough: 0.02, size: 1, gem: 420 },
 };
 
 // What is painted, stained or scuffed on the walls and floors, laid over whatever is there.
@@ -339,6 +412,13 @@ const TONES = {
   sc_corrugatedsteel007a: [0.450, 0.450, 0.450],
   sc_paintedbricks001: [0.499, 0.499, 0.499],
   sc_diamondplate009: [0.401, 0.401, 0.401],
+  black_walnut_veneer_02: [0.340, 0.200, 0.119],
+  rosewood_veneer1: [0.155, 0.033, 0.005],
+  sc_marble011: [0.111, 0.088, 0.069],
+  sc_marble008: [0.154, 0.095, 0.050],
+  sc_marble009: [0.014, 0.021, 0.018],
+  sc_marble014: [0.614, 0.543, 0.453],
+  sc_travertine009: [0.555, 0.485, 0.426],
 };
 // A surface's colour on its own (linear RGB), its roughness and how metal it is.
 export function surfaceTone(sf) {
