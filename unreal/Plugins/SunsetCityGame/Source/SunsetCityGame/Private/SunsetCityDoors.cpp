@@ -50,9 +50,9 @@
 
 static TAutoConsoleVariable<int32> CVarScDoorView(TEXT("sc.DoorView"), 1,
 	TEXT("1: an opening door shows the room (or the street) beyond it, drawn live. 0: a plain glow stands in, which is lighter on the graphics card."));
-static TAutoConsoleVariable<int32> CVarScStreet(TEXT("sc.Street"), 10,
+static TAutoConsoleVariable<int32> CVarScStreet(TEXT("sc.Street"), 12,
 	TEXT("The street outside in a room's windows: how many frames its picture is taken over as you walk up (1: one, without the light that bounces about; 0: plain daylight instead)."));
-static TAutoConsoleVariable<float> CVarScStreetGain(TEXT("sc.StreetGain"), 2.5f, TEXT("How bright the street is through a room's windows, against how bright it is out there."));
+static TAutoConsoleVariable<float> CVarScStreetGain(TEXT("sc.StreetGain"), 0.6f, TEXT("How bright the street is by day through a room's windows, against what is white in the room (1)."));
 static TAutoConsoleVariable<int32> CVarScFronts(TEXT("sc.Fronts"), 32, TEXT("How many shop fronts and doors are up at once round you (0: none)."));
 
 namespace SunsetDoors
@@ -644,10 +644,15 @@ namespace SunsetDoors
 	// where the picture is taken from (out from the wall and up, in cm) and what it takes in (116 degrees across), and how far off the buildings
 	// over the road are taken to be
 	const float StreetOut = 110.f, StreetUp = 165.f, StreetAcross = 1.6f, StreetRing = 2200.f;
+	// what the camera it is taken with is set to (EV) by night and by day, and every how many frames it takes one (each costs as much as two of
+	// the game's own)
+	const float StreetEvNight = 1.f, StreetEvDay = 8.f;
+	const int32 StreetEvery = 3;
 }
 
-// The street in front of a door as its room's windows are to show it: a wide picture from the doorstep, over a few frames so that the light in it
-// settles. Nobody in it (they would stand still in it for as long as you are in). Without a door of its own, from where you stood.
+// The street in front of a door as its room's windows are to show it: a wide picture from the doorstep, through all the camera's steps but the
+// film's own curve and over a dozen frames, so that the light in it settles and each smooths the last (without that, leaves and lamps are
+// grain). Nobody in it (they would stand still in it for as long as you are in). Without a door of its own, from where you stood.
 void ASunsetCityDirector::TakeStreet(int32 Door)
 {
 	bStreetTaken = true;
@@ -656,7 +661,7 @@ void ASunsetCityDirector::TakeStreet(int32 Door)
 	const int32 Frames = Preset == FSunsetCityGraphics::Fast ? FMath::Min(1, CVarScStreet.GetValueOnGameThread()) : CVarScStreet.GetValueOnGameThread();
 	if (!StreetPaint || Frames <= 0) { StreetPicture = nullptr; return; }
 	const FTransform Street = Doors.IsValidIndex(Door) ? Doors[Door].Frame() : FTransform(FRotator(0.f, DoorOutYaw + 180.f, 0.f), DoorOut - FVector(0.0, 0.0, 92.0));
-	const int32 Wide = Preset == FSunsetCityGraphics::Fast ? 1536 : Preset == FSunsetCityGraphics::PS5 ? 2560 : Preset == FSunsetCityGraphics::Ultra ? 3072 : 4096;
+	const int32 Wide = Preset == FSunsetCityGraphics::Fast ? 1536 : Preset == FSunsetCityGraphics::PS5 ? 2304 : Preset == FSunsetCityGraphics::Ultra ? 2816 : 3840;
 	const int32 Tall = Wide * 2 / 3;
 	if (!StreetPicture || StreetPicture->SizeX != Wide)
 	{
@@ -679,12 +684,13 @@ void ASunsetCityDirector::TakeStreet(int32 Door)
 	A->SetRootComponent(E);
 	E->SetMobility(EComponentMobility::Movable);
 	E->TextureTarget = StreetPicture;
-	E->CaptureSource = ESceneCaptureSource::SCS_SceneColorHDR;
+	E->CaptureSource = ESceneCaptureSource::SCS_FinalColorHDR;
 	E->FOVAngle = FMath::RadiansToDegrees(2.f * FMath::Atan(SunsetDoors::StreetAcross));
-	E->bCaptureEveryFrame = Frames > 1;
+	E->bCaptureEveryFrame = false;
 	E->bCaptureOnMovement = false;
-	E->bAlwaysPersistRenderingState = Frames > 1;
-	for (const TCHAR* Flag : { TEXT("SkeletalMeshes"), TEXT("MotionBlur"), TEXT("Bloom"), TEXT("TemporalAA"), TEXT("Particles"), TEXT("TextRender") })
+	E->bAlwaysPersistRenderingState = true;
+	E->bUseRayTracingIfEnabled = Frames > 1;          // (City Sample's Lumen is ray traced: without it the street has only its sun and its lamps)
+	for (const TCHAR* Flag : { TEXT("SkeletalMeshes"), TEXT("MotionBlur"), TEXT("Bloom"), TEXT("Particles"), TEXT("TextRender"), TEXT("DepthOfField"), TEXT("LensFlares"), TEXT("Vignette"), TEXT("Grain") })
 		SunsetDoors::ShowFlag(E->ShowFlags, Flag, false);
 	for (const TCHAR* Flag : { TEXT("LumenGlobalIllumination"), TEXT("LumenReflections") }) SunsetDoors::ShowFlag(E->ShowFlags, Flag, Frames > 1);
 	FPostProcessSettings& S = E->PostProcessSettings;
@@ -692,27 +698,49 @@ void ASunsetCityDirector::TakeStreet(int32 Door)
 	S.DynamicGlobalIlluminationMethod = Frames > 1 ? EDynamicGlobalIlluminationMethod::Lumen : EDynamicGlobalIlluminationMethod::None;
 	S.bOverride_ReflectionMethod = true;
 	S.ReflectionMethod = Frames > 1 ? EReflectionMethod::Lumen : EReflectionMethod::None;
+	const float Ev = FMath::Lerp(SunsetDoors::StreetEvNight, SunsetDoors::StreetEvDay, FMath::Clamp(Daylight, 0.f, 1.f));
+	SunsetRooms::RoomExposure(S, Ev, 20.f);
+	S.AutoExposureMinBrightness = S.AutoExposureMaxBrightness = 0.5f * (S.AutoExposureMinBrightness + S.AutoExposureMaxBrightness);          // (always the same)
+	const IConsoleVariable* Ext = IConsoleManager::Get().FindConsoleVariable(TEXT("r.DefaultFeature.AutoExposure.ExtendDefaultLuminanceRange"));
+	StreetWhite = !Ext || Ext->GetInt() != 0 ? 1.2f * FMath::Pow(2.f, S.AutoExposureMinBrightness) : S.AutoExposureMinBrightness / 0.18f;
+	for (const TCHAR* Name : { TEXT("VignetteIntensity"), TEXT("BloomIntensity"), TEXT("LensFlareIntensity"), TEXT("FilmGrainIntensity"), TEXT("SceneFringeIntensity"), TEXT("Sharpen") })
+		FSunsetCityGraphics::Grade(S, Name, 0.0);
+	for (const TCHAR* Name : { TEXT("LocalExposureHighlightContrastScale"), TEXT("LocalExposureShadowContrastScale") }) FSunsetCityGraphics::Grade(S, Name, 1.0);
 	E->PostProcessBlendWeight = 1.f;
 	E->RegisterComponent();
 	E->SetWorldLocationAndRotation(Street.TransformPosition(FVector(-SunsetDoors::StreetOut, 0.0, SunsetDoors::StreetUp)), FRotator(0.f, float(Street.Rotator().Yaw) + 180.f, 0.f));
 	StreetFrames = Frames;
 	StreetDrawn = 0;
+	StreetStep = 0;
 	bStreetTaken = false;
-	if (Frames <= 1) E->CaptureSceneDeferred();
 }
 
 void ASunsetCityDirector::UpdateStreet()
 {
 	if (!IsValid(StreetEye)) return;
-	if (--StreetFrames > -2) { bStreetTaken = ++StreetDrawn > 1; return; }          // (a frame or two over: the last picture is drawn after this)
+	if (StreetFrames > 0)
+	{
+		if (StreetStep++ % SunsetDoors::StreetEvery != 0) return;
+		if (USceneCaptureComponent2D* E = StreetEye->FindComponentByClass<USceneCaptureComponent2D>()) E->CaptureSceneDeferred();
+		--StreetFrames;
+		++StreetDrawn;
+		StreetStep = 1;
+		return;
+	}
+	if (++StreetStep < 5) return;          // (a frame or two over: the last picture is drawn after this)
+	bStreetTaken = true;
 	EndStreet();
 }
 
-// The street's picture is what it is now: you are going in, and its sun goes out. (Straight in, before a frame of it was drawn: one is, here.)
+// The street's picture is what it is now: you are going in, and its sun goes out. (Straight in, with hardly a frame of it drawn: a few are, here.)
 void ASunsetCityDirector::EndStreet()
 {
 	if (!IsValid(StreetEye)) return;
-	if (!bStreetTaken) if (USceneCaptureComponent2D* E = StreetEye->FindComponentByClass<USceneCaptureComponent2D>()) E->CaptureScene();
+	if (!bStreetTaken) if (USceneCaptureComponent2D* E = StreetEye->FindComponentByClass<USceneCaptureComponent2D>())
+	{
+		const int32 AtLeast = FMath::Min(4, StreetDrawn + StreetFrames);
+		for (; StreetDrawn < AtLeast; ++StreetDrawn) E->CaptureScene();
+	}
 	bStreetTaken = true;
 	StreetEye->Destroy();
 	StreetEye = nullptr;
@@ -732,7 +760,11 @@ UMaterialInstanceDynamic* ASunsetCityDirector::StreetPane(UObject* Outer, const 
 	D->SetVectorParameterValue(TEXT("Lens"), FLinearColor(SunsetDoors::StreetAcross, SunsetDoors::StreetAcross * float(StreetPicture->SizeY) / float(FMath::Max(1, StreetPicture->SizeX)), SunsetDoors::StreetRing, 0.f));
 	D->SetScalarParameterValue(TEXT("Shine"), Shine);
 	D->SetScalarParameterValue(TEXT("Marks"), Shine > 0.f ? 0.35f : 0.f);
-	D->SetScalarParameterValue(TEXT("Gain"), FMath::Lerp(1.2f, CVarScStreetGain.GetValueOnGameThread(), FMath::Clamp(Daylight, 0.f, 1.f)));
+	// by night as bright as it was, by day as bright as a street is in a photograph taken for the room (its white: 1.2 x 2^EV nits)
+	const float Ev = BuiltRoom >= 0 ? SunsetInteriorData::Rooms[BuiltRoom].EV : 7.f;
+	D->SetScalarParameterValue(TEXT("Night"), 1.2f * StreetWhite);
+	D->SetScalarParameterValue(TEXT("Want"), CVarScStreetGain.GetValueOnGameThread() * 1.2f * FMath::Pow(2.f, Ev));
+	D->SetScalarParameterValue(TEXT("Day"), FMath::Clamp(Daylight, 0.f, 1.f));
 	return D;
 }
 

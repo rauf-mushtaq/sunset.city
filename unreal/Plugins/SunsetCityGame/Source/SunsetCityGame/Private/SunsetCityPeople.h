@@ -15,6 +15,8 @@ namespace SunsetPeople
 {
 	// Someone you stand in front of: every part of them (the body, the clothes, the face, the hair) at its best, however far off they were seen.
 	void BestDetail(AActor* Who);
+	// What they hold put away (a cup, a telephone, a handbag, a case: their hands are busy with something else here), and staff's rucksacks too.
+	void EmptyHands(AActor* Who, bool bStaff);
 	// What someone is made of, in the log: each part, whether it shows, how many levels of detail it has and the best there is of them now.
 	void Tell(const AActor* Who, const TCHAR* Whose);
 	// How smartly someone is dressed: a jacket and a tie well over nothing, a hooded top and shorts well under it.

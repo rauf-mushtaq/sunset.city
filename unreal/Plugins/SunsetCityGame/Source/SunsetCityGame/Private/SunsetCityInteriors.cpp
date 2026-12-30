@@ -1374,6 +1374,9 @@ void ASunsetCityDirector::ClearRoom()
 	Folk.Reset();
 	FolkGlance.Reset();
 	RoomLooks.Reset();
+	FolkCame.Reset();
+	bClerkCame = false;
+	FolkLooks = -1;
 	if (IsValid(KeptCar)) KeptCar->Destroy();
 	KeptCar = nullptr;
 	if (IsValid(RoomActor)) RoomActor->Destroy();
@@ -1412,26 +1415,35 @@ ACharacter* ASunsetCityDirector::PutInRoom(const FVector& Feet, float Yaw, USuns
 // works the same.
 void ASunsetCityDirector::SpawnClerk()
 {
-	if (BuiltRoom < 0) return;
+	if (BuiltRoom < 0 || bClerkCame) return;
 	const SunsetInteriorData::FRoom& Here = SunsetInteriorData::Rooms[BuiltRoom];
 	const SunsetInteriorData::FSpot* S = SunsetRooms::FindSpot(Here, "clerk");
 	if (!S) return;
 	const bool bSmart = SunsetRooms::Is(Here.Kind, "bank") || SunsetRooms::Is(Here.Kind, "jeweller");
 	Clerk = PutInRoom(RoomOrigin + FVector(S->X, S->Y, S->Z), S->Yaw, PickLookFor(bSmart, TArray<USunsetLook*>()), TEXT("Idle_Counter"), 0.f);
 	if (!Clerk) return;
+	bClerkCame = true;
+	SunsetPeople::EmptyHands(Clerk, true);
 	static bool bTold = false;
 	if (!bTold) { bTold = true; SunsetPeople::Tell(Clerk, TEXT("clerk")); }
 }
 
-// The others in the room: more who work there, and customers, each someone else seen in the street (when there is no one left who is not in
-// there already, no more: never the same person twice).
+// The others in the room: more who work there, and customers, each someone else (when there is no one left who is not in there already, no
+// more for now: never the same person twice). Asked again as more people become known, it fills the places that are still empty.
 void ASunsetCityDirector::SpawnFolk()
 {
 	if (BuiltRoom < 0 || CVarScFolk.GetValueOnGameThread() == 0) return;
 	const SunsetInteriorData::FRoom& Here = SunsetInteriorData::Rooms[BuiltRoom];
 	const bool bSmart = SunsetRooms::Is(Here.Kind, "bank") || SunsetRooms::Is(Here.Kind, "jeweller") || SunsetRooms::Is(Here.Kind, "office");
+	FolkLooks = Looks.Num();
+	const int32 Before = Folk.Num();
+	Folk.SetNum(Here.NumFolk);
+	FolkCame.SetNumZeroed(Here.NumFolk);
+	for (int32 i = Before; i < Here.NumFolk; ++i) FolkGlance.Add(FMath::FRandRange(-6.f, -1.f));
+	int32 In = 0, New = 0;
 	for (int32 i = 0; i < Here.NumFolk; ++i)
 	{
+		if (FolkCame[i]) { ++In; continue; }
 		const SunsetInteriorData::FFolk& F = Here.Folk[i];
 		TArray<USunsetLook*> Worn;
 		for (USunsetLook* L : RoomLooks) Worn.Add(L);
@@ -1440,15 +1452,24 @@ void ASunsetCityDirector::SpawnFolk()
 		ACharacter* B = PutInRoom(RoomOrigin + FVector(F.X, F.Y, F.Z), F.Yaw, Look, *SunsetRooms::Str(F.Move), FMath::Frac(0.37f * float(i + 1)));
 		if (!B) continue;
 		if (USunsetPersonAnim* Anim = PersonAnim(B)) if (F.Move[0] == 'S') Anim->EyeUp = 34.f;          // (Sit_Wait, Sit_Type: their eyes are lower)
-		Folk.Add(B);
-		FolkGlance.Add(FMath::FRandRange(-6.f, -1.f));
+		SunsetPeople::EmptyHands(B, F.bStaff);
+		Folk[i] = B;
+		FolkCame[i] = true;
+		++In;
+		++New;
 	}
-	UE_LOG(LogTemp, Log, TEXT("Sunset City interiors: %d of %d people in %s (%d looks to choose from)"), Folk.Num(), Here.NumFolk, *SunsetRooms::Str(Here.Name), Looks.Num());
+	if (New > 0 || Before == 0) UE_LOG(LogTemp, Log, TEXT("Sunset City interiors: %d of %d people in %s (%d looks to choose from)"), In, Here.NumFolk, *SunsetRooms::Str(Here.Name), Looks.Num());
 }
 
 // They look at you now and then as you come near (someone who works there, longer), and put their hands up when a gun comes out.
 void ASunsetCityDirector::UpdateFolk(float Real)
 {
+	if (BuiltRoom >= 0 && FolkLooks != Looks.Num())
+	{
+		// (someone new is known: whoever is still missing here)
+		if (SunsetRooms::HasClerk(SunsetInteriorData::Rooms[BuiltRoom])) SpawnClerk();
+		SpawnFolk();
+	}
 	const bool bRobbery = HoldUp >= 0.f || Robbing >= 0 || bRobbedHere;
 	const bool bGunOut = bRobbery || (Weapon != 0 && bAiming);
 	auto Look = [&](ACharacter* C, bool bAtYou)

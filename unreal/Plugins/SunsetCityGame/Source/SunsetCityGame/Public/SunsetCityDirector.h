@@ -387,7 +387,8 @@ private:
 	// people's looks (SunsetCityPeople.cpp): copied from City Sample's people in the street as you pass them, and worn by the police on foot,
 	// the clerks and the teller, and by the player (P: PEOPLE, kept between games)
 	void UpdateLooks(float Real);
-	USunsetLook* CaptureLook(ACharacter* From);
+	void UpdateCast(float Real);
+	USunsetLook* CaptureLook(ACharacter* From, bool bUnseen = false);
 	USunsetLook* KeepLook(USunsetLook* Look);
 	USunsetLook* PickLook(const USunsetLook* Avoid = nullptr) const;
 	USunsetLook* PickLookFor(bool bSmart, const TArray<USunsetLook*>& Worn) const;
@@ -578,9 +579,12 @@ private:
 	UPROPERTY() TObjectPtr<AActor> RoomActor = nullptr;                  // the room you are in (its walls, furniture, lights)
 	UPROPERTY() TMap<FString, TObjectPtr<UStaticMesh>> InteriorMeshes;   // (loaded as the rooms need them)
 	UPROPERTY() TObjectPtr<ACharacter> Clerk = nullptr;
-	UPROPERTY() TArray<TObjectPtr<ACharacter>> Folk;                     // the others who are in the room: more who work there, customers
+	UPROPERTY() TArray<TObjectPtr<ACharacter>> Folk;                     // the others who are in the room: more who work there, customers (none yet: null)
 	UPROPERTY() TArray<TObjectPtr<USunsetLook>> RoomLooks;               // (the looks the people in the room wear, the clerk's first)
 	TArray<float> FolkGlance;                                            // (how long each goes on looking at you, or, below 0, not)
+	TArray<bool> FolkCame;                                               // (who has been put in the room, whatever became of them)
+	bool bClerkCame = false;
+	int32 FolkLooks = -1;                                                // (how many looks there were when the room was last filled)
 	UPROPERTY() TArray<TObjectPtr<USunsetLook>> Looks;                   // the people seen in the street (their looks), the first seen first
 	UPROPERTY() TObjectPtr<USunsetLook> PlayerLook = nullptr;            // the one the player wears (none: their own)
 	TArray<TWeakObjectPtr<USceneComponent>> WornParts;                   // (what wearing it put on the player)
@@ -588,6 +592,11 @@ private:
 	TWeakObjectPtr<USkeletalMeshComponent> WornMesh;                     // (the player's mesh the parts follow)
 	uint8 WornTick = 0;                                                  // (its animation's tick option before)
 	TMap<TWeakObjectPtr<AActor>, double> LookTried;                      // (people looked at, and when)
+	UPROPERTY() TSubclassOf<ACharacter> CastClass;                       // City Sample's own person, made up at random (UpdateCast)
+	UPROPERTY() TObjectPtr<ACharacter> CastMember = nullptr;             // (the one being dressed)
+	float CastTime = 0.f, CastPause = 4.f, CastDressed = 0.f;
+	int32 CastMade = 0, CastFails = 0;
+	bool bCastOver = false;
 	float LookScan = 0.f;
 	bool bLookLoaded = false;
 	UPROPERTY() TObjectPtr<APawn> KeptCar = nullptr;                     // the car in the garage, while you are in there
@@ -756,7 +765,8 @@ private:
 	UPROPERTY() TObjectPtr<UTextureRenderTarget2D> StreetPicture = nullptr;
 	UPROPERTY() TObjectPtr<AActor> StreetEye = nullptr;
 	int32 StreetFrames = 0;                      // (how many more frames the picture is taken over)
-	int32 StreetDrawn = 0;
+	int32 StreetDrawn = 0, StreetStep = 0;
+	float StreetWhite = 1.f;                     // (how many nits come out at 1 in it)
 	bool bStreetTaken = false;
 	int32 RoomPreset = -1;                       // (which graphics the room's look was made for)
 	// SunsetCityRobbery.cpp

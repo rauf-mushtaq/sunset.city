@@ -42,9 +42,14 @@
 static TAutoConsoleVariable<int32> CVarScLooks(TEXT("sc.Looks"), 1,
 	TEXT("Copy the looks of City Sample's people near you, for the police on foot, the clerks and PEOPLE (1), or not (0)."));
 
+static TAutoConsoleVariable<int32> CVarScCast(TEXT("sc.Cast"), 26,
+	TEXT("How many people the game has made up for itself (by City Sample's own wardrobe) as it starts, so that there is someone for every room (0: only those you pass in the street)."));
+
 namespace SunsetPeople
 {
-	const int32 MaxLooks = 48;            // (people kept)
+	const int32 MaxLooks = 56;            // (people kept)
+	const float Dressed = 3.f;            // (how smartly someone has to be dressed to stand behind a bank's counter: Smart)
+	const int32 WantDressed = 8;          // (how many of those there should be)
 	const int32 MaxParts = 40;            // (parts of one person)
 	const float Near = 2500.f;            // (how close someone has to be to be looked at)
 	const double Again = 45.0;            // (seconds before the same person is looked at again: the street's people are reused for others)
@@ -154,6 +159,26 @@ namespace SunsetPeople
 				L->SetForceRenderedLOD(0);
 			}
 		}
+	}
+
+	void EmptyHands(AActor* Who, bool bStaff)
+	{
+		if (!Who) return;
+		TArray<UStaticMeshComponent*> Parts;
+		Who->GetComponents<UStaticMeshComponent>(Parts);
+		for (UStaticMeshComponent* P : Parts)
+		{
+			const FString N = P->GetStaticMesh() ? P->GetStaticMesh()->GetName().ToLower() : FString();
+			bool bHeld = false;
+			for (const TCHAR* Word : { TEXT("briefcase"), TEXT("cup"), TEXT("phone"), TEXT("purse") }) bHeld |= N.StartsWith(Word);
+			if (bHeld || (bStaff && N.Contains(TEXT("backpack")))) P->SetVisibility(false);
+		}
+	}
+
+	// One of an actor's own switches, by its name (City Sample's classes are not ours to build against).
+	void Switch(UObject* On, const TCHAR* Name, bool bValue)
+	{
+		if (const FBoolProperty* P = FindFProperty<FBoolProperty>(On->GetClass(), Name)) P->SetPropertyValue_InContainer(On, bValue);
 	}
 
 	void Tell(const AActor* Who, const TCHAR* Whose)
@@ -313,11 +338,11 @@ namespace SunsetPeople
 // ------------------------------------------------------------------------------------------------------------------------ looks from the street
 
 // A copy of how From looks: its body (its mesh), then what is attached under it, then any other of its parts that show. Null if it has no
-// body, or is not to be seen.
-USunsetLook* ASunsetCityDirector::CaptureLook(ACharacter* From)
+// body, or is not to be seen (bUnseen: it is hidden on purpose, and looked at all the same).
+USunsetLook* ASunsetCityDirector::CaptureLook(ACharacter* From, bool bUnseen)
 {
 	USkeletalMeshComponent* Shape = From ? From->GetMesh() : nullptr;
-	if (!Shape || !Shape->GetSkeletalMeshAsset() || From->IsHidden()) return nullptr;
+	if (!Shape || !Shape->GetSkeletalMeshAsset() || (From->IsHidden() && !bUnseen)) return nullptr;
 	TArray<USceneComponent*> Order;
 	Order.Add(Shape);
 	for (int32 i = 0; i < Order.Num() && Order.Num() < SunsetPeople::MaxParts; ++i)
@@ -425,6 +450,7 @@ void ASunsetCityDirector::UpdateLooks(float Real)
 		for (const TWeakObjectPtr<USceneComponent>& H : HiddenOwn) if (USceneComponent* P = H.Get()) if (P->IsVisible()) P->SetVisibility(false);
 	}
 
+	UpdateCast(Real);
 	LookScan -= Real;
 	if (LookScan > 0.f || CVarScLooks.GetValueOnGameThread() == 0 || !bOnFoot || InRoom >= 0 || Looks.Num() >= SunsetPeople::MaxLooks || !GetWorld()) return;
 	LookScan = 1.2f;
@@ -446,6 +472,82 @@ void ASunsetCityDirector::UpdateLooks(float Real)
 		LookTried.Add(TWeakObjectPtr<AActor>(C), Now);
 		KeepLook(CaptureLook(C));
 	}
+}
+
+// City Sample makes its people up out of a wardrobe: a build, a face, hair, clothes and their colours, drawn at random. It is asked for some
+// here as the game starts, one at a time and in the background, high over the city where no one sees them; each has their look copied once they
+// are dressed, and goes. So there is somebody for every room from the start, a few of them dressed for behind a bank's counter, and not only
+// those you happen to have walked past.
+void ASunsetCityDirector::UpdateCast(float Real)
+{
+	const int32 Want = FMath::Min(CVarScCast.GetValueOnGameThread(), SunsetPeople::MaxLooks - 16);
+	if (Want <= 0) bCastOver = true;
+	if (bCastOver || !MoveBook.IsValid() || !GetWorld() || !PlayerPawn.IsValid()) return;
+	CastTime += Real;
+	if (!IsValid(CastMember))
+	{
+		if (CastTime < CastPause) return;
+		int32 Smart = 0;
+		for (const USunsetLook* L : Looks) if (L && L->bFits && SunsetPeople::Smart(L) >= SunsetPeople::Dressed) ++Smart;
+		const bool bEnough = CastMade >= Want && (Smart >= SunsetPeople::WantDressed || CastMade >= Want + 14);
+		if (bEnough || CastFails > 5 || Looks.Num() >= SunsetPeople::MaxLooks - 2)
+		{
+			bCastOver = true;
+			UE_LOG(LogTemp, Log, TEXT("Sunset City: a cast of %d people made up (%d could not be), %d of all %d smartly dressed"), CastMade, CastFails, Smart, Looks.Num());
+			return;
+		}
+		if (!CastClass) CastClass = LoadClass<ACharacter>(nullptr, TEXT("/Game/Crowd/Blueprints/BP_CrowdCharacter.BP_CrowdCharacter_C"));
+		if (!CastClass || !CastClass->FindFunctionByName(TEXT("Randomize")))
+		{
+			bCastOver = true;
+			UE_LOG(LogTemp, Warning, TEXT("Sunset City: City Sample's own people cannot be asked for here: only those you pass in the street are known"));
+			return;
+		}
+		CastTime = 0.f;
+		CastDressed = 0.f;
+		const FTransform At(FRotator::ZeroRotator, PlayerLoc + FVector(0.0, 0.0, 60000.0));
+		ACharacter* B = GetWorld()->SpawnActorDeferred<ACharacter>(CastClass, At, nullptr, nullptr, ESpawnActorCollisionHandlingMethod::AlwaysSpawn);
+		if (!B) { ++CastFails; CastPause = 2.f; return; }
+		B->SetFlags(RF_Transient);
+		B->Tags.Add(TEXT("SunsetMade"));
+		B->AutoPossessAI = EAutoPossessAI::Disabled;
+		B->SetActorHiddenInGame(true);
+		SunsetPeople::Switch(B, TEXT("bShouldBuildOnConstruct"), false);          // (dressed once, below)
+		SunsetPeople::Switch(B, TEXT("bShouldAsyncLoad"), true);
+		B->FinishSpawning(At);
+		B->SetActorEnableCollision(false);
+		B->SetActorTickEnabled(false);
+		TArray<UActorComponent*> Parts;
+		B->GetComponents(Parts);
+		for (UActorComponent* P : Parts)
+		{
+			if (P->GetClass()->GetName().Contains(TEXT("MassAgent"))) P->UnregisterComponent();          // (not one of the crowd that walks about)
+			else P->SetComponentTickEnabled(false);
+		}
+		CastMember = B;
+		if (UFunction* Dress = B->FindFunction(TEXT("Randomize"))) B->ProcessEvent(Dress, nullptr);
+		return;
+	}
+	// dressed? (all six: the frame, the body, the head, a top, a bottom, shoes; or, after a while, whatever there is)
+	int32 On = 0, Of = 0;
+	TArray<USkeletalMeshComponent*> Worn;
+	CastMember->GetComponents<USkeletalMeshComponent>(Worn);
+	for (const USkeletalMeshComponent* W : Worn)
+	{
+		if (W != CastMember->GetMesh() && !W->GetName().StartsWith(TEXT("Additional_"))) continue;
+		++Of;
+		On += W->GetSkeletalMeshAsset() ? 1 : 0;
+	}
+	const bool bAll = Of > 0 && On == Of, bMost = On >= 4 && CastTime > 6.f;
+	CastDressed = bAll || bMost ? CastDressed + Real : 0.f;
+	if (CastDressed < 0.4f && CastTime < 15.f) return;          // (a bag comes out of hiding a moment after the rest)
+	USunsetLook* Look = bAll || bMost ? CaptureLook(CastMember, true) : nullptr;
+	if (KeepLook(Look)) ++CastMade;
+	else ++CastFails;
+	CastMember->Destroy();
+	CastMember = nullptr;
+	CastTime = 0.f;
+	CastPause = CastMade < 10 ? 0.1f : 0.6f;
 }
 
 // One of the looks the police and the clerks can wear (one Sunset City's moves fit), at random, not Avoid if there is another. Null if none.

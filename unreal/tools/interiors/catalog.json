@@ -244,6 +244,10 @@
   },
   "blamp_desk": {
    "id": "sc_blamp_desk",
+   "glow": {
+    "GLOW_bankers_green": 42,
+    "GLOW_bankers_white": 170
+   },
    "drop": [
     "glass"
    ]
@@ -269,7 +273,7 @@
   "bpendant": {
    "id": "sc_bpendant",
    "glow": {
-    "GLOW_alabaster": 140
+    "GLOW_alabaster": 165
    },
    "drop": [
     "glass"
@@ -278,7 +282,7 @@
   "bsconce": {
    "id": "sc_bsconce",
    "glow": {
-    "GLOW_cloth": 110
+    "GLOW_cloth": 135
    },
    "drop": [
     "glass"
@@ -377,7 +381,16 @@
   "bmonitor": {
    "id": "sc_bmonitor",
    "glow": {
-    "GLOW_screen": 120
+    "GLOW_screen": 95
+   },
+   "drop": [
+    "glass"
+   ]
+  },
+  "bmonitor_b": {
+   "id": "sc_bmonitor_b",
+   "glow": {
+    "GLOW_screen": 95
    },
    "drop": [
     "glass"
@@ -404,7 +417,7 @@
   "batm": {
    "id": "sc_batm",
    "glow": {
-    "GLOW_cash": 80
+    "GLOW_cash": 120
    },
    "drop": [
     "glass"
@@ -418,6 +431,9 @@
   },
   "atm": {
    "id": "sc_atm",
+   "glow": {
+    "ATM_BlueScreen": 130
+   },
    "drop": [
     "glass"
    ]
@@ -485,7 +501,7 @@
   "fexit": {
    "id": "sc_fexit",
    "glow": {
-    "GLOW_ft_exit": 150
+    "GLOW_ft_exit": 95
    },
    "drop": [
     "glass"
@@ -529,6 +545,264 @@
   },
   "fstaff": {
    "id": "sc_fstaff",
+   "drop": [
+    "glass"
+   ]
+  },
+  "jfloor": {
+   "id": "sc_jfloor",
+   "drop": [
+    "glass"
+   ]
+  },
+  "jrug": {
+   "id": "sc_jrug",
+   "drop": [
+    "glass"
+   ]
+  },
+  "jcornice": {
+   "id": "sc_jcornice",
+   "drop": [
+    "glass"
+   ]
+  },
+  "jcove": {
+   "id": "sc_jcove",
+   "drop": [
+    "glass"
+   ]
+  },
+  "jrose": {
+   "id": "sc_jrose",
+   "drop": [
+    "glass"
+   ]
+  },
+  "jchandelier": {
+   "id": "sc_jchandelier",
+   "drop": [
+    "glass"
+   ]
+  },
+  "jpanel_160": {
+   "id": "sc_jpanel_160",
+   "drop": [
+    "glass"
+   ]
+  },
+  "jpanel_190": {
+   "id": "sc_jpanel_190",
+   "drop": [
+    "glass"
+   ]
+  },
+  "jpilaster": {
+   "id": "sc_jpilaster",
+   "drop": [
+    "glass"
+   ]
+  },
+  "jsconce": {
+   "id": "sc_jsconce",
+   "drop": [
+    "glass"
+   ]
+  },
+  "jcase_190": {
+   "id": "sc_jcase_190",
+   "drop": [
+    "glass"
+   ]
+  },
+  "jcase_220": {
+   "id": "sc_jcase_220",
+   "drop": [
+    "glass"
+   ]
+  },
+  "jvitrine": {
+   "id": "sc_jvitrine",
+   "drop": [
+    "glass"
+   ]
+  },
+  "jniche": {
+   "id": "sc_jniche",
+   "drop": [
+    "glass"
+   ]
+  },
+  "jheader": {
+   "id": "sc_jheader",
+   "drop": [
+    "glass"
+   ]
+  },
+  "jwindow": {
+   "id": "sc_jwindow",
+   "drop": [
+    "glass"
+   ]
+  },
+  "jd_engage": {
+   "id": "sc_jd_engage",
+   "drop": [
+    "glass"
+   ]
+  },
+  "jd_stones": {
+   "id": "sc_jd_stones",
+   "drop": [
+    "glass"
+   ]
+  },
+  "jd_times": {
+   "id": "sc_jd_times",
+   "drop": [
+    "glass"
+   ]
+  },
+  "jd_gold": {
+   "id": "sc_jd_gold",
+   "drop": [
+    "glass"
+   ]
+  },
+  "jd_high": {
+   "id": "sc_jd_high",
+   "drop": [
+    "glass"
+   ]
+  },
+  "jw_engage": {
+   "id": "sc_jw_engage",
+   "drop": [
+    "glass"
+   ]
+  },
+  "jw_stones": {
+   "id": "sc_jw_stones",
+   "drop": [
+    "glass"
+   ]
+  },
+  "jw_times": {
+   "id": "sc_jw_times",
+   "drop": [
+    "glass"
+   ]
+  },
+  "jw_gold": {
+   "id": "sc_jw_gold",
+   "drop": [
+    "glass"
+   ]
+  },
+  "jw_high": {
+   "id": "sc_jw_high",
+   "drop": [
+    "glass"
+   ]
+  },
+  "jn_wallneck": {
+   "id": "sc_jn_wallneck",
+   "drop": [
+    "glass"
+   ]
+  },
+  "jn_wallwatch": {
+   "id": "sc_jn_wallwatch",
+   "drop": [
+    "glass"
+   ]
+  },
+  "jn_niche": {
+   "id": "sc_jn_niche",
+   "drop": [
+    "glass"
+   ]
+  },
+  "jn_window": {
+   "id": "sc_jn_window",
+   "drop": [
+    "glass"
+   ]
+  },
+  "jshards_190": {
+   "id": "sc_jshards_190",
+   "clear": true
+  },
+  "jshards_220": {
+   "id": "sc_jshards_220",
+   "clear": true
+  },
+  "jtulips": {
+   "id": "sc_jtulips",
+   "clear": true
+  },
+  "jmirror": {
+   "id": "sc_jmirror",
+   "drop": [
+    "glass"
+   ]
+  },
+  "jtray_look": {
+   "id": "sc_jtray_look",
+   "drop": [
+    "glass"
+   ]
+  },
+  "jbell": {
+   "id": "sc_jbell",
+   "drop": [
+    "glass"
+   ]
+  },
+  "jcardholder": {
+   "id": "sc_jcardholder",
+   "drop": [
+    "glass"
+   ]
+  },
+  "jgifts": {
+   "id": "sc_jgifts",
+   "drop": [
+    "glass"
+   ]
+  },
+  "jbag_green": {
+   "id": "sc_jbag_green",
+   "drop": [
+    "glass"
+   ]
+  },
+  "jbag_ivory": {
+   "id": "sc_jbag_ivory",
+   "drop": [
+    "glass"
+   ]
+  },
+  "jphoto_neck": {
+   "id": "sc_jphoto_neck",
+   "drop": [
+    "glass"
+   ]
+  },
+  "jphoto_gold": {
+   "id": "sc_jphoto_gold",
+   "drop": [
+    "glass"
+   ]
+  },
+  "jphoto_pearl": {
+   "id": "sc_jphoto_pearl",
+   "drop": [
+    "glass"
+   ]
+  },
+  "jphoto_ruby": {
+   "id": "sc_jphoto_ruby",
    "drop": [
     "glass"
    ]

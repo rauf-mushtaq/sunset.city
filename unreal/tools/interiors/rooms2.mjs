@@ -152,77 +152,150 @@ function diner() {
 // ------------------------------------------------------------------------------------------------------------------ the jeweller's
 
 function jeweller() {
-  const R = new Room('jeweller', 'JEWELLER', { w: 800, d: 860, h: 340, ev: 6.6, wb: 4400, kind: 'jeweller' });
-  const W = 400, holes = { front: [], back: [], left: [], right: [] };
+  const R = new Room('jeweller', 'JEWELLER', { w: 800, d: 860, h: 340, ev: 6.5, wb: 4750, kind: 'jeweller' });
+  const W = 400, D = R.d, still = { solid: false };
+  const front = F(0, 0, 0), back = F(D, 0, 180), left = F(0, -W, 90), right = F(0, W, -90);          // (on them: left ly = -x, right ly = x, back ly = -y)
+  const holes = { front: [], back: [], left: [], right: [] };
   holes.front.push(entryDoor(R, 'front', 0, { frame: 'black_gloss' }));
-  shell(R, { floor: 'marble', ceiling: 'ceiling', walls: { front: 'stucco_warm', back: 'stucco_navy', left: 'stucco_warm', right: 'stucco_warm' }, holes, skirting: 'black_gloss' });
-  R.box('trim', [0, -W, R.h - 14], [R.d, -W + 10, R.h], 'gold'); R.box('trim', [0, W - 10, R.h - 14], [R.d, W, R.h], 'gold');
-  R.box('trim', [R.d - 10, -W, R.h - 14], [R.d, W, R.h], 'gold'); R.box('trim', [0, -W, R.h - 14], [10, W, R.h], 'gold');
-  R.box('floor_bits', [130, -110, 0], [560, 110, 1.1], 'rug');
-  // a ring standing in its slot, a necklace laid out, a watch, a stack of gold bars
-  const ring = (P, x, y, z, gem) => { R.cyl(P, [x, y, z + 0.9], 0.6, 1.1, 'gold', { axis: 'x', n: 12 }); R.box(P, [x - 0.5, y - 0.5, z + 1.7], [x + 0.5, y + 0.5, z + 2.6], gem); };
-  const necklace = (P, x, y, z, gem) => {
-    R.box(P, [x - 9, y - 8, z], [x + 9, y + 8, z + 1.2], 'velvet');
-    for (let i = 0; i < 18; i++) { const a = i / 18 * Math.PI * 2; R.box(P, [x + Math.cos(a) * 6 - 0.55, y + Math.sin(a) * 5 - 0.55, z + 1.2], [x + Math.cos(a) * 6 + 0.55, y + Math.sin(a) * 5 + 0.55, z + 2.1], i % 3 ? 'gold' : gem); }
-    R.box(P, [x + 5.5, y - 1.3, z + 1.2], [x + 8, y + 1.3, z + 2.8], gem);
+  for (const s of [-1, 1]) holes.front.push(windowIn(R, 'front', s < 0 ? -192 : 62, s < 0 ? -62 : 192, 84, 224, { frame: 'black_gloss', sill: false, nits: 900, light: 0.5 }));
+  shell(R, { floor: 'grout', floorTop: -2.1, ceiling: 'plaster_ivory', walls: { front: 'lacquer_ivory', back: 'lacquer_ivory', left: 'lacquer_ivory', right: 'lacquer_ivory' }, holes, skirting: false });
+  // the floor: grey marble in slabs, two black bands with brass lines let into it; a rug where people wait
+  R.prop('jfloor', D / 2, 0, -2.05, 0, still); R.prop('jrug', 345, 0, 0.1, 90, still);
+
+  // the ceiling: lower round the edge, a recess in the middle with its light out of sight, a cornice, and the chandelier from its rose
+  const Z = 324;
+  R.box('soffit', [0, -W, Z], [90, W, R.h], 'plaster_ivory'); R.box('soffit', [770, -W, Z], [D, W, R.h], 'plaster_ivory');
+  R.box('soffit', [90, -W, Z], [770, -298, R.h], 'plaster_ivory'); R.box('soffit', [90, 298, Z], [770, W, R.h], 'plaster_ivory');
+  R.prop('jcornice', D / 2, 0, Z - 15, 0, still); R.prop('jcove', 430, 0, Z, 0, still);
+  for (const s of [-1, 1]) {
+    R.lamp({ type: 'rect', at: [430, s * 296.4, Z + 5], look: [430, s * 262, R.h], lm: 5200, k: 3600, reach: 520, w: 660, h: 2, shadow: true });
+    R.lamp({ type: 'rect', at: [430 + s * 338.4, 0, Z + 5], look: [430 + s * 304, 0, R.h], lm: 4600, k: 3600, reach: 520, w: 580, h: 2, shadow: true });
+    R.glow([96, Math.min(s * 295.2, s * 296.2), Z + 3.2], [764, Math.max(s * 295.2, s * 296.2), Z + 4], [1, 0.9, 0.76], 700);
+  }
+  R.prop('jrose', 330, 0, R.h - 6.6, 0, still);
+  const C = 0.66, cz = R.h - 6.4 - 174.5 * C;
+  R.prop('jchandelier', 330, 0, cz, 12, { scale: C, solid: false });
+  for (let i = 0; i < 6; i++) { const a = (i + 0.5) / 6 * Math.PI * 2; R.lamp({ type: 'point', at: [330 + 38 * Math.cos(a), 38 * Math.sin(a), cz + 97 * C], lm: 1050, k: 3100, reach: 1000, soft: 1.6, shadow: true }); }
+  const down = (x, y, look, lm, cone, o = {}) => {          // a small lamp let into the lower ceiling, turned at something
+    const h = o.h ?? Z;
+    R.cyl('lights', [x, y, h - 0.5], 1.0, 4.6, 'brass', { n: 28 });
+    R.glow([x - 2.2, y - 2.2, h - 1.3], [x + 2.2, y + 2.2, h - 1.05], [1, 0.93, 0.82], 5200);
+    R.lamp({ type: 'spot', at: [x, y, h - 2.4], look, lm, k: o.k ?? 3700, reach: 700, cone, soft: 2.2, shadow: o.shadow ?? true });
   };
-  const watch = (P, x, y, z, s) => { R.box(P, [x - 5, y - 1.1, z], [x + 5, y + 1.1, z + 0.5], s === 'gold' ? 'leather' : 'steel'); R.cyl(P, [x, y, z + 0.9], 1.0, 2.0, s, { n: 18 }); R.cyl(P, [x, y, z + 1.45], 0.12, 1.7, 'black_gloss', { n: 18 }); };
-  const gems = ['gem_red', 'gem_blue', 'gem_green', 'silver'];
-  // a glass case on a dark base: what is in it, and its glass, are pieces of their own
+
+  // the walls: a black marble foot, panels of silk between fluted pilasters, lamps on those
+  const foot = (f, a, b) => { R.fb('trim', f, [0, a, 0], [1.7, b, 14.5], 'marble_black'); R.fb('trim', f, [0, a, 14.5], [1.9, b, 15.2], 'brass'); };
+  foot(left, -D, 0); foot(right, 0, D); foot(front, -W, -57); foot(front, 57, W); foot(back, -W, -230); foot(back, 230, W);
+  const tall = { off: 0, scale: [1, 1, 1.1] };
+  const lampOn = (f, ly) => {
+    R.hang('jpilaster', f, ly, 0, tall); R.hang('jsconce', f, ly, 196, { off: 3.4 });
+    R.lamp({ type: 'point', at: fpt(f, 14, ly, 214), lm: 260, k: 2900, reach: 420, soft: 3.4, shadow: true });
+  };
+  for (const [f, s] of [[left, -1], [right, 1]]) {
+    for (const [x, n] of [[107, 160], [330, 190], [560, 190], [772, 160]]) R.hang('jpanel_' + n, f, s * x, 22, { off: 0 });
+    lampOn(f, s * 215); lampOn(f, s * 445); lampOn(f, s * 675);
+  }
+  for (const s of [-1, 1]) { R.hang('jpanel_160', front, s * 308, 22, { off: 0 }); R.hang('jpilaster', front, s * 211, 0, tall); R.hang('jpanel_160', back, s * 316, 22, { off: 0 }); }
+
+  // the cases: a cabinet, what is laid out in it, what is taken, its glass (pieces that break) and the splinters it leaves; its light hidden under
+  // the edge you lean on, and two small lamps over it
   let n = 0;
-  const kase = (x, y, yaw, len) => {
-    const f = F(x, y, yaw), k = n++, P = `take${k}`, G = `glass${k}`;          // (local +x is the customer's side)
-    R.fb('cases', f, [-30, -len / 2, 0], [26, len / 2, 8], 'black_matte');
-    R.fb('cases', f, [-30, -len / 2, 8], [30, len / 2, 84], 'paint_cream');
-    R.fb('cases', f, [30, -len / 2, 12], [30.8, len / 2, 14], 'gold'); R.fb('cases', f, [30, -len / 2, 78], [30.8, len / 2, 80], 'gold');
-    R.fb('cases', f, [-28, -len / 2 + 2, 84], [28, len / 2 - 2, 86], 'velvet');
-    for (const e of [-len / 2, len / 2 - 1.2]) { R.fb('cases', f, [-30, e, 84], [-28.8, e + 1.2, 112], 'gold'); R.fb('cases', f, [28.8, e, 84], [30, e + 1.2, 112], 'gold'); }
-    R.fb('cases', f, [-30, -len / 2, 112], [30, -len / 2 + 1.2, 113.2], 'gold'); R.fb('cases', f, [-30, len / 2 - 1.2, 112], [30, len / 2, 113.2], 'gold');
-    R.fb('cases', f, [-30, -len / 2, 112], [-28.8, len / 2, 113.2], 'gold'); R.fb('cases', f, [28.8, -len / 2, 112], [30, len / 2, 113.2], 'gold');
-    R.fb(G, f, [28.8, -len / 2 + 1.2, 86], [29.4, len / 2 - 1.2, 112], 'glass'); R.fb(G, f, [-29.4, -len / 2 + 1.2, 86], [-28.8, len / 2 - 1.2, 112], 'glass');
-    R.fb(G, f, [-29, -len / 2 + 0.4, 86], [29, -len / 2 + 1, 112], 'glass'); R.fb(G, f, [-29, len / 2 - 1, 86], [29, len / 2 - 0.4, 112], 'glass');
-    R.fb(G, f, [-29, -len / 2 + 1, 112.4], [29, len / 2 - 1, 113], 'glass');
-    for (let ly = -len / 2 + 14; ly < len / 2 - 10; ly += 24) {
-      const kind = Math.floor(R.rand() * 3), at = (lx, l) => fpt(f, lx, l, 86);
-      if (kind === 0) for (let a = 0; a < 3; a++) for (let b = 0; b < 3; b++) { const p = at(-14 + a * 12, ly - 6 + b * 6); ring(P, p[0], p[1], p[2], gems[(a + b + k) % 4]); }
-      else if (kind === 1) for (const lx of [-13, 12]) { const p = at(lx, ly); necklace(P, p[0], p[1], p[2], gems[(k + (lx > 0 ? 1 : 0)) % 4]); }
-      else for (let a = 0; a < 3; a++) for (const o of [-5, 5]) { const p = at(-14 + a * 13, ly + o); watch(P, p[0], p[1], p[2], a % 2 ? 'gold' : 'silver'); }
-    }
-    R.fglow(f, [-28, -len / 2 + 2, 111], [-26, len / 2 - 2, 111.8], [1, 0.95, 0.85], 3500);
-    const p = fpt(f, 0, 0, 200), q = fpt(f, 0, 0, 86);
-    R.lamp({ type: 'spot', at: p, look: q, lm: 2400, k: 3600, reach: 260, cone: 42, shadow: false });
-    R.fblock(f, [-30, -len / 2, 0], [31, len / 2, 113], 1);
+  const kase = (x, y, yaw, len, what) => {
+    const f = F(x, y, yaw), k = n++, G = `glass${k}`, H = len / 2;          // (local +x is the customer's side)
+    R.fprop('jcase_' + len, f, -0.85, 0, 0, 0, still);
+    R.fprop('jd_' + what, f, 0, 0, 86, 0, still); R.fprop('jw_' + what, f, 0, 0, 86, 0, { take: k, solid: false });
+    R.fprop('jshards_' + len, f, 0, 0, 86.3, 0, { take: 200 + k, solid: false });
+    for (const e of [29.1, -29.7]) R.fb(G, f, [e, -H + 1.1, 84.6], [e + 0.6, H - 1.1, 111.6], 'glass_clear');
+    for (const e of [-H + 0.3, H - 0.9]) R.fb(G, f, [-28.9, e, 84.6], [28.9, e + 0.6, 111.6], 'glass_clear');
+    R.fb(G, f, [-29, -H + 1, 111.7], [29, H - 1, 112.3], 'glass_clear');
+    R.fglow(f, [27.7, -H + 3, 110.0], [28.7, H - 3, 110.35], [1, 0.96, 0.88], 2400);
+    R.lamp({ type: 'rect', at: fpt(f, 27.6, 0, 109.6), look: fpt(f, -8, 0, 84), lm: 900, k: 4100, reach: 150, w: len - 8, h: 1.2, shadow: true });
+    for (const e of [-len * 0.27, len * 0.27]) { const p = fpt(f, 46, e), q = fpt(f, -2, e * 0.92, 86); down(p[0], p[1], q, 1500, 22, { h: Math.abs(p[1]) > 298 || p[0] > 770 ? Z : R.h, k: 4000 }); }
+    R.fblock(f, [-30, -H, 0], [31, H, 113], 1);
     const s = fpt(f, 75, 0);
     R.spot('case', s[0], s[1], { yaw: yaw + 180, r: 62 });
+    return f;
   };
-  kase(330, -W + 34, 90, 190); kase(560, -W + 34, 90, 190);
-  kase(330, W - 34, -90, 190); kase(560, W - 34, -90, 190);
-  kase(640, 0, 180, 220);
-  // lit niches in the back wall behind the counter: busts with necklaces, gold vases
-  R.box('niches', [R.d - 34, -230, 60], [R.d, 230, 66], 'black_gloss'); R.box('niches', [R.d - 34, -230, 250], [R.d, 230, 256], 'black_gloss');
-  R.box('niches', [R.d - 34, -230, 0], [R.d, 230, 60], 'panels');
-  for (const y of [-230, -77, 76, 224]) R.box('niches', [R.d - 34, y, 60], [R.d, y + 6, 256], 'black_gloss');
-  R.box('niches', [R.d - 3, -230, 60], [R.d, 230, 256], 'velvet');
-  R.block([R.d - 34, -230, 0], [R.d, 230, 256], 1);
-  for (const y of [-150, 3, 153]) {
-    R.prop('bust', R.d - 18, y, 66, 180, { solid: false, scale: 0.95 });
-    R.prop('gold_vase', R.d - 14, y - 38, 66, 0, { solid: false, scale: 1.3 }); R.prop('gold_vase', R.d - 14, y + 38, 66, 40, { solid: false, scale: 1.3 });
-    R.box('niches', [R.d - 30, y - 60, 160], [R.d, y + 60, 162], 'glass');
-    for (let i = -2; i <= 2; i++) R.prop('gold_vase', R.d - 14, y + i * 20, 162, i * 30, { solid: false, scale: 0.9 });
-    R.glow([R.d - 30, y - 66, 248.6], [R.d - 24, y + 66, 249.4], [1, 0.92, 0.8], 2600);
-    R.lamp({ type: 'rect', at: [R.d - 27, y, 247], look: [R.d - 12, y, 80], lm: 1300, k: 3200, reach: 260, w: 6, h: 120 });
+  const c0 = kase(330, -W + 34, 90, 190, 'engage'), c1 = kase(560, -W + 34, 90, 190, 'stones');
+  const c2 = kase(330, W - 34, -90, 190, 'times'), c3 = kase(560, W - 34, -90, 190, 'gold');
+  const c4 = kase(640, 0, 180, 220, 'high');
+  // on them
+  R.fprop('jmirror', c0, -14, 62, 112.3, 24, { take: 100, solid: false }); R.fprop('jcardholder', c0, 2, -78, 112.3, 8, { take: 100, solid: false });
+  R.fprop('jgifts', c1, -14, 58, 112.3, -6, { take: 101, solid: false });
+  R.fprop('jtray_look', c2, 4, -40, 112.3, 10, { take: 102, solid: false });
+  R.fprop('jbag_green', c3, -13, -64, 112.3, 16, { take: 103, solid: false }); R.fprop('jbag_ivory', c3, -15, -34, 112.3, -12, { take: 103, solid: false });
+  R.fprop('jtray_look', c4, -2, 34, 112.3, 178, { take: 104, solid: false }); R.fprop('jmirror', c4, 4, 84, 112.3, -22, { take: 104, solid: false });
+  R.fprop('pinpad', c4, 6, -78, 112.3, 10, { take: 104, solid: false }); R.fprop('jbell', c4, 14, -52, 112.3, 0, { take: 104, solid: false }); R.fprop('jcardholder', c4, 12, -26, 112.3, -6, { take: 104, solid: false });
+
+  // lit cases on the walls over two of them, big photographs over the other two and by the door
+  const vitrine = (f, ly, what) => {
+    const z = 134;
+    R.hang('jvitrine', f, ly, z, { off: 1.8 }); R.fprop(what, f, 1.8 + 11.2, ly, z + 3.5, 0, still);
+    R.fb('vitrines', f, [20.6, ly - 71.8, z + 3.2], [21.2, ly + 71.8, z + 82.8], 'glass_clear'); R.fb('vitrines', f, [3.8, ly - 71.6, z + 43.1], [20.4, ly + 71.6, z + 43.7], 'glass_clear');
+    R.fglow(f, [19.8, ly - 71, z + 81.2], [21.0 - 0.6, ly + 71, z + 81.5], [1, 0.96, 0.88], 2400);
+    R.lamp({ type: 'rect', at: fpt(f, 19.6, ly, z + 80.9), look: fpt(f, 8, ly, z + 8), lm: 1500, k: 4000, reach: 190, w: 140, h: 1.4, shadow: true });
+    R.fb('vitrines', f, [19.4, ly - 71.6, z + 42.4], [20.6, ly + 71.6, z + 43.9], 'steel_brushed'); R.fglow(f, [19.7, ly - 70, z + 42.0], [20.4, ly + 70, z + 42.4], [1, 0.96, 0.88], 1800);
+    R.lamp({ type: 'rect', at: fpt(f, 20, ly, z + 41.6), look: fpt(f, 8, ly, z + 6), lm: 800, k: 4000, reach: 120, w: 140, h: 1, shadow: true });
+  };
+  vitrine(left, -330, 'jn_wallneck'); vitrine(right, 330, 'jn_wallwatch');
+  const photo = (key, f, ly, z) => {
+    R.hang(key, f, ly, z, { off: 0.7 });
+    const p = fpt(f, 74, ly); down(p[0], p[1], fpt(f, 0, ly, z + 46), 1500, 30, { h: Math.abs(p[1]) > 298 && p[0] > 90 && p[0] < 770 ? Z : p[0] < 90 || p[0] > 770 ? Z : R.h, k: 3800 });
+  };
+  photo('jphoto_neck', left, -560, 150); photo('jphoto_gold', right, 560, 150); photo('jphoto_pearl', left, -107, 116); photo('jphoto_ruby', right, 107, 116);
+
+  // the back wall: three lit bays with the finest pieces, the name over them
+  R.hang('jniche', back, 0, 0, { off: 0 }); R.fprop('jn_niche', back, 18.5, 0, 66, 0, still); R.hang('jheader', back, 0, 257, { off: 0 });
+  R.block([D - 36, -230, 0], [D, 230, 256], 1);
+  for (const [a, b] of [[-226.6, -79.4], [-73.6, 78.4], [79.6, 226.6]]) {
+    const m = (a + b) / 2;
+    R.fb('niche_glass', back, [5.4, a, 159.5], [30, b, 160.1], 'glass_clear');
+    R.fglow(back, [28.4, a + 1, 247.0], [30.4, b - 1, 247.4], [1, 0.95, 0.86], 2400);
+    R.lamp({ type: 'rect', at: fpt(back, 29.2, m, 246.4), look: fpt(back, 14, m, 60), lm: 4300, k: 3800, reach: 420, w: b - a - 4, h: 2, shadow: true });
+    // a second light under the glass shelf's front edge, for what stands below
+    R.fb('niche_glass', back, [30, a, 158.9], [31.2, b, 160.3], 'steel_brushed'); R.fglow(back, [30.2, a + 2, 158.5], [31, b - 2, 158.9], [1, 0.95, 0.86], 2000);
+    R.lamp({ type: 'rect', at: fpt(back, 30.6, m, 158), look: fpt(back, 15, m, 78), lm: 1900, k: 3800, reach: 260, w: b - a - 6, h: 1.2, shadow: true });
   }
-  R.prop('gold_vase_tall', 70, -W + 50, 0, 0); R.prop('gold_vase_tall', 70, W - 50, 0, 0);
+  { const s = [D - 64, 0]; for (const y of [-130, 0, 130]) down(s[0], y, [D - 8, y, 282], 700, 34, { h: Z, k: 3300, shadow: y === 0 }); }          // (on the name)
+
+  // the windows' cabinets, their goods to the street; flowers by the door; seats
+  for (const s of [-1, 1]) {
+    R.hang('jwindow', front, s * 127, 0, { off: 0 }); R.fprop('jn_window', front, 17, s * 127, 86.4, 0, still); R.fblock(front, [0, s * 127 - 68, 0], [40, s * 127 + 68, 95], 1);
+    down(26, s * 127, [16, s * 127, 96], 900, 40, { k: 4000 });
+    R.prop('jplinth', 62, s * (W - 44), 0.1, 0); R.prop('jtulips', 62, s * (W - 44), 90.1, s * 64, { scale: 1.12, solid: false });
+    down(84, s * (W - 58), [60, s * (W - 44), 120], 1100, 28, { k: 3700 });
+  }
   R.prop('ottoman', 200, -230, 0, 0); R.prop('ottoman', 200, 230, 0, 0);
-  R.prop('picture_b', 150, -W + 2, 175, 90); R.prop('picture_a', 150, W - 2, 165, -90);
-  R.prop('camera', 40, W - 22, R.h - 40, -40, { solid: false }); R.prop('camera', R.d - 60, -W + 22, R.h - 40, 140, { solid: false });
-  R.prop('fire_alarm', 1.4, 90, 150, 0);
-  hangLamp(R, 'chandelier', 330, 0, { lm: 9000, k: 2900, type: 'point', reach: 1100, shadow: true });
-  for (const [x, y] of [[150, -200], [150, 200], [330, -320], [330, 320], [560, -320], [560, 320], [450, -160], [450, 160], [740, -120], [740, 120]]) downlight(R, x, y, { lm: 1500, k: 3000, shadow: x === 450 });
+  R.prop('barmchair', 772, 318, 0.1, 208); R.prop('bplanter', 804, -346, 0.1, 0); R.prop('bpalm', 804, -346, 50.5 - 33.8 * 0.8 + 1, 40, { scale: 0.8, solid: false });
+  for (const s of [-1, 1]) down(748, s * 318, [772, s * 318, 0], 1700, 44, { k: 3700 });
+
+  for (const [x, y] of [[175, -130], [175, 130], [470, -150], [470, 150], [740, -100], [740, 100]]) down(x, y, [x, y, 0], 1500, 48, { h: R.h, k: 3700, shadow: x < 200 || x > 700 });          // (where people stand)
+
+  // what a building has to have, and what a jeweller has more of
+  R.prop('camera', 40, W - 22, Z - 26, -40, still); R.prop('camera', D - 60, -W + 22, Z - 26, 140, still);
+  R.hang('fdome', F(430, 0, 0), 0, R.h - 9, { off: 90 }); R.prop('fdome', 215, 262, R.h - 9, 0, still); R.prop('fdome', 690, -262, R.h - 9, 0, still);
+  R.hang('fkeypad', front, -66 + 2, 134, { off: 1.9, scale: 1 }); R.hang('fpull', front, 66 - 2, 120, { off: 0.1 }); R.hang('fexit', front, 0, 236, { off: 0.1 }); R.hang('fstrobe', back, -266, 262, { off: 0.1 });
+  for (const [x, y] of [[150, 0], [480, 0], [640, -190], [640, 190]]) R.prop('fsprinkler', x, y, R.h - 4.2, 0, still);
+  R.prop('fsmoke', 215, 0, R.h - 5.4, 0, still); R.prop('fsmoke', 560, 0, R.h - 5.4, 0, still);
+  for (const [x, y] of [[215, -190], [215, 190], [480, -190], [480, 190]]) R.prop('fspeaker', x, y, R.h - 1.4, 0, still);
+  for (const [f, ly] of [[left, -30], [left, -842], [right, 30], [right, 842]]) R.hang('fsocket', f, ly, 30, { off: 0.1 });
+  extinguisher(R, left, -826);
+
+  // where people have stood
+  for (const [x, y, w, a] of [[330, -290, 160, 20], [560, 290, 160, 200], [180, 0, 190, 90], [735, 0, 170, 30]]) R.mark('scuffs_floor', F(x, y, a), 0, 0, 0, w, w * 0.7, { up: true, deep: 6 });
+
   R.spot('clerk', 735, 0, { yaw: 180, r: 40 });
-  R.shot('in', [60, 0, 165], [700, 0, 110]);
+  // who is there: another who works there, and people looking
+  R.person('Idle_Counter', 735, -84, 172, { staff: true, z: 0.1 });
+  R.person('Idle_Browse', 372, -303, -93, { z: 0.1 }); R.person('Idle_Think', 520, 292, 84, { z: 0.1 });
+
+  R.shot('in', [60, 0, 165], [700, 0, 128]);
   R.shot('case', [420, -240, 165], [330, -W + 20, 90]);
   R.shot('back', [480, 180, 160], [840, -60, 130]);
+  R.shot('left', [470, 210, 165], [300, -400, 120]);
+  R.shot('right', [180, -170, 165], [470, 400, 125]);
+  R.shot('high', [560, -34, 150], [650, 10, 92], 62);
+  R.shot('door', [560, 60, 168], [0, -60, 140]);
   return R;
 }
 

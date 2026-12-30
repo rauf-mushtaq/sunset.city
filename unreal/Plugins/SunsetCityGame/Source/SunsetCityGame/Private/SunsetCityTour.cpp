@@ -11,8 +11,11 @@
 //   look x y z tx ty tz fov         a camera there, looking at that; lookr: in the room
 //   shot name [ui]                  a picture (ui: with what is on the screen)
 //   sheet name cols wide / sheetend the pictures between them on one page too
-//   room name / out                 into a room (shop, bank, ...), and out again; rooms: every room, photographed from its corners
-//   town 0 / town city              to a town, and back; door n: up to a door
+//   room name / out                 into a room (shop, bank, ...), and out again (room name stay: not if in it already); rooms: every room,
+//                                   photographed from its corners; gor x y yaw: the player there, in the room's own numbers
+//   town 0 / town city              to a town, and back
+//   door n / door bank n            up to the nth nearest door (of one kind of room); door n out: there, with your back to it
+//   enter bank                      in off the street, through a door of its own
 //   key E 0.2                       a key held this long; stick LeftX 1 2: a stick
 //   wanted 3, weapon 2, money 500, health 40, do Punch_Jab (a move), hud 0, menu 1 (the shop), wear n (a look)
 //   fps name 5                      how fast it runs over the next seconds, in the log
@@ -239,6 +242,11 @@ bool ASunsetCityDirector::TourLine(APlayerController* PC, const FString& Line)
 		MovePlayer(PC, FVector(Num(A, 0), Num(A, 1), Num(A, 2)), Num(A, 3));
 		return true;
 	}
+	if (Is(TEXT("gor")))
+	{
+		if (InRoom >= 0) MovePlayer(PC, RoomOrigin + FVector(Num(A, 0), Num(A, 1), 95.f), Num(A, 2));
+		return true;
+	}
 	if (Is(TEXT("turn"))) { PC->SetControlRotation(FRotator(Num(A, 1), Num(A, 0), 0.f)); return true; }
 	if (Is(TEXT("cam"))) { TourCamera(PC, FVector(Num(A, 0), Num(A, 1), Num(A, 2)), FRotator(Num(A, 3), Num(A, 4), 0.f), Num(A, 5)); return true; }
 	if (Is(TEXT("camp")))
@@ -283,6 +291,7 @@ bool ASunsetCityDirector::TourLine(APlayerController* PC, const FString& Line)
 		for (int32 r = 0; r < int32(UE_ARRAY_COUNT(SunsetInteriorData::Rooms)); ++r)
 		{
 			if (A.Num() == 0 || !SunsetRooms::Str(SunsetInteriorData::Rooms[r].Name).Equals(A[0], ESearchCase::IgnoreCase)) continue;
+			if (InRoom == r && A.Num() > 1) { UE_LOG(LogSunsetTour, Display, TEXT("room %s: in already, by door %d, at %s"), *A[0], DoorIndex, *RoomOrigin.ToString()); return true; }
 			if (InRoom >= 0) GoOut(PC);
 			if (InRoom < 0 && BuiltRoom < 0) { DoorOut = Here; DoorOutYaw = P ? float(P->GetActorRotation().Yaw) : 0.f; }
 			DoorIndex = -1;
@@ -348,16 +357,35 @@ bool ASunsetCityDirector::TourLine(APlayerController* PC, const FString& Line)
 		T.Wait = 1.f;
 		return false;
 	}
+	if (Is(TEXT("enter")) && A.Num() > 0)
+	{
+		// (in off the street by a door of its own, walking; where there is none yet, the street in its windows is the one at the nearest door)
+		bool bAny = false;
+		for (const FSunsetFront& D : Doors)
+		{
+			const int32 Behind = SunsetRooms::RoomOf(D.Place);
+			bAny |= Behind >= 0 && SunsetRooms::Str(SunsetInteriorData::Rooms[Behind].Name).Equals(A[0], ESearchCase::IgnoreCase);
+		}
+		if (bAny) T.Lines.Insert(TArray<FString>{ TEXT("door ") + A[0], TEXT("wait 5"), TEXT("key E 0.3"), TEXT("wait 9"), TEXT("room ") + A[0] + TEXT(" stay") }, T.At);
+		else T.Lines.Insert(TArray<FString>{ TEXT("door 0 out"), TEXT("wait 5"), TEXT("room ") + A[0] }, T.At);
+		return true;
+	}
 	if (Is(TEXT("door")))
 	{
-		// (up to the nth nearest door, facing it)
+		// (up to the nth nearest door, facing it; or "door bank 1": the nth nearest of one kind of room's)
 		TArray<int32> Order;
-		for (int32 i = 0; i < Doors.Num(); ++i) Order.Add(i);
+		const bool bKind = A.Num() > 0 && !A[0].IsNumeric();
+		for (int32 i = 0; i < Doors.Num(); ++i)
+		{
+			const int32 Behind = bKind ? SunsetRooms::RoomOf(Doors[i].Place) : -1;
+			if (!bKind || (Behind >= 0 && SunsetRooms::Str(SunsetInteriorData::Rooms[Behind].Name).Equals(A[0], ESearchCase::IgnoreCase))) Order.Add(i);
+		}
 		Order.Sort([this, &Here](int32 a, int32 b) { return FVector::DistSquared(Doors[a].At, Here) < FVector::DistSquared(Doors[b].At, Here); });
-		const int32 n = int32(Num(A, 0));
-		if (!Order.IsValidIndex(n)) { UE_LOG(LogSunsetTour, Warning, TEXT("only %d doors"), Order.Num()); return true; }
+		const int32 n = int32(Num(A, bKind ? 1 : 0));
+		if (!Order.IsValidIndex(n)) { UE_LOG(LogSunsetTour, Warning, TEXT("only %d doors for \"%s\""), Order.Num(), *Rest); return true; }
 		const FSunsetFront& D = Doors[Order[n]];
-		MovePlayer(PC, D.StandAt(), D.Yaw);
+		const float Facing = A.Num() > 1 && A.Last() == TEXT("out") ? D.Yaw + 180.f : D.Yaw;
+		MovePlayer(PC, D.StandAt(), Facing);
 		UE_LOG(LogSunsetTour, Display, TEXT("door %d: %s, front %d, at %s yaw %.0f"), Order[n], SunsetRooms::PlaceName(D.Place), D.Front, *D.At.ToString(), D.Yaw);
 		return true;
 	}
@@ -585,7 +613,7 @@ void ASunsetCityDirector::UpdateTour(APlayerController* PC)
 	if (T.ReadyMost > 0.f)
 	{
 		T.ReadyFor += Real;
-		const int32 Left = RoomStillBuilding();
+		const int32 Left = RoomStillBuilding() + (!bCastOver && CastMade < 14 ? 1 : 0) + (IsValid(StreetEye) ? 1 : 0);          // (and people enough to be in it)
 		T.Calm = Left == 0 ? T.Calm + Real : 0.f;
 		if (T.Calm < 1.f && T.ReadyFor < T.ReadyMost) return;
 		UE_LOG(LogSunsetTour, Display, TEXT("ready after %.0f s (%d left)"), T.ReadyFor, Left);

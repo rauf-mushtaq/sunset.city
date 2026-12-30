@@ -899,10 +899,10 @@ function bank() {
   R.prop('bprinter', D - 34, 372, 0, 180, {}); R.prop('bshredder', D - 18, 446, 0, 180, {}); R.prop('bfiles', D - 31, 498, 0, 180);
   R.prop('bplant_white', D - 32, 498, 140, 200, { scale: 0.5, solid: false });
   R.prop('bdesk', 1130, 395, 0, 90); R.prop('bchair_captain', 1122, 319, 0, 92, { scale: 0.9 }); R.prop('bchair_captain', 1118, 474, 0, -82, { scale: 0.9 });
-  R.prop('bmonitor', 1119, 417, 80.2, -92, still); R.prop('bkeys', 1121, 368, 80.2, -91, still); R.prop('bcalendar', 1066, 402, 80.2, -78, still); R.prop('bpens', 1168, 378, 80.2, 0, still);
-  R.prop('btray_clear', 1064, 372, 80.2, 95, still); R.prop('blamp_desk', 1186, 410, 80.2, 200, still); R.prop('notebook', 1150, 372, 80.2, 78, still);
+  R.prop('bmonitor_b', 1119, 417, 80.2, -92, still); R.prop('bkeys', 1121, 368, 80.2, -91, still); R.prop('bcalendar', 1066, 402, 80.2, -78, still); R.prop('bpens', 1196, 378, 80.2, 0, still);
+  R.prop('btray_clear', 1064, 372, 80.2, 95, still); R.prop('blamp_desk', 1186, 410, 80.2, 200, still); R.prop('bcalc', 1170, 371, 80.2, -84, still);
   { const a = glowAt('blamp_desk', 1186, 410, 80.2, 200); R.lamp({ type: 'spot', at: [a[0], a[1], 108], look: [a[0] - 6, a[1] - 10, 0], lm: 320, k: 2800, reach: 420, cone: 62, soft: 4, shadow: true }); }
-  R.prop('bbin', 1228, 352, 0, 0, still); R.prop('bcarpet', 1140, 392, 0.2, 90, { scale: [1.1, 0.92, 1], solid: false });
+  R.prop('bbin', 1192, 330, 0, 0, still); R.prop('bcarpet', 1140, 392, 0.2, 90, { scale: [1.1, 0.92, 1], solid: false });
 
   // the customers' side: desks to write at, the rope posts, benches, a leather sofa and chairs round a table, palms, the cash machine
   for (const y of [-185, 185]) { R.prop('bwrite', 525, y, 0, 90, still); R.block([445, y - 32, 0], [605, y + 32, 106], 1); }

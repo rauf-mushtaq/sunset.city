@@ -516,6 +516,11 @@ def fix_material(m, images, glow=None, clear=False):
     # glow: {part of a material's name: brightness (nits)}
     for part, nits in sorted((glow or {}).items()):
         if part.lower() in m.get("name", "").lower():
+            face = m.get("pbrMetallicRoughness", {}).get("baseColorTexture")
+            if m.get("name", "").startswith("GLOW_") and face is not None and "emissiveTexture" not in m:
+                # (a screen, a lit sign, a lamp's alabaster: it shines through its own picture, not plain white over it)
+                m["emissiveTexture"] = dict(face)
+                m.setdefault("emissiveFactor", [1.0, 1.0, 1.0])
             if "emissiveFactor" not in m or max(m["emissiveFactor"]) <= 0:
                 m["emissiveFactor"] = [1.0, 0.9, 0.75]
             m.setdefault("extensions", {})["KHR_materials_emissive_strength"] = {"emissiveStrength": float(nits)}
@@ -1269,6 +1274,33 @@ def file_print(path):
     return _prints[path]
 
 
+_twice = set()
+
+
+def _stem(path):
+    return re.sub(r"[^A-Za-z0-9]+", "_", os.path.splitext(os.path.basename(path))[0])
+
+
+def _what_is_in(path):
+    return file_print(path).rsplit(" ", 1)[1]
+
+
+def tell_apart(paths):
+    """Looks through every picture that is wanted for names that more than one of them goes by, before any is brought in. The project does not tell
+    capitals apart, and models come from many people: one's "Material" was another's "material", and an armchair wore a statue."""
+    seen = {}
+    for p in paths:
+        if p and os.path.isfile(p):
+            seen.setdefault(_stem(p).lower(), set()).add(_what_is_in(p))
+    _twice.clear()
+    _twice.update(n for n, kinds in seen.items() if len(kinds) > 1)
+
+
+def picture_name(path):
+    """What a picture is called in the project: as its file, and where others go by that name too, a bit of what is in it after it."""
+    return "T_SC_" + _stem(path) + ("_" + _what_is_in(path)[:6] if _stem(path).lower() in _twice else "")
+
+
 def shape_print(path, nanite):
     """A glTF's shape and which paint goes where, as a fingerprint: not what the paints look like, which is no reason to bring it in again."""
     with open(path) as f:
@@ -1300,6 +1332,11 @@ class Ledger:
         self.seen.add(what)
         r = self.made.get(what)
         return r if r and r.get("from") == made_from else None
+
+    def like(self, what, print_of):
+        """Whether a file is the one it was made from: by what is in it, whatever the file is called."""
+        self.seen.add(what)
+        return str(self.made.get(what, {}).get("from") or "").rsplit(" ", 1)[-1] == str(print_of).rsplit(" ", 1)[-1]
 
     def keep(self, what, made_from, **more):
         self.seen.add(what)
@@ -1469,6 +1506,18 @@ h.x = max(h.x, 20.0);
 return clamp(float2(0.5 + 0.5 * h.y / (h.x * Lens.x), 0.5 - 0.5 * h.z / (h.x * Lens.y)), 0.004, 0.996);"""
 
 
+# How bright that picture is to be: by night as it was, by day so that the street outside (its walls and its road, not its sky) comes out as bright
+# as it does in a photograph taken for the room (Want, in nits), whether it lies in the sun or in the shade.
+STREET_LEVEL = """float sum = 0;
+for (int y = 0; y < 3; y++)
+    for (int x = 0; x < 4; x++)
+    {
+        float3 c = Texture2DSampleLevel(Pic, PicSampler, float2(0.2 + 0.2 * x, 0.46 + 0.1 * y), 7).rgb;
+        sum += log(max(dot(c, float3(0.2126, 0.7152, 0.0722)), 0.00001));
+    }
+return lerp(Night, clamp(Want / exp(sum / 12.0), Night * 0.25, Night * 40.0), Day);"""
+
+
 def make_view(unreal, base, marks):
     """The glass of a room's window: the street outside, as it was from the doorstep when the room was built ("Tex": SunsetCityDoors.cpp takes the
     picture), at the place where it would be seen from here; the room mirrored in it, more the flatter you look along it; hands and dust on it.
@@ -1514,7 +1563,18 @@ def make_view(unreal, base, marks):
     dusty = g.clamped(op("Multiply", op("Add", op("Multiply", touched, 0.5, -650, 850, "R"), op("Multiply", touched, 0.7, -650, 980, "B"), -500, 900), g.number("Marks", 0.35, -650, 1100), -350, 900), -250, 900)
     lit = op("Multiply", seen, g.colour("Tint", (0.90, 0.95, 0.92, 0.0), -600, 250), -400, 150)
     lit = op("Multiply", lit, through, -250, 200)
-    lit = op("Multiply", lit, g.number("Gain", 1.0, -400, 350), -100, 200)
+    level = node("Custom", -600, 550, code=STREET_LEVEL, output_type=unreal.CustomMaterialOutputType.CMOT_FLOAT1, description="Level")
+    pins = []
+    for name in ("Pic", "Night", "Want", "Day"):
+        pin = unreal.CustomInput()
+        pin.set_editor_property("input_name", name)
+        pins.append(pin)
+    level.set_editor_property("inputs", pins)
+    join(node("TextureObjectParameter", -900, 550, parameter_name="Tex", texture=picture, sampler_type=linear), "", level, "Pic")
+    join(g.number("Night", 1.2, -900, 1250), "", level, "Night")
+    join(g.number("Want", 75.0, -900, 1350), "", level, "Want")
+    join(g.number("Day", 1.0, -900, 1450), "", level, "Day")
+    lit = op("Multiply", lit, level, -100, 200)
     give(lit, "", "EMISSIVE_COLOR")
     give(op("Multiply", node("Constant3Vector", -250, -200, constant=unreal.LinearColor(0.30, 0.29, 0.27, 0.0)), op("Multiply", dusty, 0.35, -250, -50), -50, -150), "", "BASE_COLOR")
     give(g.mix(0.03, 0.4, dusty, -50, 500), "", "ROUGHNESS")
@@ -1615,9 +1675,9 @@ def import_file(unreal, path, dest, orders=None, name=None):
 def bring_picture(unreal, folder, path, use, led):
     """A picture into the project, once however many things wear it, set up for what it is used for ("color", "normal" or "surface")."""
     eal = unreal.EditorAssetLibrary
-    name = "T_SC_" + re.sub(r"[^A-Za-z0-9]+", "_", os.path.splitext(os.path.basename(path))[0])
+    name = picture_name(path)
     here = eal.does_asset_exist(folder + "/" + name)
-    if not (led.same("picture " + name, file_print(path)) and here):
+    if not (led.like("picture " + name, file_print(path)) and here):
         if here:
             eal.delete_asset(folder + "/" + name)
         import_file(unreal, path, folder, None, name)
@@ -1836,13 +1896,15 @@ def paint_everything(unreal, base, spec, src_root, work, meshes, log, warn, led)
     if not led.any("paint") and eal.does_directory_exist(folder):
         eal.delete_directory(folder)
     own, prints = {}, []
+    wanted = paints_wanted(spec, src_root)
+    fines = [os.path.join(src_root, d[0]) for d in DETAILS.values() if d[0]]
+    tell_apart([p[k] for p in wanted.values() for k in ("color", "normal", "surface", "glow_color")] + fines + [os.path.join(src_root, d["pic"]) for d in spec.get("marks", {}).values()])
     for key, path, use in (("plain", plain_map(os.path.join(work, "Plain.png"), (255, 255, 255)), "color"), ("full", plain_map(os.path.join(work, "Full.png"), (255, 255, 255)), "surface"),
                            ("flat", plain_map(os.path.join(work, "Flat.png"), (128, 128, 255)), "normal"), ("wear", wear_map(os.path.join(work, "Wear.png")), "surface"),
                            ("grain", grain_map(os.path.join(work, "Grain.png")), "normal"), ("brushed", brushed_map(os.path.join(work, "Brushed.png")), "normal"),
                            ("marks", os.path.join(src_root, MARKS) if os.path.isfile(os.path.join(src_root, MARKS)) else plain_map(os.path.join(work, "None.png"), (0, 0, 0)), "surface")):
         own[key] = bring_picture(unreal, base + "/Pictures", path, use, led)
         prints.append(file_print(path))
-    wanted = paints_wanted(spec, src_root)
     paints = {}
     painter, cutter = stamp_of(prints, inspect.getsource(make_paint), inspect.getsource(Graph)), stamp_of(GEM_LOOK, inspect.getsource(make_gem), inspect.getsource(Graph))
     for kind in sorted(set(p["kind"] for p in wanted.values())):
@@ -1871,6 +1933,9 @@ def paint_everything(unreal, base, spec, src_root, work, meshes, log, warn, led)
             log("Sunset City interiors: importing %d of %d: the paints" % (n + 1, len(wanted)))
         fine = DETAILS.get(p["detail"], (None,))[0]
         what = dict(p, detail_print=file_print(os.path.join(src_root, fine)) if fine else None, **{k: file_print(p[k]) for k in ("color", "normal", "surface", "glow_color")})
+        shared = [picture_name(p[k]) for k in ("color", "normal", "surface", "glow_color") if p[k] and _stem(p[k]).lower() in _twice]
+        if shared:
+            what["pictures"] = shared
         if led.same("paint " + name, stamp_of(PAINTED, what)) and eal.does_asset_exist(folder + "/MI_" + name):
             made[name] = folder + "/MI_" + name
             continue
@@ -2014,7 +2079,7 @@ def paint_in_unreal(src_root, json_path, report_path):
     # the view through an open door, and out of a window
     smears = os.path.join(src_root, MARKS)
     smears = smears if os.path.isfile(smears) else plain_map(os.path.join(work, "None.png"), (0, 0, 0))
-    sign = stamp_of(inspect.getsource(make_portal), inspect.getsource(make_view), inspect.getsource(Graph), LOOK_OUT, file_print(smears))
+    sign = stamp_of(inspect.getsource(make_portal), inspect.getsource(make_view), inspect.getsource(Graph), LOOK_OUT, STREET_LEVEL, file_print(smears))
     if not there("other doors", sign, "/Doors"):
         n, w = len(lines), len(warnings)
         try:
@@ -2268,6 +2333,10 @@ def _selftest():
     skin = [(ax.to_ue(v), ax.dir_to_ue(n)) for p in p2.values() for v, n in zip(p.pos, p.nrm)][20:50]
     check(all(v[0] * n[0] + v[1] * n[1] > 0 for v, n in skin), "a skin's normals point away from its middle")
     check("KHR_materials_emissive_strength" in g2.j.get("extensionsUsed", []), "a glowing tube says how brightly it shines")
+    lit = {"name": "GLOW_screen", "pbrMetallicRoughness": {"baseColorTexture": {"index": 3}}}
+    bulb = {"name": "bulb", "pbrMetallicRoughness": {"baseColorTexture": {"index": 3}}}
+    check(fix_material(lit, None, {"GLOW_screen": 90}) and lit["emissiveTexture"]["index"] == 3 and lit["emissiveFactor"] == [1.0, 1.0, 1.0]
+          and fix_material(bulb, None, {"bulb": 900}) and "emissiveTexture" not in bulb, "a lit screen shines through its own picture")
     png = sea_map(os.path.join(tmp, "d.png"), {"z": -100, "ground": {"nx": 4, "d": 100, "h": [-900] * 5 + [0, 0] + [-900] * 5}}, 40)
     data = open(png, "rb").read()
     row = zlib.decompress(data[data.index(b"IDAT") + 4:-16])
@@ -2313,6 +2382,20 @@ def _selftest():
     led = Ledger(book, "1")
     check(led.same("shape a", "x")["path"] == "/a" and not led.same("shape a", "other") and led.any("paint") and [w for w, r in led.gone("shape")] == ["shape b"] and led.same("paint a", "z")
           and not Ledger(book, "2").made, "what is there already is known, what is not wanted any more is found, another version starts anew")
+    # two people's models, each with a picture called the same but for a capital; a third with a copy of one of them
+    names = {}
+    for who, file, what in (("chair", "Material_baseColor.jpg", b"leather"), ("bust", "material_baseColor.jpg", b"stone"), ("rug", "wool.jpg", b"wool"), ("mat", "Wool.jpg", b"wool")):
+        os.makedirs(os.path.join(tmp, "twice", who), exist_ok=True)
+        names[who] = os.path.join(tmp, "twice", who, file)
+        with open(names[who], "wb") as f:
+            f.write(what)
+    tell_apart(list(names.values()) + [None, os.path.join(tmp, "not there.jpg")])
+    chair, bust, rug, mat = (picture_name(names[w]) for w in ("chair", "bust", "rug", "mat"))
+    led.keep("picture " + rug, file_print(names["rug"]))
+    check(chair.lower() != bust.lower() and chair.startswith("T_SC_Material_baseColor_") and rug == "T_SC_wool" and mat == "T_SC_Wool"
+          and led.like("picture " + rug, file_print(names["mat"])) and not led.like("picture " + rug, file_print(names["bust"])),
+          "different pictures of one name are each brought in under their own, capitals or not; the same picture twice is brought in once")
+    _twice.clear()
     print("all passed" if ok else "FAILED")
     return 0 if ok else 1
 

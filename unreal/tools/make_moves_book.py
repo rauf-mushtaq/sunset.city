@@ -630,6 +630,35 @@ def book(m):
 
     cycle_('Idle_Clasp', 'standing with the hands together in front, waiting, looking about', 9.0, clasped)
 
+    def browsing(p):
+        """at a glass case: bent to it a little, a hand on its edge, the eyes going along what lies there and back, then a look up"""
+        up = smooth(max(0.0, min(1.0, (p - 0.80) / 0.05))) * (1.0 - smooth(max(0.0, min(1.0, (p - 0.94) / 0.05))))
+        a = math.sin(2 * math.pi * p / 0.80) if p < 0.80 else 0.0
+        s = math.sin(2 * math.pi * p)
+        breath = 0.5 - 0.5 * math.cos(6 * math.pi * p)
+        v = merge(standing, arms_down)
+        v.update(hips=(1.5 * a, -5.0, 1.2 * s), hips_at=(-4.0, 1.8 * s, -3.0), chest=(5.0 * a, -13.0 + 6.0 * up + 0.8 * breath, 0.0), head=(17.0 * a, -20.0 + 24.0 * up, 0.0),
+                 l_foot=(-4.0, -13.0, 9.0), l_toes=(-14.0, 0.0), r_foot=(5.0, 12.0, 9.0), r_toes=(10.0, 0.0),
+                 r_hand=(35.0, 19.0, 114.6), r_dir=(0.96, -0.22, -0.16), r_side=(-0.2, -0.97, 0.0), r_elbow=(-0.6, 1.0, -0.3),
+                 l_hand=(9.0, -21.0, 91.5 + 0.6 * breath))
+        return v
+
+    cycle_('Idle_Browse', 'at a glass case, a hand on its edge, looking along what is in it, a look up now and then', 10.0, browsing)
+
+    def thinking(p):
+        """making up their mind: an arm across, the other hand by the chin, the weight on one leg, the head a little to one side"""
+        s = math.sin(2 * math.pi * p)
+        breath = 0.5 - 0.5 * math.cos(6 * math.pi * p)
+        nod = 3.0 * math.sin(4 * math.pi * p) * smooth(abs(s))
+        v = merge(standing)
+        v.update(hips=(4.0, 0.0, -2.5), hips_at=(0.0, 3.5 + 0.8 * s, -3.0), chest=(-3.0 + 1.0 * s, -3.0 + 1.0 * breath, 2.0), head=(9.0 * s, -9.0 + nod, 4.0),
+                 l_foot=(5.0, -14.0, 9.0), l_toes=(-20.0, 0.0), r_foot=(-1.0, 12.0, 9.0), r_toes=(8.0, 0.0),
+                 l_hand=(22.0, 9.0, 113.0 + 0.6 * breath), l_dir=(0.05, 0.98, 0.10), l_side=(0.35, 0.05, 0.93), l_elbow=(-0.3, -1.0, -0.4),
+                 r_hand=(18.5, 7.0, 146.0 + 0.6 * breath), r_dir=(-0.42, -0.30, 0.86), r_side=(-0.80, 0.42, -0.30), r_elbow=(0.5, 0.75, -1.0))
+        return v
+
+    cycle_('Idle_Think', 'an arm across, the other hand by the chin, making up their mind', 8.0, thinking)
+
     def writing(p):
         """at a high desk: bent over it a little, one hand flat on the paper, the other writing along the lines, a look up at the end"""
         up = smooth(max(0.0, min(1.0, (p - 0.78) / 0.06))) * (1.0 - smooth(max(0.0, min(1.0, (p - 0.93) / 0.06))))
