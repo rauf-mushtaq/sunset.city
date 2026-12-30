@@ -27,6 +27,7 @@ class APawn;
 class APlayerController;
 class UChaosVehicleMovementComponent;
 class UPointLightComponent;
+class UDirectionalLightComponent;
 class UStaticMeshComponent;
 class USceneComponent;
 class UProceduralMeshComponent;
@@ -148,11 +149,12 @@ struct FSunsetBlast
 };
 
 // Something on the radar.
-enum class ESunsetBlip : uint8 { CopRed, CopBlue, CopOff, Officer, Armed, Target, Waypoint, Home, Garage };
+enum class ESunsetBlip : uint8 { CopRed, CopBlue, CopOff, Officer, Armed, Target, Waypoint, Home, Garage, Place };
 struct FSunsetBlip
 {
 	FVector2D At = FVector2D::ZeroVector;      // (in the camera's frame: x to the right, y down the screen, in cm from the player)
 	ESunsetBlip Kind = ESunsetBlip::Home;
+	TCHAR Letter = 0;                          // (a Place: $ a bank, J a jeweller's...)
 };
 
 // A shop front or a door on one of the city's buildings (SunsetCityDoors.cpp).
@@ -405,6 +407,9 @@ private:
 	void PeopleMenuChoose(int32 Index);
 
 	// the shop, jobs, the radar and its waypoint, the radio and the controller's vibration (SunsetCityStreet.cpp)
+	int32 NearestDoor(int32 Place, double& Away) const;          // (of the doors known: how far, in cm)
+	void BuildPlacesMenu();
+	void PlacesMenuChoose(int32 Index);
 	void StreetKeys(APlayerController* PC);
 	void Rumble(float Strength, float Seconds, bool bHeavy);
 	void OpenMenu(APlayerController* PC, int32 Kind);
@@ -695,7 +700,7 @@ private:
 	float Armour = 0.f;                          // body armour (from the shop): takes two thirds of each hit until it is used up
 	int32 RadioStation = 0;                      // (-1: off; kept between games)
 	float RadioLoud = 0.f;
-	int32 MenuKind = 0, MenuCursor = 0;          // (0 no menu, 1 the shop, 2 the jobs, 3 to 5 for sale or membership at a door, 6 what a building is, 7 PEOPLE)
+	int32 MenuKind = 0, MenuCursor = 0;          // (0 no menu, 1 the shop, 2 the jobs, 3 to 5 for sale or membership at a door, 6 what a building is, 7 PEOPLE, 8 find a place)
 	FString MenuMessage;
 	int32 Job = -1, JobCount = 0;                // the job under way (-1: none), and how far it has got
 	float JobTime = 0.f;
@@ -741,6 +746,9 @@ private:
 	UPROPERTY() TObjectPtr<UStaticMeshComponent> RoomLeaf = nullptr;       // the room's side of its door
 	UPROPERTY() TObjectPtr<UStaticMeshComponent> RoomSky = nullptr;        // (the daylight behind its glass while it is shut)
 	UPROPERTY() TObjectPtr<UPrimitiveComponent> RoomBlock = nullptr;
+	UPROPERTY() TObjectPtr<UDirectionalLightComponent> FolkLight = nullptr;          // (a soft light on the people in the room only, from over the camera's shoulder)
+	float FolkLit = 0.f;                                                   // (how far it is up, 0 to 1)
+	void LightFolk(float Real);
 	UPROPERTY() TObjectPtr<UPostProcessComponent> RoomLook = nullptr;      // the exposure in the room, on while the camera is in it
 	UPROPERTY() TObjectPtr<UPostProcessComponent> DoorLight = nullptr;     // (and on the way to it)
 	float DoorLightFor = 0.f;

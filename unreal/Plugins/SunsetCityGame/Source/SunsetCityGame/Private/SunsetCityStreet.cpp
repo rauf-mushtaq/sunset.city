@@ -4,13 +4,17 @@
 //     aid kit, over the paused game. With a gun out, the same key holds the place up instead.
 //   Jobs and the taxi (J, the phone). A taxi takes you to the towns outside the city and back (SunsetCityAreas.cpp). Jobs: one at a time, for money. Two hold-ups in five minutes; get three stars and lose them; take down a marked, armed
 //     person nearby; get a car to a marked spot in three minutes. Busted or wasted, and the job is off.
+//   Find a place (J, the first line): the nearest bank, jeweller's, shop... of those the streets round you have, marked on the radar. The radar
+//     shows the near ones by a letter too.
 //   The radar (bottom left): the police cars (flashing), officers on foot, armed people fighting you, the job's mark, the waypoint and where the
 //     game began, with the way you came; up is where the camera looks. M marks the spot you look at as the waypoint (M again clears it).
 //   The radio (N): SunsetCityRadio, in a car.
 //   Vibration: shots, hits, explosions, being busted (sc.Rumble 0 turns it off). A PS5 or PS4 controller's motors too (SunsetCityPad.cpp).
 #include "SunsetCityDirector.h"
+#include "SunsetCityDoorPath.h"
 #include "SunsetCityLife.h"
 #include "SunsetCityRadio.h"
+#include "SunsetCityRooms.h"
 
 #include "Engine/OverlapResult.h"
 #include "Engine/World.h"
@@ -44,6 +48,15 @@ namespace SunsetStreet
 		{ TEXT("Fast delivery"), TEXT("Get a car to the spot marked on the radar within three minutes"), 2500, 180.f },
 	};
 	static const int32 NumJobs = UE_ARRAY_COUNT(Jobs);
+
+	// FIND A PLACE, in this order, and the letter each has on the radar (0: none).
+	struct FFind { int32 Place; const TCHAR* Name; TCHAR Letter; };
+	static const FFind Finds[] = {
+		{ SunsetRooms::Bank, TEXT("Bank"), TEXT('$') }, { SunsetRooms::Jeweller, TEXT("Jeweller's"), TEXT('J') }, { SunsetRooms::Shop, TEXT("Shop"), TEXT('S') },
+		{ SunsetRooms::Liquor, TEXT("Liquor store"), TEXT('L') }, { SunsetRooms::Diner, TEXT("Diner"), TEXT('D') }, { SunsetRooms::Gym, TEXT("Boxing gym"), 0 },
+		{ SunsetRooms::Office, TEXT("Office"), 0 }, { SunsetRooms::Garage, TEXT("Garage"), 0 }, { SunsetRooms::Home, TEXT("Apartment"), 0 }, { SunsetRooms::House, TEXT("Someone's house"), 0 },
+	};
+	static const int32 NumFinds = UE_ARRAY_COUNT(Finds);
 
 	static FString Cash(int64 N) { return TEXT("$") + FText::AsNumber(N).ToString(); }
 
@@ -132,10 +145,12 @@ void ASunsetCityDirector::BuildMenu()
 		Hud.MenuFoot = FString::Printf(TEXT("You have %s"), *Cash(Money));
 	}
 	else if (MenuKind == 7) BuildPeopleMenu();
+	else if (MenuKind == 8) BuildPlacesMenu();
 	else if (MenuKind >= 3) BuildInteriorMenu();          // (a door: an apartment or a garage for sale, a gym's membership)
 	else if (MenuKind == 2)
 	{
 		Hud.MenuTitle = TEXT("JOBS AND TAXI");
+		Add(TEXT("Find a place: the bank, a jeweller's, a shop..."), FString(), !bFronts);
 		if (Job >= 0) Add(FString::Printf(TEXT("Give up: %s"), Jobs[Job].Name), FString(), false);
 		for (const FJobDef& J : Jobs) Add(FString(J.Name) + TEXT(": ") + J.Brief, Cash(J.Pay), Job >= 0);
 		BuildTaxiMenu();          // (to the towns outside the city, and back: SunsetCityAreas.cpp)
@@ -155,7 +170,7 @@ bool ASunsetCityDirector::MenuTick(APlayerController* PC)
 	if (N == 0) { CloseMenu(PC); return false; }
 	if (AnyPressed(PC, { EKeys::Up, EKeys::W, EKeys::Gamepad_DPad_Up, EKeys::Gamepad_LeftStick_Up, EKeys::MouseScrollUp })) MenuCursor = (MenuCursor + N - 1) % N;
 	if (AnyPressed(PC, { EKeys::Down, EKeys::S, EKeys::Gamepad_DPad_Down, EKeys::Gamepad_LeftStick_Down, EKeys::MouseScrollDown })) MenuCursor = (MenuCursor + 1) % N;
-	const ESunsetAct Opener = MenuKind == 2 ? ESunsetAct::Jobs : MenuKind == 7 ? ESunsetAct::People : ESunsetAct::HoldUp;
+	const ESunsetAct Opener = (MenuKind == 2 || MenuKind == 8) ? ESunsetAct::Jobs : MenuKind == 7 ? ESunsetAct::People : ESunsetAct::HoldUp;
 	const FKey* OpenKeys = Controls.Keys[int32(Opener)];
 	if (MenuKind == 6 && AnyPressed(PC, { OpenKeys[0], OpenKeys[1] }))
 	{
@@ -175,6 +190,7 @@ void ASunsetCityDirector::MenuChoose(int32 Index)
 	const int32 N = Hud.MenuItems.Num();
 	if (Index == N - 1) { CloseMenu(nullptr); return; }          // (Leave, Close)
 	if (MenuKind == 7) { PeopleMenuChoose(Index); return; }
+	if (MenuKind == 8) { PlacesMenuChoose(Index); return; }
 	if (MenuKind >= 3) { InteriorMenuChoose(Index); return; }
 	if (MenuKind == 1)
 	{
@@ -193,6 +209,13 @@ void ASunsetCityDirector::MenuChoose(int32 Index)
 	}
 	if (MenuKind == 2)
 	{
+		if (Index == 0)
+		{
+			if (bFronts) OpenMenu(GetWorld()->GetFirstPlayerController(), 8);
+			else MenuMessage = TEXT("The buildings here have no doors of their own yet.");
+			return;
+		}
+		--Index;          // (the rest come after it)
 		const int32 Taxi = NumJobs + (Job >= 0 ? 1 : 0);
 		if (Index >= Taxi) { TaxiMenuChoose(Index - Taxi); return; }
 		if (Job >= 0)
@@ -203,6 +226,56 @@ void ASunsetCityDirector::MenuChoose(int32 Index)
 		}
 		if (Index >= 0 && Index < NumJobs) StartJob(Index);
 	}
+}
+
+// ------------------------------------------------------------------------------------------------------------------------ find a place
+
+int32 ASunsetCityDirector::NearestDoor(int32 Place, double& Away) const
+{
+	const FVector From = InRoom >= 0 ? DoorAt : PlayerLoc;          // (a room is out of sight, somewhere under the street)
+	int32 Best = -1;
+	Away = 1.0e12;
+	for (int32 i = 0; i < Doors.Num(); ++i)
+	{
+		if (Doors[i].Place != Place) continue;
+		const double D = FVector::Dist2D(Doors[i].At, From);
+		if (D < Away) { Away = D; Best = i; }
+	}
+	return Best;
+}
+
+void ASunsetCityDirector::BuildPlacesMenu()
+{
+	Hud.MenuTitle = TEXT("FIND A PLACE");
+	int32 Known = 0;
+	for (const FFind& F : Finds)
+	{
+		double Away = 0.0;
+		const int32 Door = NearestDoor(F.Place, Away);
+		const FString Name = Door >= 0 ? SunsetRooms::Str(SunsetDoorPath::NameOf(F.Place, Doors[Door].Seed)) : FString();
+		Hud.MenuItems.Add(Name.IsEmpty() ? FString(F.Name) : FString(F.Name) + TEXT(": ") + Name);
+		Hud.MenuPrices.Add(Door >= 0 ? FString::Printf(TEXT("%d m"), FMath::RoundToInt(float(Away) / 100.f)) : FString(TEXT("none seen yet")));
+		Hud.MenuDim.Add(Door < 0);
+		if (Door >= 0) ++Known;
+	}
+	Hud.MenuItems.Add(TEXT("Close"));
+	Hud.MenuPrices.Add(FString());
+	Hud.MenuDim.Add(false);
+	Hud.MenuFoot = Known == NumFinds ? FString(TEXT("Pick one, and the radar shows the way.")) : FString(TEXT("Pick one, and the radar shows the way. More turn up as you go along the streets."));
+}
+
+void ASunsetCityDirector::PlacesMenuChoose(int32 Index)
+{
+	if (Index < 0 || Index >= NumFinds) return;
+	double Away = 0.0;
+	const int32 Door = NearestDoor(Finds[Index].Place, Away);
+	if (Door < 0) { MenuMessage = TEXT("None seen yet: go along a street with tall buildings, and one turns up."); return; }
+	if (Job == 3) { MenuMessage = TEXT("Finish the delivery first: the radar shows the way to it."); return; }
+	WaypointAt = Doors[Door].StandAt();
+	bWaypoint = true;
+	CloseMenu(nullptr);
+	const FString Name = SunsetRooms::Str(SunsetDoorPath::NameOf(Finds[Index].Place, Doors[Door].Seed));
+	Note(FString::Printf(TEXT("%s: %d m away, the yellow square on the radar"), Name.IsEmpty() ? Finds[Index].Name : *Name, FMath::RoundToInt(float(Away) / 100.f)));
 }
 
 // ------------------------------------------------------------------------------------------------------------------------ jobs
@@ -392,6 +465,14 @@ void ASunsetCityDirector::FillRadar()
 	const bool bRed = FMath::Frac(GetWorld()->GetRealTimeSeconds() * 2.0) < 0.5;
 	if (bHaveHome && AreaAt(HomeLoc) == InArea) Blip(HomeLoc, ESunsetBlip::Home);          // (not one a taxi ride away)
 	if (bOwnGarage && AreaAt(GarageDoor) == InArea) Blip(GarageDoor, ESunsetBlip::Garage);
+	for (const FFind& F : Finds)
+	{
+		double Away = 0.0;
+		const int32 Door = F.Letter ? NearestDoor(F.Place, Away) : -1;
+		if (Door < 0 || Away > 1.4 * Hud.RadarRange) continue;
+		Blip(Doors[Door].At, ESunsetBlip::Place);
+		Hud.Blips.Last().Letter = F.Letter;
+	}
 	for (const FSunsetCop& C : Cops) if (IsValid(C.Car)) Blip(C.Car->GetActorLocation(), C.bWrecked || Wanted == 0 ? ESunsetBlip::CopOff : bRed ? ESunsetBlip::CopRed : ESunsetBlip::CopBlue);
 	for (const FSunsetOfficer& Off : Officers) if (IsValid(Off.Body) && !Off.bDown) Blip(Off.Body->GetActorLocation(), ESunsetBlip::Officer);
 	for (const FSunsetPerson& P : People) if (P.bFighting && !P.bDown && P.Actor.IsValid()) Blip(P.Actor->GetActorLocation(), ESunsetBlip::Armed);

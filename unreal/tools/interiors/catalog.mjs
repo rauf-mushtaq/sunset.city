@@ -362,7 +362,7 @@ export const SURFACES = {
   suede_ivory: { color: [0.66, 0.60, 0.50], metal: 0.0, rough: 0.92, detail: 'grain', detail_bump: 0.35, detail_tile: 40, marks: 0.05, wear: 0.12, fuzz: 0.35 },
   suede_taupe: { color: [0.235, 0.19, 0.145], metal: 0.0, rough: 0.94, detail: 'grain', detail_bump: 0.35, detail_tile: 40, marks: 0.05, wear: 0.2, fuzz: 0.7 },
   suede_dark: { color: [0.035, 0.034, 0.036], metal: 0.0, rough: 0.94, detail: 'grain', detail_bump: 0.35, detail_tile: 40, marks: 0.05, wear: 0.2, fuzz: 1.2 },
-  velvet_green: { color: [0.008, 0.042, 0.028], metal: 0.0, rough: 0.95, detail: 'grain', detail_bump: 0.3, detail_tile: 40, marks: 0.05, wear: 0.25, fuzz: 2.2 },
+  velvet_green: { color: [0.0055, 0.027, 0.018], metal: 0.0, rough: 0.95, detail: 'grain', detail_bump: 0.3, detail_tile: 40, marks: 0.05, wear: 0.25, fuzz: 1.1 },
   leatherette: { color: [0.70, 0.65, 0.56], metal: 0.0, rough: 0.52, detail: 'leather', detail_bump: 0.3, detail_tile: 14, marks: 0.1 },
   leatherette_green: { color: [0.010, 0.048, 0.034], metal: 0.0, rough: 0.45, detail: 'leather', detail_bump: 0.35, detail_tile: 14, marks: 0.2 },
   rosegold: { color: [0.93, 0.56, 0.42], metal: 1.0, rough: 0.17 },
@@ -370,8 +370,9 @@ export const SURFACES = {
   pearl: { color: [0.80, 0.74, 0.66], metal: 0.0, rough: 0.16 },
   silk_greige: s('sc_fabric061', '2k', 0.42, { color: [1.5, 1.36, 1.14], rough: 0.8, marks: 0.05, fuzz: 0.5 }),          // (the walls' panels)
   frosted: { color: [1.0, 0.86, 0.66], glow: 420 },          // (a small lamp's shade)
-  gem_crystal: { color: [0.94, 0.95, 0.97], metal: 1.0, rough: 0.03, size: 1, gem: 700 },
-  gem_diamond: { color: [0.96, 0.97, 1.0], metal: 1.0, rough: 0.02, size: 1, gem: 900 },
+  // (what a clear stone shows is the lamps round it: their warm white, which the camera, set for a lamplit room, takes for clear. White here came out blue)
+  gem_crystal: { color: [1.0, 0.82, 0.60], metal: 1.0, rough: 0.03, size: 1, gem: 520 },
+  gem_diamond: { color: [1.0, 0.86, 0.68], metal: 1.0, rough: 0.02, size: 1, gem: 900 },
   gem_ruby: { color: [0.80, 0.012, 0.045], metal: 1.0, rough: 0.02, size: 1, gem: 420 },
   gem_sapphire: { color: [0.035, 0.10, 0.85], metal: 1.0, rough: 0.02, size: 1, gem: 420 },
   gem_emerald: { color: [0.015, 0.55, 0.19], metal: 1.0, rough: 0.02, size: 1, gem: 380 },

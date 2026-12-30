@@ -78,6 +78,7 @@
 #include "AssetCompilingManager.h"
 #endif
 
+static TAutoConsoleVariable<float> CVarScFaceLight(TEXT("sc.FaceLight"), 1.f, TEXT("How strong the soft light on people's faces in a room is (0: none, only the room's own lamps)."));
 static TAutoConsoleVariable<int32> CVarScFolk(TEXT("sc.Folk"), 1, TEXT("People in the rooms besides the clerk: customers, more who work there (1), or not (0)."));
 
 // (Names here are always written in full, SunsetRooms:: and SunsetInteriorData::, as the build may put this file together with the others.)
@@ -945,6 +946,7 @@ void ASunsetCityDirector::ArriveIn()
 		}
 	}
 	SetStreetSound(0.3f);
+	SunsetPeople::FaceLit(PlayerPawn.Get());
 
 	FString Sub;
 	const FString Key = Controls.Label(ESunsetAct::HoldUp);
@@ -967,6 +969,8 @@ void ASunsetCityDirector::ArriveIn()
 void ASunsetCityDirector::LeaveRoom()
 {
 	SetStreetSound(1.f);
+	if (IsValid(FolkLight)) FolkLight->SetVisibility(false);
+	FolkLit = 0.f;
 	InRoom = -1;
 	Train = -1.f;
 	Robbing = -1;
@@ -1042,7 +1046,7 @@ void ASunsetCityDirector::HideOutside(bool bHide)
 	}
 	EndStreet();
 	UWorld* W = GetWorld();
-	auto Hide = [&](USceneComponent* C) { if (SunsetRooms::OnOutside(C, W)) { C->SetVisibility(false); HiddenOutside.AddUnique(C); } };
+	auto Hide = [&](USceneComponent* C) { if (SunsetRooms::OnOutside(C, W) && C != static_cast<USceneComponent*>(FolkLight.Get())) { C->SetVisibility(false); HiddenOutside.AddUnique(C); } };
 	for (TObjectIterator<UDirectionalLightComponent> It; It; ++It) Hide(*It);
 	for (TObjectIterator<USkyLightComponent> It; It; ++It) Hide(*It);
 	for (TObjectIterator<UExponentialHeightFogComponent> It; It; ++It) Hide(*It);
@@ -1344,6 +1348,31 @@ void ASunsetCityDirector::BuildRoom(int32 Room)
 		Put(C, EComponentMobility::Movable);
 	}
 
+	// A soft light that reaches people only, as a film has one beside its camera: under lamps in the ceiling a face is otherwise mostly shadow. No
+	// shadows of its own, and nothing else in the room shows it. (LightFolk keeps it by the camera while you are in.)
+	{
+		UDirectionalLightComponent* D = NewObject<UDirectionalLightComponent>(A);
+		D->SetUsingAbsoluteRotation(true);
+		D->SetAtmosphereSunLight(false);
+		D->bAllowMegaLights = false;
+		D->SetForwardShadingPriority(-10);
+		D->SetIntensity(0.f);
+		D->SetUseTemperature(true);
+		D->SetTemperature((R.WB > 0.f ? R.WB : 4800.f) + 700.f);
+		D->SetLightSourceAngle(50.f);
+		D->SetSpecularScale(0.4f);
+		D->SetCastShadows(false);
+		D->SetAffectReflection(false);
+		D->SetAffectGlobalIllumination(false);
+		D->SetAffectTranslucentLighting(false);
+		D->SetVolumetricScatteringIntensity(0.f);
+		D->SetLightingChannels(false, true, false);
+		D->SetVisibility(false);
+		Put(D, EComponentMobility::Movable);
+		FolkLight = D;
+		FolkLit = 0.f;
+	}
+
 	// the camera's exposure for a room, held near what the room was made for (on once the camera is in: the room is built while you are in the street)
 	{
 		UPostProcessComponent* PP = NewObject<UPostProcessComponent>(A);
@@ -1381,6 +1410,7 @@ void ASunsetCityDirector::ClearRoom()
 	if (IsValid(RoomActor)) RoomActor->Destroy();
 	RoomActor = nullptr;
 	RoomLook = nullptr;
+	FolkLight = nullptr;
 	RoomLeaf = nullptr;
 	RoomSky = nullptr;
 	RoomBlock = nullptr;
@@ -1404,6 +1434,7 @@ ACharacter* ASunsetCityDirector::PutInRoom(const FVector& Feet, float Yaw, USuns
 	// (nothing moves them down onto the floor: the body's own feet put on it)
 	B->SetActorLocation(FVector(Feet.X, Feet.Y, Feet.Z - Look->MeshPlace.GetLocation().Z), false, nullptr, ETeleportType::TeleportPhysics);
 	SunsetPeople::BestDetail(B);
+	SunsetPeople::FaceLit(B);
 	if (USkeletalMeshComponent* M = B->GetMesh()) M->VisibilityBasedAnimTickOption = EVisibilityBasedAnimTickOption::AlwaysTickPose;
 	RoomLooks.Add(Look);
 	return B;
@@ -1460,11 +1491,25 @@ void ASunsetCityDirector::SpawnFolk()
 	if (New > 0 || Before == 0) UE_LOG(LogTemp, Log, TEXT("Sunset City interiors: %d of %d people in %s (%d looks to choose from)"), In, Here.NumFolk, *SunsetRooms::Str(Here.Name), Looks.Num());
 }
 
+// The soft light on the people in the room, kept by the camera's shoulder: on a moment after you are in, as strong as the room's own light asks.
+void ASunsetCityDirector::LightFolk(float Real)
+{
+	if (!IsValid(FolkLight) || BuiltRoom < 0) return;
+	const float Much = FMath::Clamp(CVarScFaceLight.GetValueOnGameThread(), 0.f, 4.f);
+	const FRotator Want(-24.f, float(CamRot.Yaw) + 36.f, 0.f);          // (it shines the way the camera looks: from its left shoulder, a little down)
+	FolkLight->SetWorldRotation(FolkLit <= 0.f ? Want : FMath::RInterpTo(FolkLight->GetComponentRotation(), Want, Real, 4.f));
+	FolkLit = FMath::Min(1.f, FolkLit + Real / 0.8f);
+	// (a mid grey at the room's exposure is 280 lux at EV 7: a share of that)
+	FolkLight->SetIntensity(Much * FolkLit * 0.4f * 280.f * FMath::Pow(2.f, SunsetInteriorData::Rooms[BuiltRoom].EV - 7.f));
+	FolkLight->SetVisibility(Much > 0.f);
+}
+
 // They look at you now and then as you come near (someone who works there, as long as you are there, with a smile), and put their hands up when a
 // gun is pointed, whoever at: the one behind the counter as well. The hands stay up while the place is being robbed, and for some seconds after the
 // gun has gone down.
 void ASunsetCityDirector::UpdateFolk(float Real)
 {
+	LightFolk(Real);
 	if (BuiltRoom >= 0 && FolkLooks != Looks.Num())
 	{
 		// (someone new is known: whoever is still missing here)

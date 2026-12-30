@@ -91,6 +91,19 @@ namespace SunsetDoors
 		return A && (Cast<APawn>(A) || A->FindComponentByClass<UChaosVehicleMovementComponent>());
 	}
 
+	// Traffic, parked cars and everyone on foot: people, cars near by, and what City Sample draws of the thousands farther off (Mass).
+	bool GoesAbout(const UClass* C)
+	{
+		if (!C) return false;
+		if (C->IsChildOf(APawn::StaticClass())) return true;
+		for (const UClass* K = C; K && K != AActor::StaticClass(); K = K->GetSuperClass())
+		{
+			const FString Name = K->GetName();
+			for (const TCHAR* Word : { TEXT("MassVisual"), TEXT("Traffic"), TEXT("_veh"), TEXT("Vehicle"), TEXT("Crowd") }) if (Name.Contains(Word)) return true;
+		}
+		return false;
+	}
+
 	void ShowFlag(FEngineShowFlags& Flags, const TCHAR* Name, bool bOn)
 	{
 		const int32 At = FEngineShowFlags::FindIndexByName(Name);
@@ -315,7 +328,7 @@ int32 ASunsetCityDirector::MakeDoor(const FHitResult& Wall, bool bForce)
 			if (FrontFor(k) != Narrow) Can |= 1u << k;
 			else if (k != SunsetRooms::Bank && k != SunsetRooms::Garage && k != SunsetRooms::Jeweller) Plain |= 1u << k;
 		}
-		D.Place = SunsetDoorPath::PickPlace(D.Seed, Others, Can ? Can : Plain);
+		D.Place = SunsetDoorPath::PickPlace(D.Seed, Others, Can ? Can : Plain, !Can);
 	}
 	if (D.Place < 0) return -1;
 	D.Front = FrontFor(D.Place);
@@ -707,6 +720,15 @@ void ASunsetCityDirector::TakeStreet(int32 Door)
 		FSunsetCityGraphics::Grade(S, Name, 0.0);
 	for (const TCHAR* Name : { TEXT("LocalExposureHighlightContrastScale"), TEXT("LocalExposureShadowContrastScale") }) FSunsetCityGraphics::Grade(S, Name, 1.0);
 	E->PostProcessBlendWeight = 1.f;
+	// (what moves would be smeared over the picture, and stand still in it afterwards: the street without it)
+	TMap<const UClass*, bool> Known;
+	for (TActorIterator<AActor> It(GetWorld()); It; ++It)
+	{
+		const UClass* C = It->GetClass();
+		const bool* Was = Known.Find(C);
+		if (Was ? *Was : Known.Add(C, SunsetDoors::GoesAbout(C))) E->HiddenActors.Add(*It);
+	}
+	UE_LOG(LogTemp, Log, TEXT("Sunset City doors: the street's picture leaves out %d that go about"), E->HiddenActors.Num());
 	E->RegisterComponent();
 	E->SetWorldLocationAndRotation(Street.TransformPosition(FVector(-SunsetDoors::StreetOut, 0.0, SunsetDoors::StreetUp)), FRotator(0.f, float(Street.Rotator().Yaw) + 180.f, 0.f));
 	StreetFrames = Frames;

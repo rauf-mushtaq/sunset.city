@@ -99,6 +99,20 @@ int main()
 		for (const int N : Count) bEach = bEach && N >= 2;
 		Check(bEach, "every kind of place somewhere along it");
 		Check(Count[SunsetPlaces::Bank] < Count[SunsetPlaces::Shop], "more shops than banks");
+		{
+			// a new neighbourhood: the first wall wide enough is a bank, and within a dozen doors there is one of everything you may need
+			std::vector<FNear> Near;
+			std::vector<int> Got;
+			for (int i = 0; i < 12; ++i) { Got.push_back(PickPlace(SeedOf(1600.0 * i, 9000.0), Near, All)); Near.push_back({ Got.back(), 1600.f * float(12 - i) }); }
+			bool bAll = Got[0] == SunsetPlaces::Bank;
+			for (const int P : Needed()) { int N = 0; for (const int G : Got) N += G == P; bAll = bAll && N >= 1; }
+			Check(bAll, "a bank first, and one of everything near by");
+			Check(PickPlace(7u, {}, All & ~(1u << SunsetPlaces::Bank)) != SunsetPlaces::Bank, "no bank where its front does not fit");
+			Check(PickPlace(7u, { { SunsetPlaces::Bank, 9000.f } }, All) == SunsetPlaces::Jeweller, "with a bank near by, the next is something else");
+			int Homes = 0;
+			for (uint32_t s = 0; s < 400; ++s) Homes += PickPlace(s * 2654435761u, {}, All, true) == SunsetPlaces::Home || PickPlace(s * 2654435761u, {}, All, true) == SunsetPlaces::House;
+			Check(Homes > 40, "a narrow wall with a plain door keeps to the usual mix");
+		}
 		Check(SeedOf(12345.0, -678.0) == SeedOf(12399.0, -699.0), "the same spot gives the same place");
 		Check(PickPlace(7u, {}, 1u << SunsetPlaces::House) == SunsetPlaces::House, "only what there is room for");
 		Check(PickPlace(7u, { { SunsetPlaces::House, 100.f } }, 1u << SunsetPlaces::House) == SunsetPlaces::House, "and never nothing, when there is room for something");

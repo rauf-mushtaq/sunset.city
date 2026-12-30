@@ -155,6 +155,13 @@ int32 SSunsetCityHud::OnPaint(const FPaintArgs& Args, const FGeometry& G, const 
 				break;
 			case ESunsetBlip::Home: Text(TEXT("H"), Px, Py - 9.f * K, Font("Bold", 13.f), FLinearColor(0.5f, 1.f, 0.55f), 0.5f, L0 + 2); break;
 			case ESunsetBlip::Garage: Text(TEXT("G"), Px, Py - 9.f * K, Font("Bold", 13.f), FLinearColor(0.55f, 0.8f, 1.f), 0.5f, L0 + 2); break;
+			case ESunsetBlip::Place:
+			{
+				const bool bBank = B.Letter == TEXT('$'), bJewels = B.Letter == TEXT('J');
+				const FLinearColor Ink = bBank ? FLinearColor(1.f, 0.8f, 0.3f) : bJewels ? FLinearColor(0.6f, 0.9f, 1.f) : FLinearColor(1.f, 1.f, 1.f, 0.85f);
+				Text(FString::Chr(B.Letter), Px, Py - 8.f * K, Font("Bold", bBank || bJewels ? 13.f : 11.f), Ink, 0.5f, L0 + 2);
+				break;
+			}
 			}
 		}
 		// you: an arrow the way you face
@@ -310,7 +317,7 @@ int32 SSunsetCityHud::OnPaint(const FPaintArgs& Args, const FGeometry& G, const 
 			TEXT("Shoot: ") + L(ESunsetAct::Fire) + TEXT("        Aim: ") + L(ESunsetAct::Aim) + TEXT("        Reload: ") + L(ESunsetAct::Reload) + TEXT("        Kick: ") + L(ESunsetAct::Kick),
 			TEXT("Grenade: ") + L(ESunsetAct::Grenade) + TEXT("        Duck: ") + L(ESunsetAct::Duck) + TEXT("        Hostage: ") + L(ESunsetAct::Hostage) + TEXT("        Jump, climb over, or aiming on the move, roll: ") + L(ESunsetAct::Jump),
 			TEXT("At a building: ") + L(ESunsetAct::HoldUp) + TEXT(" (fists: go in, or buy; a gun out: hold it up)        Graphics: ") + L(ESunsetAct::Graphics) + TEXT("        This: ") + L(ESunsetAct::Help),
-			TEXT("Jobs, and a taxi to the beach or the desert: ") + L(ESunsetAct::Jobs) + TEXT("        Mark a waypoint where you look: ") + L(ESunsetAct::Mark) + TEXT("        Radio (in a car): ") + L(ESunsetAct::Radio),
+			TEXT("Jobs, a taxi, and the way to a bank or a shop: ") + L(ESunsetAct::Jobs) + TEXT("        Mark a waypoint where you look: ") + L(ESunsetAct::Mark) + TEXT("        Radio (in a car): ") + L(ESunsetAct::Radio),
 			TEXT("People (be anyone you have seen in the street): ") + L(ESunsetAct::People),
 			TEXT("M (or F2, or hold ") + C.KeyName(EKeys::Gamepad_Special_Left) + TEXT(" on the controller): SETTINGS, the graphics and any of these keys, and City Sample's own"),
 		};

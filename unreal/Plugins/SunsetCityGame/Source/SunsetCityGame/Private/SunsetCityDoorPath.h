@@ -89,10 +89,27 @@ namespace SunsetDoorPath
 		return H;
 	}
 
-	// What a building is when its parts do not say: by how common each kind is, leaving out those with one of their own kind too near and those
-	// not wanted here (Allowed, a bit for each place: a bank's front needs a wide wall). When nothing is left, the allowed one farthest from its like.
-	inline int PickPlace(uint32_t Seed, const std::vector<FNear>& Near, uint32_t Allowed)
+	// What every neighbourhood should have one of before it has two of anything: the bank first, as it needs the widest wall.
+	inline const std::vector<int>& Needed()
 	{
+		static const std::vector<int> List = {
+			SunsetPlaces::Bank, SunsetPlaces::Jeweller, SunsetPlaces::Shop, SunsetPlaces::Gym, SunsetPlaces::Diner, SunsetPlaces::Liquor, SunsetPlaces::Garage, SunsetPlaces::Office,
+		};
+		return List;
+	}
+
+	// What a building is when its parts do not say: one of the kinds the neighbourhood (Near) has none of yet, else by how common each kind is,
+	// leaving out those with one of their own kind too near and those not wanted here (Allowed, a bit for each place: a bank's front needs a wide
+	// wall). When nothing is left, the allowed one farthest from its like. (bPlain: only a plain door fits here, so nothing the neighbourhood is
+	// still looking for: that is worth a front of its own.)
+	inline int PickPlace(uint32_t Seed, const std::vector<FNear>& Near, uint32_t Allowed, bool bPlain = false)
+	{
+		if (!bPlain) for (const int Place : Needed())
+		{
+			bool bHas = false;
+			for (const FNear& N : Near) bHas = bHas || N.Place == Place;
+			if (!bHas && (Allowed >> Place & 1u)) return Place;
+		}
 		int Total = 0, Spare = -1;
 		float SpareRoom = -1.f;
 		std::vector<int> Weights(Mix().size(), 0);

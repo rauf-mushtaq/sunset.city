@@ -158,6 +158,14 @@ namespace SunsetPeople
 		return FString();
 	}
 
+	void FaceLit(AActor* Who)
+	{
+		if (!Who) return;
+		TArray<UPrimitiveComponent*> Parts;
+		Who->GetComponents<UPrimitiveComponent>(Parts);
+		for (UPrimitiveComponent* P : Parts) P->SetLightingChannels(true, true, false);
+	}
+
 	void BestDetail(AActor* Who)
 	{
 		if (!Who) return;
@@ -714,6 +722,7 @@ bool ASunsetCityDirector::WearLook(USunsetLook* Look)
 	for (USceneComponent* P : SunsetPeople::PutOn(Look, Me, M, true)) WornParts.Add(P);
 	PlayerLook = Look;
 	GunModelFor = -1;          // (the gun goes back in the hand it is in)
+	if (InRoom >= 0) SunsetPeople::FaceLit(Me);
 	UE_LOG(LogTemp, Log, TEXT("Sunset City: the player wears %s (%d parts)."), *LookName(Look), WornParts.Num());
 	return WornParts.Num() > 0;
 }

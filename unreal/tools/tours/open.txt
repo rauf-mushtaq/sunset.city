@@ -1,0 +1,119 @@
+wait 2
+ready 400
+wait 22
+where
+key J 0.15
+wait 1.5
+shot open_jobs ui
+key Enter 0.15
+wait 1.5
+shot open_places ui
+key Enter 0.15
+wait 2.5
+shot open_way ui
+where
+go -29058 -1500 168 -90
+wait 7
+go -31248 -1500 168 -90
+wait 7
+go -30300 1200 168 60
+wait 7
+go -31100 3200 168 120
+wait 7
+where
+key J 0.15
+wait 1
+key Enter 0.15
+wait 1.5
+shot open_places2 ui
+key Escape 0.15
+wait 1
+hud 0
+door bank 0
+wait 9
+shot open_bank_front
+door jeweller 0
+wait 6
+shot open_jeweller_front
+go -29500 200 168 -115
+wait 6
+enter bank
+wait 3
+ready 300
+wait 6
+sheet bank 3 900
+play
+shot bank_you
+lookr 70 0 165 900 0 160 75
+wait 3
+shot bank_in
+lookr 890 215 172 120 -290 150 75
+wait 3
+shot bank_hall
+lookr 420 -40 160 0 -330 150 60
+wait 3
+shot bank_window
+lookr 780 -160 170 1000 60 140 75
+wait 3
+shot bank_counter
+lookr 660 -70 165 500 -220 118 52
+wait 3
+shot bank_writer
+lookr 560 -330 150 470 -515 92 52
+wait 3
+shot bank_bench
+lookr 1010 180 165 1125 345 105 62
+wait 3
+shot bank_desk
+sheetend
+faces 75
+play
+gor 780 0 0
+wait 3
+face 0 95 0 2 34
+wait 3
+shot bank_teller
+play
+gor 700 -30 0
+weapon 1
+wait 2
+key RightMouseButton 14
+wait 4
+lookr 560 -260 175 1000 60 140 70
+wait 2
+shot bank_rob
+face 0 120 20 4 34
+wait 2
+shot bank_rob_teller
+play
+wait 8
+weapon 0
+fps bank 6
+face me 85 24 4 34
+wait 3
+shot me_a
+lookp 150 60 70 0 0 20 60
+wait 2
+shot me_b
+out
+wait 3
+sheet jeweller 3 900
+room jeweller
+play
+ready 300
+wait 8
+shot jeweller_you
+lookr 480 180 160 840 -60 130 75
+wait 3
+shot jeweller_back
+lookr 455 -330 158 372 -303 150 40
+wait 3
+shot jeweller_browse
+lookr 330 -190 150 330 0 300 50
+wait 3
+shot jeweller_light
+sheetend
+faces 75
+play
+fps jeweller 6
+quit
