@@ -12,6 +12,9 @@
 #   dev.ps1 get    -List <file>                    downloads (lines of: folder-or-file<TAB>https address[<TAB>md5]) into out\get, or -To <folder>
 #   dev.ps1 status [-Lines n] [-Wait seconds]      what is running and the end of its log (-Wait: until it ends, or that long)
 #   dev.ps1 stop                                   stops what this file started, nothing else
+#   dev.ps1 editor [-Project <file>] [-Port n]     an editor out of sight that answers questions from this PC only (the engine's own Unreal MCP)
+#   dev.ps1 ask    -List <file> [-Port n]          asks it: lines of  name<TAB>toolset<TAB>tool<TAB>{its arguments as JSON} ; answers in out\ask\<name>.json
+#                  (toolset "-" for the server's own tools: list_toolsets, describe_toolsets, describe_tools)
 #
 # One job at a time; each runs on its own (hidden) so that whoever asked can come back for the result. Plain ASCII, for Windows PowerShell 5.1.
 param(
@@ -28,6 +31,9 @@ param(
     [int]$Minutes = 60,
     [int]$Lines = 30,
     [int]$Wait = 0,
+    [string]$Project = '',
+    [int]$Port = 8017,
+    [int]$Secs = 120,
     [switch]$Sound,
     [switch]$Live,
     [switch]$Gpu
@@ -140,7 +146,56 @@ function Get-RunLine([string]$Log) {
     return ('start "" /wait "' + $exe + '" ' + $a + ' ' + $More)
 }
 
+# One message to the editor's own assistant connection (Unreal MCP, on this PC only). Gives the web answer.
+function Send-Mcp([hashtable]$Body, [string]$Session = '') {
+    $h = @{ 'Accept' = 'application/json, text/event-stream' }
+    if ($Session) { $h['Mcp-Session-Id'] = $Session; $h['Mcp-Protocol-Version'] = '2025-06-18' }
+    $bytes = [Text.Encoding]::UTF8.GetBytes(($Body | ConvertTo-Json -Depth 20 -Compress))
+    return Invoke-WebRequest -UseBasicParsing -Uri ('http://127.0.0.1:' + $Port + '/mcp') -Method Post -Headers $h -ContentType 'application/json' -Body $bytes -TimeoutSec $Secs
+}
+
+# The answer in a web answer: plain JSON, or the last "data:" line of an event stream.
+function Read-Mcp($Web) {
+    $t = $(if ($Web.Content -is [byte[]]) { [Text.Encoding]::UTF8.GetString($Web.Content) } else { [string]$Web.Content })
+    try { $ms = New-Object IO.MemoryStream; $Web.RawContentStream.Position = 0; $Web.RawContentStream.CopyTo($ms); $t = [Text.Encoding]::UTF8.GetString($ms.ToArray()) } catch { }
+    $d = @($t -split "`n" | Where-Object { $_ -match '^data:' } | ForEach-Object { $_.Substring(5).Trim() } | Where-Object { $_ -match '"(result|error)"' })
+    if ($d.Count) { return $d[$d.Count - 1] }
+    return $t
+}
+
 switch ($Do) {
+    'editor' {
+        $exe = Join-Path (Get-EngineRoot) 'Engine\Binaries\Win64\UnrealEditor.exe'
+        $up = $(if ($Project) { (Resolve-Path -LiteralPath $Project).Path } else { Get-Project })
+        $log = Join-Path $Out 'editor.log'
+        if (Test-Path -LiteralPath $log) { Remove-Item -LiteralPath $log -Force }
+        Start-Job2 'editor' @(('start "" /wait "' + $exe + '" "' + $up + '" -RenderOffscreen -nosplash -nosound -nop4 -ModelContextProtocolStartServer -ModelContextProtocolPort=' + $Port + ' -abslog="' + $log + '" ' + $More)) $log
+    }
+    'ask' {
+        $dir = Join-Path $Out 'ask'
+        New-Item -ItemType Directory -Force -Path $dir | Out-Null
+        $first = Send-Mcp @{ jsonrpc = '2.0'; id = 1; method = 'initialize'; params = @{ protocolVersion = '2025-06-18'; capabilities = @{}; clientInfo = @{ name = 'sunset-dev'; version = '1' } } }
+        $session = [string]$first.Headers['Mcp-Session-Id']
+        try { Send-Mcp @{ jsonrpc = '2.0'; method = 'notifications/initialized' } $session | Out-Null } catch { }
+        $n = 1
+        foreach ($l in [IO.File]::ReadAllLines((Resolve-Path -LiteralPath $List).Path)) {
+            if (-not $l -or $l.StartsWith('#')) { continue }
+            $p = $l.Split("`t", 4)
+            if ($p.Count -lt 3 -or $p[0] -notmatch '^[A-Za-z0-9_-]+$') { 'A strange line: ' + $l; continue }
+            $n++
+            $with = $(if ($p.Count -gt 3 -and $p[3].Trim()) { $p[3] | ConvertFrom-Json } else { @{} })
+            $call = $(if ($p[1] -eq '-') { @{ name = $p[2]; arguments = $with } } else { @{ name = 'call_tool'; arguments = @{ toolset_name = $p[1]; tool_name = $p[2]; arguments = $with } } })
+            $text = ''
+            try {
+                $raw = Read-Mcp (Send-Mcp @{ jsonrpc = '2.0'; id = $n; method = 'tools/call'; params = $call } $session)
+                $text = $raw
+                try { $j = $raw | ConvertFrom-Json; $c = @($j.result.content | Where-Object { $_.type -eq 'text' } | ForEach-Object { $_.text }); if ($c.Count) { $text = $c -join "`n" } } catch { }
+            } catch { $text = 'FAILED: ' + $_.Exception.Message }
+            [IO.File]::WriteAllText((Join-Path $dir ($p[0] + '.json')), $text, (New-Object Text.UTF8Encoding($false)))
+            '--- ' + $p[0] + ' (' + $text.Length + ' characters)'
+            $(if ($text.Length -gt $Lines * 100) { $text.Substring(0, $Lines * 100) + ' ...' } else { $text })
+        }
+    }
     'info' {
         try { & nvidia-smi --query-gpu=name,memory.total,memory.used,driver_version --format=csv } catch { 'no nvidia-smi' }
         try { (Get-CimInstance Win32_Processor | ForEach-Object { $_.Name + ', ' + $_.NumberOfCores + ' cores, ' + $_.NumberOfLogicalProcessors + ' threads' }) } catch { }
@@ -203,5 +258,5 @@ switch ($Do) {
         $j = Get-Job
         if ($j -and $j.running) { Stop-Tree $j.id; 'Stopped "' + $j.name + '".' } else { 'Nothing is running.' }
     }
-    default { 'info, pull, update, build, run, python, get, status or stop' }
+    default { 'info, pull, update, build, run, go, python, get, editor, ask, status or stop' }
 }

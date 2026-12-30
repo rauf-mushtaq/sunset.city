@@ -17,6 +17,10 @@
 //   wanted 3, weapon 2, money 500, health 40, do Punch_Jab (a move), hud 0, menu 1 (the shop), wear n (a look)
 //   fps name 5                      how fast it runs over the next seconds, in the log
 //   find text / near metres / where what is in the world, in the log
+//   list text                       the actors with this in their class or name, and their parts
+//   props who filter                what a thing (Actor, Actor.Part, or an object's path) is set to, the settings with the filter in their names
+//   set who setting = value         sets one, as text: set SkyLight.SkyLightComponent0 Intensity = 2 ; call who function words: calls one of its own
+//   doors, meshes text n            the doors found; the meshes the instances near the camera are made of, with where the nearest n are
 //   log text, stay (do not quit at the end), quit
 #include "SunsetCityTour.h"
 #include "SunsetCityDirector.h"
@@ -48,12 +52,51 @@
 #include "RenderTimer.h"
 #include "RHI.h"
 #include "UnrealClient.h"
+#include "UObject/UObjectIterator.h"
+#include "UObject/UnrealType.h"
 
 DEFINE_LOG_CATEGORY_STATIC(LogSunsetTour, Log, All);
 
 namespace SunsetTour
 {
 	static float Num(const TArray<FString>& A, int32 i, float Else = 0.f) { return A.IsValidIndex(i) && !A[i].IsEmpty() ? FCString::Atof(*A[i]) : Else; }
+
+	// An object of the running game by its name: "Actor", "Actor.Part" (a bit of either name is enough, the shortest match first), or a whole path.
+	static UObject* Named(UWorld* World, const FString& Who)
+	{
+		if (Who.StartsWith(TEXT("/"))) return StaticFindObject(UObject::StaticClass(), nullptr, *Who);
+		FString Of = Who, Part;
+		Who.Split(TEXT("."), &Of, &Part);
+		AActor* Best = nullptr;
+		for (TActorIterator<AActor> It(World); It; ++It)
+		{
+			AActor* A = *It;
+			if (!A->GetName().Contains(Of) && !A->GetClass()->GetName().Contains(Of)) continue;
+			if (A->GetName().Equals(Of, ESearchCase::IgnoreCase)) { Best = A; break; }
+			if (!Best || A->GetName().Len() < Best->GetName().Len()) Best = A;
+		}
+		if (!Best || Part.IsEmpty()) return Best;
+		UActorComponent* Got = nullptr;
+		for (UActorComponent* C : Best->GetComponents())
+		{
+			if (!C || (!C->GetName().Contains(Part) && !C->GetClass()->GetName().Contains(Part))) continue;
+			if (!Got || C->GetName().Len() < Got->GetName().Len()) Got = C;
+		}
+		return Got;
+	}
+
+	static void Props(UObject* O, const FString& Filter)
+	{
+		int32 n = 0;
+		for (TFieldIterator<FProperty> It(O->GetClass()); It; ++It)
+		{
+			if (!Filter.IsEmpty() && !It->GetName().Contains(Filter)) continue;
+			FString V;
+			It->ExportText_InContainer(0, V, O, O, O, PPF_None);
+			UE_LOG(LogSunsetTour, Display, TEXT("  %s.%s = %s"), *O->GetClass()->GetName(), *It->GetName(), *V.Left(400));
+			if (++n >= 160) break;
+		}
+	}
 
 	static void Read(FSunsetTour& T, const FString& Text)
 	{
@@ -385,6 +428,111 @@ bool ASunsetCityDirector::TourLine(APlayerController* PC, const FString& Line)
 		UE_LOG(LogSunsetTour, Display, TEXT("%s %s: %d"), *Verb, *Rest, Got.Num());
 		for (int32 i = 0; i < FMath::Min(Got.Num(), 40); ++i) UE_LOG(LogSunsetTour, Display, TEXT("  %.0f m  %s"), Got[i].D / 100.0, *Got[i].Text);
 		if (Is(TEXT("goto")) && Got.Num() > 0) MovePlayer(PC, Got[0].At + FVector(-400.0, 0.0, 150.0), 0.f);
+		return true;
+	}
+	if (Is(TEXT("list")))
+	{
+		int32 n = 0;
+		for (TActorIterator<AActor> It(GetWorld()); It && n < 60; ++It)
+		{
+			AActor* Who = *It;
+			if (!Who->GetName().Contains(Rest) && !Who->GetClass()->GetName().Contains(Rest)) continue;
+			FString Parts;
+			for (const UActorComponent* C : Who->GetComponents()) if (C && Parts.Len() < 400) Parts += TEXT(" ") + C->GetName() + TEXT(":") + C->GetClass()->GetName();
+			UE_LOG(LogSunsetTour, Display, TEXT("  %s [%s] at %s %s%s:%s"), *Who->GetName(), *Who->GetClass()->GetName(), *Who->GetActorLocation().ToCompactString(), *Who->GetActorRotation().ToCompactString(),
+				Who->IsHidden() ? TEXT(" hidden") : TEXT(""), *Parts);
+			++n;
+		}
+		UE_LOG(LogSunsetTour, Display, TEXT("list %s: %d"), *Rest, n);
+		return true;
+	}
+	if (Is(TEXT("props")) || Is(TEXT("set")) || Is(TEXT("call")))
+	{
+		UObject* O = A.Num() ? Named(GetWorld(), A[0]) : nullptr;
+		if (!O) { UE_LOG(LogSunsetTour, Warning, TEXT("nothing called %s"), A.Num() ? *A[0] : TEXT("")); return true; }
+		if (Is(TEXT("props")))
+		{
+			UE_LOG(LogSunsetTour, Display, TEXT("props of %s"), *O->GetPathName());
+			Props(O, A.Num() > 1 ? A[1] : FString());
+			return true;
+		}
+		const FString Words = Rest.Mid(A[0].Len()).TrimStartAndEnd();
+		if (Is(TEXT("call")))
+		{
+			FStringOutputDevice Said;
+			const bool bOk = O->CallFunctionByNameWithArguments(*Words, Said, nullptr, true);
+			UE_LOG(LogSunsetTour, Display, TEXT("call %s %s: %s %s"), *O->GetName(), *Words, bOk ? TEXT("done") : TEXT("NO SUCH FUNCTION"), *Said);
+			return true;
+		}
+		FString Setting, Value;
+		if (!Words.Split(TEXT("="), &Setting, &Value)) return true;
+		Setting.TrimStartAndEndInline();
+		Value.TrimStartAndEndInline();
+		// (a setting inside a struct: Settings.AutoExposureBias)
+		void* At = O;
+		UStruct* Of = O->GetClass();
+		FString Head, Tail = Setting;
+		FProperty* Prop = nullptr;
+		while (true)
+		{
+			const bool bMore = Tail.Split(TEXT("."), &Head, &Setting);
+			Prop = Of->FindPropertyByName(FName(bMore ? *Head : *Tail));
+			if (!Prop || !bMore) break;
+			const FStructProperty* In = CastField<FStructProperty>(Prop);
+			if (!In) { Prop = nullptr; break; }
+			At = In->ContainerPtrToValuePtr<void>(At);
+			Of = In->Struct;
+			Tail = Setting;
+		}
+		const bool bSet = Prop && Prop->ImportText_InContainer(*Value, At, O, PPF_None) != nullptr;
+		UE_LOG(LogSunsetTour, Display, TEXT("set %s %s: %s"), *O->GetName(), *Words, bSet ? TEXT("done") : TEXT("NOT DONE"));
+		if (UActorComponent* C = Cast<UActorComponent>(O)) { if (C->IsRegistered()) C->ReregisterComponent(); }
+		return true;
+	}
+	if (Is(TEXT("doors")))
+	{
+		for (int32 i = 0; i < Doors.Num() && i < 80; ++i)
+		{
+			const FSunsetFront& D = Doors[i];
+			UE_LOG(LogSunsetTour, Display, TEXT("  door %d: %s, front %d, at %s yaw %.0f, %.0f m away"), i, SunsetRooms::PlaceName(D.Place), D.Front, *D.At.ToCompactString(), D.Yaw, FVector::Dist(D.At, CamLoc) / 100.0);
+		}
+		UE_LOG(LogSunsetTour, Display, TEXT("doors: %d"), Doors.Num());
+		return true;
+	}
+	if (Is(TEXT("meshes")))
+	{
+		// each mesh with this in its name that instances (or single parts) are made of, how many, and where the nearest ones are
+		const FString What = A.Num() ? A[0] : FString();
+		const int32 Show = int32(Num(A, 1, 2.f));
+		struct FMany { int32 N = 0; TArray<TPair<double, FTransform>> Near; };
+		TMap<FString, FMany> By;
+		for (TObjectIterator<UStaticMeshComponent> It; It; ++It)
+		{
+			UStaticMeshComponent* M = *It;
+			if (M->GetWorld() != GetWorld() || !M->IsRegistered() || !M->GetStaticMesh() || !M->GetStaticMesh()->GetName().Contains(What)) continue;
+			FMany& Of = By.FindOrAdd(M->GetStaticMesh()->GetName());
+			auto Add = [&Of, this](const FTransform& X) { ++Of.N; Of.Near.Add(TPair<double, FTransform>(FVector::Dist(X.GetLocation(), CamLoc), X)); };
+			if (const UInstancedStaticMeshComponent* I = Cast<UInstancedStaticMeshComponent>(M))
+			{
+				for (int32 k = 0; k < I->GetInstanceCount(); ++k) { FTransform X; if (I->GetInstanceTransform(k, X, true)) Add(X); }
+			}
+			else Add(M->GetComponentTransform());
+		}
+		By.KeySort([](const FString& a, const FString& b) { return a < b; });
+		int32 n = 0;
+		for (TPair<FString, FMany>& K : By)
+		{
+			if (++n > 120) break;
+			K.Value.Near.Sort([](const TPair<double, FTransform>& a, const TPair<double, FTransform>& b) { return a.Key < b.Key; });
+			FString At;
+			for (int32 i = 0; i < Show && i < K.Value.Near.Num(); ++i)
+			{
+				const FTransform& X = K.Value.Near[i].Value;
+				At += FString::Printf(TEXT(" | %.0f m: %s yaw %.0f scale %s"), K.Value.Near[i].Key / 100.0, *X.GetLocation().ToCompactString(), X.Rotator().Yaw, *X.GetScale3D().ToCompactString());
+			}
+			UE_LOG(LogSunsetTour, Display, TEXT("  %s x%d%s"), *K.Key, K.Value.N, *At);
+		}
+		UE_LOG(LogSunsetTour, Display, TEXT("meshes %s: %d kinds"), *What, By.Num());
 		return true;
 	}
 	if (Is(TEXT("stay"))) { T.LiveIdle = -1.0e9f; return true; }
