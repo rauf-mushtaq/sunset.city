@@ -844,7 +844,8 @@ function Install-LyraAssets([string]$CityUProject, $State, [string]$ScHome) {
             $script:SetupNotes.Add('Lyra Starter Game was not found (looked next to City Sample, in Documents\Unreal Projects, in the projects Unreal knows of, and in the first five folder levels of each drive).')
             Say 'For real gun models and arm animations, the game uses Epic''s free Lyra Starter Game (about 10 GB):' Yellow
             Say '  In the Epic Games Launcher: Unreal Engine, Library, find "Lyra Starter Game" (in Fab Library), click "Create Project",' Yellow
-            Say '  choose the same folder City Sample is in (' + (Split-Path -Parent $cityDir) + ') and version 5.6. Then double-click Sunset City again.' Yellow
+            $ver = Get-ProjectEngine $CityUProject
+            Say ('  choose the same folder City Sample is in (' + (Split-Path -Parent $cityDir) + ')' + $(if ($ver) { ' and version ' + $ver }) + '. Then double-click Sunset City again.') Yellow
             Say '  (No need to open it: this window copies what it needs.) Until then the guns are simple shapes.' Yellow
             Say '  If you have it somewhere this window does not find, drag its .uproject file onto the Sunset City icon.' Yellow
         }

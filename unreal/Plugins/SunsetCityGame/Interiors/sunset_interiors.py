@@ -16,6 +16,7 @@ import json
 import math
 import os
 import random
+import shutil
 import struct
 import sys
 import zlib
@@ -926,9 +927,11 @@ def piece_token(room, piece):
 
 
 def build_all(spec, src_root, out_root, axes, log=print, only=None):
-    """Writes every model and room piece as glTF under out_root. Returns [(token, path, kind, expected size or None)]."""
+    """Writes every model beside its download and every room piece at the top of src_root, as glTF. Returns [(token, path, kind, expected size or
+    None)]. (The editor from 5.9 on takes no picture from outside a glTF's own folder: "Path traversal blocked", and the whole piece is left out.
+    So a piece is written above the pictures it uses, never beside them with a "../" in the way.)"""
     made = []
-    os.makedirs(os.path.join(out_root, "rooms"), exist_ok=True)
+    shutil.rmtree(os.path.join(out_root, "rooms"), ignore_errors=True)          # (where they were written before that)
     for key, m in sorted(spec["models"].items()):
         if only and key not in only:
             continue
@@ -945,7 +948,7 @@ def build_all(spec, src_root, out_root, axes, log=print, only=None):
             if not shapes:
                 continue
             tok = piece_token(rname, pname)
-            out = os.path.join(out_root, "rooms", tok + ".gltf")
+            out = os.path.join(src_root, tok + ".gltf")
             try:
                 export_piece(out, tok, shapes, spec["surfaces"], src_root, axes)
                 made.append((tok, out, "piece", None))
@@ -1324,6 +1327,11 @@ def _selftest():
                  {"w": {"size": 2.0, "color": [0.5, 0.5, 0.5]}}, tmp, ax)
     g, prims = load_model(piece)
     check(faces_out(prims, ax), "a room's boxes and drums face out")
+    # every picture is under the glTF that uses it, all the way through build_all
+    whole = build_all({"models": {}, "surfaces": {"w": {"size": 2.0, "maps": {"diff": "surfaces/w/w_diff_1k.jpg", "nor": "surfaces/w/w_nor_gl_1k.jpg", "arm": "surfaces/w/w_arm_1k.jpg"}}},
+                       "rooms": {"t": {"pieces": {"wall": [{"t": "box", "min": [0, 0, 0], "max": [100, 100, 10], "s": "w"}]}}}}, tmp, os.path.join(tmp, "_built"), ax)
+    uris = [im["uri"] for t, p, k, z in whole for im in json.load(open(p)).get("images", [])]
+    check(len(whole) == 1 and len(uris) >= 2 and not any(u.startswith(("..", "/")) or ":" in u for u in uris), "a room's pictures are under its own folder: the editor takes no others (%s)" % uris)
     # the towns' shapes: ground, flat faces, skins over rings (a drum with caps, a dish), the same trip
     town = os.path.join(tmp, "SCR_t_town_X.gltf")
     ring = lambda r, z: [c for k in range(9) for c in (r * math.cos(2 * math.pi * k / 9), r * math.sin(2 * math.pi * k / 9), z)]
