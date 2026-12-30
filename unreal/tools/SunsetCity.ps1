@@ -1151,6 +1151,9 @@ function Install-Interiors([string]$UProject, [string]$Engine, [string]$PluginDi
     New-Item -ItemType Directory -Force -Path (Split-Path -Parent $report) | Out-Null
     if (Test-Path -LiteralPath $report) { Remove-Item -LiteralPath $report -Force }
     $State.Remove('Paints')
+    # (what an earlier version made goes first: from disk that is a moment, in the editor many minutes. The folder holds nothing else.)
+    $old = Join-Path (Split-Path -Parent $UProject) 'Content\SunsetCity\Interiors'
+    if (Test-Path -LiteralPath $old) { Remove-Item -LiteralPath $old -Recurse -Force }
     $log = Join-Path $ScHome 'interiors.log'
     $code = Invoke-InteriorsPython $UProject $Engine $ScHome $src 'import_interiors.py' ('run_in_unreal(r"' + $cache + '", r"' + $rooms + '", r"' + $report + '")') $log 'importing' 120
     if (-not (Test-Path -LiteralPath $report)) {
