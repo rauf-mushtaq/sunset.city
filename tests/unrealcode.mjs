@@ -138,6 +138,23 @@ function hiddenLocals(s) {
   check('no local, parameter or loop variable hides another one round it', all.length === 0, all.join('\n         '));
 }
 
+// A TObjectPtr has no IsValid() or Reset() of its own (a TWeakObjectPtr and a TSharedPtr have): IsValid(Ptr), Ptr = nullptr. (That is how
+// PlayerPawn.IsValid() stopped a build.) A text check: the fields the plugin's headers declare as one and never as the other.
+function objectPtrCalls(headers, cpp) {
+  const strip = s => s.replace(/\/\/.*$/gm, '').replace(/\/\*[\s\S]*?\*\//g, ''), one = new Set(), other = new Set();
+  for (const h of headers) for (const m of strip(h).matchAll(/\b(\w+)<([^;<>]*(?:<[^;<>]*>)?[^;<>]*)>\s+(\w+(?:\s*=[^,;]*)?(?:\s*,\s*\w+(?:\s*=[^,;]*)?)*)\s*;/g))
+    for (const n of m[3].split(',')) (m[1] === 'TObjectPtr' ? one : other).add(n.replace(/=.*$/s, '').trim());
+  return [...strip(cpp).matchAll(/(?<![\w.>])(\w+)\.(IsValid|Reset|IsStale)\(/g)].filter(m => one.has(m[1]) && !other.has(m[1])).map(m => m[0] + ')');
+}
+{
+  const h = ['struct A { TObjectPtr<APawn> P, Q = nullptr; TWeakObjectPtr<AActor> W; TArray<TObjectPtr<AActor>> L; };'];
+  check('(the check for a TObjectPtr asked IsValid() finds it, and only it)', objectPtrCalls(h, 'if (P.IsValid()) Q.Reset(); if (W.IsValid() && IsValid(P)) L.Reset(); X.P.IsValid();').join() === 'P.IsValid(),Q.Reset()');
+  const headers = [], bad = [];
+  for (const d of ['Public', 'Private']) for (const f of fs.readdirSync(path.join(src, d))) if (f.endsWith('.h') && !/InteriorData|AreaData/.test(f)) headers.push(fs.readFileSync(path.join(src, d, f), 'utf8'));
+  for (const f of fs.readdirSync(path.join(src, 'Private'))) if (f.endsWith('.cpp')) for (const c of objectPtrCalls(headers, fs.readFileSync(path.join(src, 'Private', f), 'utf8'))) bad.push(f + ': ' + c);
+  check('no TObjectPtr is asked IsValid() or Reset()', bad.length === 0, bad.join('\n         '));
+}
+
 // 3. Each .cpp includes the header of every Unreal class it uses whole (calls through, casts to, spawns, iterates). Unreal compiles a changed file on
 //    its own, so a class that only a forward declaration ("class ACharacter;") names is an error there, even if it built before inside a unity file
 //    (that is how SunsetCityStreet.cpp stopped a build: Off.Body->GetActorLocation(), with Body a TObjectPtr<ACharacter> and Character.h not included).

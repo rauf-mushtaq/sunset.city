@@ -482,7 +482,7 @@ void ASunsetCityDirector::UpdateCast(float Real)
 {
 	const int32 Want = FMath::Min(CVarScCast.GetValueOnGameThread(), SunsetPeople::MaxLooks - 16);
 	if (Want <= 0) bCastOver = true;
-	if (bCastOver || !MoveBook.IsValid() || !GetWorld() || !PlayerPawn.IsValid()) return;
+	if (bCastOver || !MoveBook.IsValid() || !GetWorld() || !IsValid(PlayerPawn)) return;
 	CastTime += Real;
 	if (!IsValid(CastMember))
 	{
