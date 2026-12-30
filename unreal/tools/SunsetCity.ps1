@@ -1045,7 +1045,7 @@ function Get-Md5([string]$Path) {
 function Get-InteriorsFingerprint([string]$UProject, [string]$Engine, [string]$PluginDir) {
     $src = Join-Path $PluginDir 'Interiors'
     $fp = Get-StringHash ((@('downloads.txt', 'interiors.json', 'sunset_interiors.py') | ForEach-Object { (Get-FileHash -LiteralPath (Join-Path $src $_) -Algorithm SHA256).Hash }) -join '|')
-    return (Get-StringHash ($fp + '|' + $Engine + '|' + $UProject + '|3'))
+    return (Get-StringHash ($fp + '|' + $Engine + '|' + $UProject + '|4'))
 }
 
 # The lines of the editor's log that say what went wrong (Python's error and where it was, the editor's errors).
@@ -1147,7 +1147,7 @@ function Install-Interiors([string]$UProject, [string]$Engine, [string]$PluginDi
     Say ('Models and textures: ' + $todo.Count + ' files (' + $fetched + ' downloaded now).') Green
 
     # 2. into City Sample, by the editor without a window
-    Title 'The interiors: the editor makes them into City Sample assets (5 to 30 minutes the first time, no window)'
+    Title 'The interiors: the editor makes them into City Sample assets (3 to 15 minutes the first time, no window)'
     New-Item -ItemType Directory -Force -Path (Split-Path -Parent $report) | Out-Null
     if (Test-Path -LiteralPath $report) { Remove-Item -LiteralPath $report -Force }
     $State.Remove('Paints')
@@ -1177,17 +1177,18 @@ function Install-Interiors([string]$UProject, [string]$Engine, [string]$PluginDi
 }
 
 function Install-Paints([string]$UProject, [string]$Engine, [string]$PluginDir, $State, [string]$ScHome) {
-    # The paints the editor makes itself (the view through an open door, the seas): a run of their own, with a renderer. Unreal 5.9 makes no
-    # materials without one, and brings the models in many times slower with one. Without them plain ones stand in.
+    # What the walls, the floors and the things look like, and what else the editor makes itself (the view through an open door, the seas): a run
+    # of their own, with a renderer. Unreal 5.9 makes no materials without one, and brings the models in many times slower with one. Without
+    # them plain colours stand in.
     $report = Join-Path (Split-Path -Parent $UProject) 'Saved\SunsetCityInteriors.txt'
     if (-not (Test-Path -LiteralPath $report) -or -not $State['Interiors']) { return }
-    $fp = Get-StringHash ((Get-InteriorsFingerprint $UProject $Engine $PluginDir) + '|paints|1')
+    $fp = Get-StringHash ((Get-InteriorsFingerprint $UProject $Engine $PluginDir) + '|paints|2')
     if ($State['Paints'] -eq $fp) { Say 'The paints: already there.' Green; return }
     if ($State['PaintsFailed'] -eq $fp -and -not $Rebuild) { Say 'The paints: not tried again (the editor could not make them last time).' Yellow; return }
-    Title 'The paints: water and open doors (a few minutes the first time, no window)'
+    Title 'The paints: what every wall, floor and thing looks like, water, open doors (5 to 20 minutes the first time, no window)'
     $src = Join-Path $PluginDir 'Interiors'
     $log = Join-Path $ScHome 'paints.log'
-    $code = Invoke-InteriorsPython $UProject $Engine $ScHome $src 'paint_interiors.py' ('paint_in_unreal(r"' + (Join-Path $ScHome 'Interiors\cache') + '", r"' + (Join-Path $src 'interiors.json') + '", r"' + $report + '")') $log 'painting' 40 -Render
+    $code = Invoke-InteriorsPython $UProject $Engine $ScHome $src 'paint_interiors.py' ('paint_in_unreal(r"' + (Join-Path $ScHome 'Interiors\cache') + '", r"' + (Join-Path $src 'interiors.json') + '", r"' + $report + '")') $log 'painting' 90 -Render
     $lines = @(Get-Content -LiteralPath $report)
     $n = @($lines | Where-Object { $_ -match '^#painted ' } | Select-Object -First 1)
     if ($n.Count -eq 0) {

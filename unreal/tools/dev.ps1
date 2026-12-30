@@ -235,7 +235,7 @@ switch ($Do) {
         $up = Get-Project
         $exe = Join-Path (Get-EngineRoot) 'Engine\Binaries\Win64\UnrealEditor-Cmd.exe'
         $log = Join-Path $Out 'python-editor.log'
-        $a = '"' + $up + '" -run=pythonscript -script="' + (Resolve-Path -LiteralPath $Script).Path + '" -unattended -nop4 -nosplash -abslog="' + $log + '"'
+        $a = '"' + $up + '" -run=pythonscript -script="' + (Resolve-Path -LiteralPath $Script).Path.Replace('\', '/') + '" -unattended -nop4 -nosplash -abslog="' + $log + '"'
         if (-not $Gpu) { $a += ' -nullrhi' } else { $a += ' -AllowCommandletRendering' }
         Start-Job2 'python' @(('"' + $exe + '" ' + $a + ' ' + $More)) $log
     }
