@@ -16,7 +16,8 @@
 #   dev.ps1 ask    -List <file> [-Port n]          asks it: lines of  name<TAB>toolset<TAB>tool<TAB>{its arguments as JSON} ; answers in out\ask\<name>.json
 #                  (toolset "-" for the server's own tools: list_toolsets, describe_toolsets, describe_tools)
 #
-# One job at a time; each runs on its own (hidden) so that whoever asked can come back for the result. Plain ASCII, for Windows PowerShell 5.1.
+# One job at a time, or one in each -Slot <name> (an editor kept open beside the game, say); each runs on its own (hidden) so that whoever asked
+# can come back for the result. Plain ASCII, for Windows PowerShell 5.1.
 param(
     [Parameter(Position = 0)][string]$Do = 'status',
     [string]$Ref = 'main',
@@ -34,6 +35,7 @@ param(
     [string]$Project = '',
     [int]$Port = 8017,
     [int]$Secs = 120,
+    [string]$Slot = '',
     [switch]$Sound,
     [switch]$Live,
     [switch]$Gpu
@@ -44,7 +46,7 @@ $Here = Split-Path -Parent $MyInvocation.MyCommand.Path
 $Out = Join-Path $Here 'out'
 $ScHome = Join-Path $env:SystemDrive 'SunsetCity'
 $Raw = 'https://raw.githubusercontent.com/rauf-mushtaq/sunset.city/'
-$JobFile = Join-Path $Out 'job.json'
+$JobFile = Join-Path $Out $(if ($Slot) { 'job-' + ($Slot -replace '[^A-Za-z0-9]', '') + '.json' } else { 'job.json' })
 New-Item -ItemType Directory -Force -Path $Out | Out-Null
 
 function Read-Json([string]$Path) { try { return (Get-Content -Raw -LiteralPath $Path -ErrorAction Stop | ConvertFrom-Json) } catch { return $null } }
@@ -167,9 +169,9 @@ switch ($Do) {
     'editor' {
         $exe = Join-Path (Get-EngineRoot) 'Engine\Binaries\Win64\UnrealEditor.exe'
         $up = $(if ($Project) { (Resolve-Path -LiteralPath $Project).Path } else { Get-Project })
-        $log = Join-Path $Out 'editor.log'
+        $log = Join-Path $Out ('run-editor' + $Slot + '.log')
         if (Test-Path -LiteralPath $log) { Remove-Item -LiteralPath $log -Force }
-        Start-Job2 'editor' @(('start "" /wait "' + $exe + '" "' + $up + '" -RenderOffscreen -nosplash -nosound -nop4 -ModelContextProtocolStartServer -ModelContextProtocolPort=' + $Port + ' -abslog="' + $log + '" ' + $More)) $log
+        Start-Job2 ('editor' + $Slot) @(('start "" /wait "' + $exe + '" "' + $up + '" -RenderOffscreen -nosplash -nosound -nop4 -ModelContextProtocolStartServer -ModelContextProtocolPort=' + $Port + ' -abslog="' + $log + '" ' + $More)) $log
     }
     'ask' {
         $dir = Join-Path $Out 'ask'
