@@ -7,6 +7,7 @@
 #   dev.ps1 build                                  only the C++ build, of the plugin as it is in the project
 #   dev.ps1 run    -Tour <file> [-Map <name>]      the game, off screen, doing what the file lists (SunsetCityTour.cpp); its pictures in out\shots
 #                  [-Live]                         and then what out\live.txt says, each time that file changes, until it says quit (or 25 minutes without)
+#   dev.ps1 go     -Ref <commit> -Tour <file>      update, then run: one step from a change to its pictures (stops there if the build fails)
 #   dev.ps1 python -Script <file>                  a Python script in the editor without a window
 #   dev.ps1 get    -List <file>                    downloads (lines of: folder-or-file<TAB>https address[<TAB>md5]) into out\get, or -To <folder>
 #   dev.ps1 status [-Lines n] [-Wait seconds]      what is running and the end of its log (-Wait: until it ends, or that long)
@@ -114,6 +115,31 @@ function Get-MapPath([string]$Name) {
     return '/Game' + $f[0].FullName.Substring($content.Length).Replace('\', '/').Replace('.umap', '')
 }
 
+function Get-UpdateLines {
+    $ps1 = Join-Path $ScHome 'SunsetCity.ps1'
+    return @(
+        ('set "SC_REF=' + $Ref + '"'), 'set "SC_UNATTENDED=1"', ('set "SC_HOME=' + $ScHome + '"'),
+        ('curl.exe -sSfL --retry 2 -o "' + $ps1 + '" "' + $Raw + $Ref + '/unreal/tools/SunsetCity.ps1" || exit /b 1'),
+        ('powershell.exe -NoProfile -ExecutionPolicy Bypass -File "' + $ps1 + '" -NoPlay ' + $More))
+}
+
+function Get-RunLine([string]$Log) {
+    $up = Get-Project
+    $exe = Join-Path (Get-EngineRoot) 'Engine\Binaries\Win64\UnrealEditor.exe'
+    $shots = Join-Path $Out 'shots'
+    New-Item -ItemType Directory -Force -Path $shots | Out-Null
+    $a = '"' + $up + '" ' + (Get-MapPath $Map) + ' -game -RenderOffscreen -ForceRes -ResX=' + $Width + ' -ResY=' + $Height + ' -dx12 -unattended -nosplash -NoLoadingScreen -abslog="' + $Log + '"'
+    if ($Tour) { $a += ' -SunsetTour="' + (Resolve-Path -LiteralPath $Tour).Path + '" -SunsetShots="' + $shots + '"' }
+    if ($Live) {
+        $lf = Join-Path $Out 'live.txt'
+        Set-Content -LiteralPath $lf -Encoding ASCII -Value '# lines for the game to do now (SunsetCityTour.cpp)'
+        $a += ' -SunsetLive="' + $lf + '"'
+        if (-not $Tour) { $a += ' -SunsetShots="' + $shots + '"' }
+    }
+    if (-not $Sound) { $a += ' -nosound' }
+    return ('start "" /wait "' + $exe + '" ' + $a + ' ' + $More)
+}
+
 switch ($Do) {
     'info' {
         try { & nvidia-smi --query-gpu=name,memory.total,memory.used,driver_version --format=csv } catch { 'no nvidia-smi' }
@@ -132,12 +158,12 @@ switch ($Do) {
         Move-Item -LiteralPath (Join-Path $Out 'dev.new') -Destination (Join-Path $Here 'dev.ps1') -Force
         'dev.ps1 is now the one from ' + $Ref
     }
-    'update' {
-        $ps1 = Join-Path $ScHome 'SunsetCity.ps1'
-        Start-Job2 'update' @(
-            ('set "SC_REF=' + $Ref + '"'), 'set "SC_UNATTENDED=1"', ('set "SC_HOME=' + $ScHome + '"'),
-            ('curl.exe -sSfL --retry 2 -o "' + $ps1 + '" "' + $Raw + $Ref + '/unreal/tools/SunsetCity.ps1" || exit /b 1'),
-            ('powershell.exe -NoProfile -ExecutionPolicy Bypass -File "' + $ps1 + '" -NoPlay ' + $More))
+    'update' { Start-Job2 'update' (Get-UpdateLines) }
+    'go' {
+        $log = Join-Path $Out 'run-game.log'
+        if (Test-Path -LiteralPath $log) { Remove-Item -LiteralPath $log -Force }
+        $run = Get-RunLine $log
+        Start-Job2 'go' (@(Get-UpdateLines) + @('if errorlevel 1 (echo [the update failed: not starting the game] & exit /b 1)', 'echo [starting the game at %time%]', $run))
     }
     'build' {
         $up = Get-Project
@@ -145,21 +171,8 @@ switch ($Do) {
         Start-Job2 'build' @(('call "' + $bat + '" CitySampleEditor Win64 Development -Project="' + $up + '" -WaitMutex -NoHotReloadFromIDE ' + $More))
     }
     'run' {
-        $up = Get-Project
-        $exe = Join-Path (Get-EngineRoot) 'Engine\Binaries\Win64\UnrealEditor.exe'
         $log = Join-Path $Out 'run-game.log'
-        $shots = Join-Path $Out 'shots'
-        New-Item -ItemType Directory -Force -Path $shots | Out-Null
-        $a = '"' + $up + '" ' + (Get-MapPath $Map) + ' -game -RenderOffscreen -ForceRes -ResX=' + $Width + ' -ResY=' + $Height + ' -dx12 -unattended -nosplash -NoLoadingScreen -abslog="' + $log + '"'
-        if ($Tour) { $a += ' -SunsetTour="' + (Resolve-Path -LiteralPath $Tour).Path + '" -SunsetShots="' + $shots + '"' }
-        if ($Live) {
-            $lf = Join-Path $Out 'live.txt'
-            Set-Content -LiteralPath $lf -Encoding ASCII -Value '# lines for the game to do now (SunsetCityTour.cpp)'
-            $a += ' -SunsetLive="' + $lf + '"'
-            if (-not $Tour) { $a += ' -SunsetShots="' + $shots + '"' }
-        }
-        if (-not $Sound) { $a += ' -nosound' }
-        Start-Job2 'run' @(('start "" /wait "' + $exe + '" ' + $a + ' ' + $More)) $log
+        Start-Job2 'run' @((Get-RunLine $log)) $log
     }
     'python' {
         $up = Get-Project
