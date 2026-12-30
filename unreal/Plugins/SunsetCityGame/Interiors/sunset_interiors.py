@@ -1088,6 +1088,75 @@ def make_water(unreal, base, name, depth, waves, across):
     return m.get_path_name()
 
 
+def import_file(unreal, path, dest):
+    """One file into the project, by the editor's own importer; the paths of what came in."""
+    t = unreal.AssetImportTask()
+    t.set_editor_property("filename", path)
+    t.set_editor_property("destination_path", dest)
+    t.set_editor_property("replace_existing", True)
+    t.set_editor_property("automated", True)
+    t.set_editor_property("save", True)
+    unreal.AssetToolsHelpers.get_asset_tools().import_asset_tasks([t])
+    try:
+        return list(t.get_editor_property("imported_object_paths") or [])
+    except Exception:
+        return []
+
+
+def paint_in_unreal(src_root, json_path, report_path):
+    """The paints made in the editor itself (the view through an open door, the seas): in a run of their own, with a renderer (Unreal 5.9 makes
+    no materials without one, and brings the models in many times slower with one). Lists them in the report run_in_unreal wrote."""
+    import unreal
+
+    with open(json_path) as f:
+        spec = json.load(f)
+    base = "/Game/SunsetCity/Interiors"
+    eal = unreal.EditorAssetLibrary
+    work = os.path.join(src_root, "_built")
+    os.makedirs(work, exist_ok=True)
+    lines, warnings = [], []
+    try:
+        portal = make_portal(unreal, base)
+        if portal:
+            lines.append("SCX_portal_X=" + portal)
+    except Exception as e:
+        warnings.append("the view through an open door: %s (a plain glow stands in for it)" % e)
+    # the sea round an island: its two pictures made here, then its paint
+    waves = None
+    for name, sea in sorted(spec.get("seas", {}).items()):
+        try:
+            pictures = []
+            for path in ([] if waves else [wave_map(os.path.join(work, "T_SC_Waves.png"))]) + [sea_map(os.path.join(work, "T_SC_Depth_%s.png" % name), sea)]:
+                import_file(unreal, path, base + "/Sea")
+                t = eal.load_asset(base + "/Sea/" + os.path.splitext(os.path.basename(path))[0])
+                if not t:
+                    raise RuntimeError(os.path.basename(path) + " was not imported")
+                pictures.append(t)
+            if waves is None:
+                waves = pictures[0]
+                waves.set_editor_property("srgb", False)
+                waves.set_editor_property("compression_settings", unreal.TextureCompressionSettings.TC_NORMALMAP)
+                eal.save_loaded_asset(waves)
+            depth = pictures[-1]
+            depth.set_editor_property("address_x", unreal.TextureAddress.TA_CLAMP)
+            depth.set_editor_property("address_y", unreal.TextureAddress.TA_CLAMP)
+            eal.save_loaded_asset(depth)
+            g = sea["ground"]
+            across = ((g["nx"] - 1) * g["d"], (len(g["h"]) // g["nx"] - 1) * g["d"])
+            lines.append("SCX_sea_%s_X=%s" % (name, make_water(unreal, base, name, depth, waves, across)))
+        except Exception as e:
+            warnings.append("the sea at %s: %s (still water stands in for it)" % (name, e))
+    eal.save_directory(base, only_if_is_dirty=True, recursive=True)
+    for w in warnings:
+        lines.append("#warning " + w)
+        unreal.log_warning("Sunset City interiors: " + w)
+    with open(report_path) as f:
+        old = [l for l in f.read().splitlines() if l and not l.startswith("SCX_") and not l.startswith("#painted") and "stands in for it)" not in l]
+    lines.append("#painted %d" % len([l for l in lines if l.startswith("SCX_")]))
+    with open(report_path, "w") as f:
+        f.write("\n".join(old + lines) + "\n")
+
+
 def run_in_unreal(src_root, json_path, report_path):
     import unreal
 
@@ -1098,7 +1167,6 @@ def run_in_unreal(src_root, json_path, report_path):
         spec = json.load(f)
     base = "/Game/SunsetCity/Interiors"
     eal = unreal.EditorAssetLibrary
-    tools = unreal.AssetToolsHelpers.get_asset_tools()
     lines = ["# Sunset City's interiors (made by Interiors/sunset_interiors.py; the game reads this)"]
     warnings = []
     if eal.does_directory_exist(base):
@@ -1107,17 +1175,7 @@ def run_in_unreal(src_root, json_path, report_path):
     os.makedirs(work, exist_ok=True)
 
     def import_gltf(path, dest):
-        t = unreal.AssetImportTask()
-        t.set_editor_property("filename", path)
-        t.set_editor_property("destination_path", dest)
-        t.set_editor_property("replace_existing", True)
-        t.set_editor_property("automated", True)
-        t.set_editor_property("save", True)
-        tools.import_asset_tasks([t])
-        try:
-            return list(t.get_editor_property("imported_object_paths") or [])
-        except Exception:
-            return []
+        return import_file(unreal, path, dest)
 
     def meshes_in(folder):
         """{token: object path} for every static mesh under folder whose name carries a token (SCM_..._X, SCR_..._X, SCP_..._X)."""
@@ -1172,37 +1230,6 @@ def run_in_unreal(src_root, json_path, report_path):
             import_gltf(path, base + ("/Models" if kind == "model" else "/Rooms"))
         except Exception as e:
             warnings.append("%s: %s" % (tok, e))
-    try:
-        portal = make_portal(unreal, base)
-        if portal:
-            lines.append("SCX_portal_X=" + portal)
-    except Exception as e:
-        warnings.append("the view through an open door: %s (a plain glow stands in for it)" % e)
-    # the sea round an island: its two pictures made here, then its paint
-    waves = None
-    for name, sea in sorted(spec.get("seas", {}).items()):
-        try:
-            pictures = []
-            for path in ([] if waves else [wave_map(os.path.join(work, "T_SC_Waves.png"))]) + [sea_map(os.path.join(work, "T_SC_Depth_%s.png" % name), sea)]:
-                import_gltf(path, base + "/Sea")
-                t = eal.load_asset(base + "/Sea/" + os.path.splitext(os.path.basename(path))[0])
-                if not t:
-                    raise RuntimeError(os.path.basename(path) + " was not imported")
-                pictures.append(t)
-            if waves is None:
-                waves = pictures[0]
-                waves.set_editor_property("srgb", False)
-                waves.set_editor_property("compression_settings", unreal.TextureCompressionSettings.TC_NORMALMAP)
-                eal.save_loaded_asset(waves)
-            depth = pictures[-1]
-            depth.set_editor_property("address_x", unreal.TextureAddress.TA_CLAMP)
-            depth.set_editor_property("address_y", unreal.TextureAddress.TA_CLAMP)
-            eal.save_loaded_asset(depth)
-            g = sea["ground"]
-            across = ((g["nx"] - 1) * g["d"], (len(g["h"]) // g["nx"] - 1) * g["d"])
-            lines.append("SCX_sea_%s_X=%s" % (name, make_water(unreal, base, name, depth, waves, across)))
-        except Exception as e:
-            warnings.append("the sea at %s: %s (still water stands in for it)" % (name, e))
     eal.save_directory(base, only_if_is_dirty=True, recursive=True)
 
     # 4. what is there now

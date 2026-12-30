@@ -1045,7 +1045,7 @@ function Get-Md5([string]$Path) {
 function Get-InteriorsFingerprint([string]$UProject, [string]$Engine, [string]$PluginDir) {
     $src = Join-Path $PluginDir 'Interiors'
     $fp = Get-StringHash ((@('downloads.txt', 'interiors.json', 'sunset_interiors.py') | ForEach-Object { (Get-FileHash -LiteralPath (Join-Path $src $_) -Algorithm SHA256).Hash }) -join '|')
-    return (Get-StringHash ($fp + '|' + $Engine + '|' + $UProject + '|2'))
+    return (Get-StringHash ($fp + '|' + $Engine + '|' + $UProject + '|3'))
 }
 
 # The lines of the editor's log that say what went wrong (Python's error and where it was, the editor's errors).
@@ -1056,6 +1056,28 @@ function Get-ImportErrors([string]$Log, [int]$Max = 12) {
     for ($i = $all.Count - 1; $i -ge 0; $i--) { if ($all[$i] -match 'Traceback \(most recent call last\)') { $tb = $i; break } }
     if ($tb -ge 0) { return @($all[$tb..([Math]::Min($all.Count - 1, $tb + 30))] | Where-Object { $_ -match '\S' } | Select-Object -Last $Max) }
     return @($all | Where-Object { $_ -match '(?i)\berror\b|fatal|exception|assertion failed' } | Select-Object -Last $Max)
+}
+
+# Runs one function of sunset_interiors.py in City Sample's editor, without a window (-Render: with a renderer). Its log is where Unreal's own
+# goes. Returns how it ended, for a message.
+function Invoke-InteriorsPython([string]$UProject, [string]$Engine, [string]$ScHome, [string]$Dir, [string]$File, [string]$Call, [string]$Log, [string]$Doing, [int]$Most, [switch]$Render) {
+    $py = Join-Path $ScHome $File
+    Set-Content -LiteralPath $py -Encoding ASCII -Value @('import sys', ('sys.path.insert(0, r"' + $Dir + '")'), 'import sunset_interiors', ('sunset_interiors.' + $Call))
+    $cmd = Join-Path $Engine 'Engine\Binaries\Win64\UnrealEditor-Cmd.exe'
+    if (-not (Test-Path -LiteralPath $cmd -PathType Leaf)) { throw ('the engine has no ' + $cmd + '.') }
+    $a = '"' + $UProject + '" -run=pythonscript -script="' + $py + '" -unattended -nop4 -nosplash ' + $(if ($Render) { '-AllowCommandletRendering' } else { '-nullrhi' }) + ' -stdout -FullStdOutLogOutput'
+    $p = Start-Process -FilePath $cmd -ArgumentList $a -NoNewWindow -PassThru -RedirectStandardOutput $Log -RedirectStandardError ($Log + '.err')
+    $null = $p.Handle
+    $t0 = Get-Date
+    while (-not $p.WaitForExit(3000)) {
+        $last = ''
+        try { $last = @(Get-Content -LiteralPath $Log -Tail 40 -ErrorAction SilentlyContinue | Where-Object { $_ -match 'Sunset City interiors: importing' } | Select-Object -Last 1) -join '' } catch { }
+        if ($last -match 'importing (\d+ of \d+)') { $last = ': ' + $Matches[1] } else { $last = '' }
+        Show-Status ('  [' + [int]((Get-Date) - $t0).TotalMinutes + ' min] ' + $Doing + $last + ' ...')
+        if (((Get-Date) - $t0).TotalMinutes -gt $Most) { try { $p.Kill() } catch { }; End-Status; return ('stopped after ' + $Most + ' minutes') }
+    }
+    End-Status
+    return ('code ' + $p.ExitCode)
 }
 
 function Install-Interiors([string]$UProject, [string]$Engine, [string]$PluginDir, $State, [string]$ScHome) {
@@ -1125,39 +1147,16 @@ function Install-Interiors([string]$UProject, [string]$Engine, [string]$PluginDi
     Say ('Models and textures: ' + $todo.Count + ' files (' + $fetched + ' downloaded now).') Green
 
     # 2. into City Sample, by the editor without a window
-    Title 'The interiors: the editor makes them into City Sample assets (10 to 30 minutes the first time, no window)'
-    $py = Join-Path $ScHome 'import_interiors.py'
-    $body = @'
-import sys
-sys.path.insert(0, r"__DIR__")
-import sunset_interiors
-sunset_interiors.run_in_unreal(r"__CACHE__", r"__JSON__", r"__REPORT__")
-'@
-    $body = $body.Replace('__DIR__', $src).Replace('__CACHE__', $cache).Replace('__JSON__', $rooms).Replace('__REPORT__', $report)
-    Set-Content -LiteralPath $py -Value $body -Encoding ASCII
+    Title 'The interiors: the editor makes them into City Sample assets (5 to 30 minutes the first time, no window)'
     New-Item -ItemType Directory -Force -Path (Split-Path -Parent $report) | Out-Null
     if (Test-Path -LiteralPath $report) { Remove-Item -LiteralPath $report -Force }
-    $cmd = Join-Path $Engine 'Engine\Binaries\Win64\UnrealEditor-Cmd.exe'
+    $State.Remove('Paints')
     $log = Join-Path $ScHome 'interiors.log'
-    $args2 = '"' + $UProject + '" -run=pythonscript -script="' + $py + '" -unattended -nop4 -nosplash -AllowCommandletRendering -stdout -FullStdOutLogOutput'
-    if (-not (Test-Path -LiteralPath $cmd -PathType Leaf)) { throw ('the engine has no ' + $cmd + '.') }
-    $p = Start-Process -FilePath $cmd -ArgumentList $args2 -NoNewWindow -PassThru -RedirectStandardOutput $log -RedirectStandardError ($log + '.err')
-    $null = $p.Handle
-    $t0 = Get-Date
-    $timedOut = $false
-    while (-not $p.WaitForExit(3000)) {
-        $last = ''
-        try { $last = @(Get-Content -LiteralPath $log -Tail 40 -ErrorAction SilentlyContinue | Where-Object { $_ -match 'Sunset City interiors: importing' } | Select-Object -Last 1) -join '' } catch { }
-        if ($last -match 'importing (\d+ of \d+)') { $last = ': ' + $Matches[1] } else { $last = '' }
-        Show-Status ('  [' + [int]((Get-Date) - $t0).TotalMinutes + ' min] importing' + $last + ' ...')
-        if (((Get-Date) - $t0).TotalMinutes -gt 120) { $timedOut = $true; try { $p.Kill() } catch { }; break }
-    }
-    End-Status
+    $code = Invoke-InteriorsPython $UProject $Engine $ScHome $src 'import_interiors.py' ('run_in_unreal(r"' + $cache + '", r"' + $rooms + '", r"' + $report + '")') $log 'importing' 120
     if (-not (Test-Path -LiteralPath $report)) {
         $State['InteriorsFailed'] = $fp
         Save-State $ScHome $State
         $why = @(Get-ImportErrors $log 4)
-        $code = $(if ($timedOut) { 'stopped after two hours' } else { 'code ' + $p.ExitCode })
         throw ('the editor finished (' + $code + ') without listing what it made.' + $(if ($why.Count -gt 0) { ' It said: ' + (($why | ForEach-Object { $_.Trim() }) -join ' / ') } else { '' }))
     }
     $lines = @(Get-Content -LiteralPath $report)
@@ -1171,6 +1170,32 @@ sunset_interiors.run_in_unreal(r"__CACHE__", r"__JSON__", r"__REPORT__")
     }
     $State['Interiors'] = $fp
     $State.Remove('InteriorsFailed')
+    Save-State $ScHome $State
+}
+
+function Install-Paints([string]$UProject, [string]$Engine, [string]$PluginDir, $State, [string]$ScHome) {
+    # The paints the editor makes itself (the view through an open door, the seas): a run of their own, with a renderer. Unreal 5.9 makes no
+    # materials without one, and brings the models in many times slower with one. Without them plain ones stand in.
+    $report = Join-Path (Split-Path -Parent $UProject) 'Saved\SunsetCityInteriors.txt'
+    if (-not (Test-Path -LiteralPath $report) -or -not $State['Interiors']) { return }
+    $fp = Get-StringHash ((Get-InteriorsFingerprint $UProject $Engine $PluginDir) + '|paints|1')
+    if ($State['Paints'] -eq $fp) { Say 'The paints: already there.' Green; return }
+    if ($State['PaintsFailed'] -eq $fp -and -not $Rebuild) { Say 'The paints: not tried again (the editor could not make them last time).' Yellow; return }
+    Title 'The paints: water and open doors (a few minutes the first time, no window)'
+    $src = Join-Path $PluginDir 'Interiors'
+    $log = Join-Path $ScHome 'paints.log'
+    $code = Invoke-InteriorsPython $UProject $Engine $ScHome $src 'paint_interiors.py' ('paint_in_unreal(r"' + (Join-Path $ScHome 'Interiors\cache') + '", r"' + (Join-Path $src 'interiors.json') + '", r"' + $report + '")') $log 'painting' 40 -Render
+    $lines = @(Get-Content -LiteralPath $report)
+    $n = @($lines | Where-Object { $_ -match '^#painted ' } | Select-Object -First 1)
+    if ($n.Count -eq 0) {
+        $State['PaintsFailed'] = $fp
+        Save-State $ScHome $State
+        throw ('the editor finished (' + $code + ') without saying what it painted. ' + ((@(Get-ImportErrors $log 4) | ForEach-Object { $_.Trim() }) -join ' / '))
+    }
+    Say ('The paints: ' + $n[0].Substring(9) + ' made.') Green
+    foreach ($w in @($lines | Where-Object { $_.StartsWith('#warning') -and $_ -match 'stands in for it' } | Select-Object -First 5)) { Say ('  ' + $w.Substring(9)) Yellow }
+    $State['Paints'] = $fp
+    $State.Remove('PaintsFailed')
     Save-State $ScHome $State
 }
 
@@ -1535,6 +1560,8 @@ function Invoke-Main {
 
         $step = 'the interiors'
         try { Install-Interiors $up $eng.Root $pdir $State $ScHome } catch { End-Status; $script:SetupNotes.Add('The interiors: ' + $_.Exception.Message); Say ('(The interiors could not be set up: ' + $_.Exception.Message + ' Details in ' + (Join-Path $ScHome 'interiors.log') + '. The game carries on without them: E at a shop front opens the shop.)') Yellow }
+        $step = 'the paints'
+        try { Install-Paints $up $eng.Root $pdir $State $ScHome } catch { End-Status; $script:SetupNotes.Add('The paints: ' + $_.Exception.Message); Say ('(The water and the view through open doors could not be made: ' + $_.Exception.Message + ' Plain ones stand in for them.)') Yellow }
 
         $step = 'the checkup'
         try { $null = Write-Checkup $up $ScHome } catch { End-Status; Say ('(The checkup could not be written: ' + $_.Exception.Message + ')') Yellow }
