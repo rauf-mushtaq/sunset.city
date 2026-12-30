@@ -20,6 +20,9 @@
 //   8. A person's look kept as text, and a few words for it (SunsetCityLookText.h) compiled and checked (unreal/Tests/cpp/look_test.cpp).
 //   9. Holding a steady frame rate (SunsetCitySteady.h) compiled and checked (unreal/Tests/cpp/steady_test.cpp).
 //  10. Walking through a door with no teleport and no fade (SunsetCityDoorPath.h) compiled and checked (unreal/Tests/cpp/doors_test.cpp).
+//  11. The conversations (SunsetCityTalkLogic.h and the table made of src/talk.js) and what an honest life is made of (SunsetCityLife.h: the bank account,
+//      pay checks, a loan, wages, how places remember you) compiled and checked (unreal/Tests/cpp/talk_test.cpp and life_test.cpp).
+//  12. What a face does (SunsetCityFaceLogic.h: the mouth on what is said, the eyes on who is looked at) compiled and checked (unreal/Tests/cpp/face_test.cpp).
 import fs from 'node:fs';
 import path from 'node:path';
 import os from 'node:os';
@@ -202,17 +205,19 @@ function includes() {
     while (todo.length) { const i = todo.pop(); if (seen.has(i)) continue; seen.add(i); if (own[i]) todo.push(...incOf(own[i])); }
     return seen;
   };
-  // the fields of the plugin's structs and classes: name -> class (a name with two classes is left out)
-  const fields = {};
-  for (const h of Object.values(own)) {
-    const s = strings(strip(fs.readFileSync(h, 'utf8')));
-    for (const m of s.matchAll(/\b(?:TObjectPtr|TWeakObjectPtr)<\s*(\w+)\s*>\s+(\w+)\s*[;=,{]/g)) (fields[m[2]] ??= new Set()).add(m[1]);
-    for (const m of s.matchAll(/\b([AU][A-Z]\w*)\s*\*\s*(\w+)\s*(?:=\s*nullptr\s*)?;/g)) (fields[m[2]] ??= new Set()).add(m[1]);
+  // the fields of the plugin's structs and classes, by the header they are in: name -> class (a name with two classes, in the headers a file has, is left out)
+  const fieldsOf = {};
+  for (const [name, h] of Object.entries(own)) {
+    const s = strings(strip(fs.readFileSync(h, 'utf8'))), fields = fieldsOf[name] = [];
+    for (const m of s.matchAll(/\b(?:TObjectPtr|TWeakObjectPtr)<\s*(\w+)\s*>\s+(\w+)\s*[;=,{]/g)) fields.push([m[2], m[1]]);
+    for (const m of s.matchAll(/\b([AU][A-Z]\w*)\s*\*\s*(\w+)\s*(?:=\s*nullptr\s*)?;/g)) fields.push([m[2], m[1]]);
   }
   const missing = [];
   for (const f of all.filter(f => f.endsWith('.cpp'))) {
     const s = strings(strip(fs.readFileSync(f, 'utf8')));
     const inc = closure(f);
+    const fields = {};
+    for (const h of inc) for (const [name, cls] of fieldsOf[h] || []) (fields[name] ??= new Set()).add(cls);
     const need = new Map();          // class -> the first place it is used whole
     const use = (cls, at) => { if (HEADERS[cls] && !need.has(cls)) need.set(cls, s.slice(Math.max(0, at - 30), at + 40).replace(/\s+/g, ' ').trim()); };
     for (const m of s.matchAll(/\b(?:Cast|CastChecked|NewObject|SpawnActor|IsA|TObjectIterator|LoadObject|LoadClass|FindComponentByClass|GetComponents)\s*<\s*(\w+)\s*>/g)) use(m[1], m.index);
@@ -358,6 +363,23 @@ else {
   if (cc.status === 0) {
     const run = spawnSync(exe, [], { encoding: 'utf8', timeout: 60000 });
     check('a slow game is trimmed until it is over 30 a second, a quick one is left alone, and the picture does not keep changing', run.status === 0, (run.stdout || '').split('\n').filter(l => l.includes('FAIL')).join('\n') + (run.stderr || ''));
+  }
+  fs.rmSync(dir, { recursive: true, force: true });
+}
+
+for (const [what, file, says] of [
+  ['the conversations', 'talk_test', 'the table is whole, the right beginning is found, no line is said twice running, and six thousand conversations at random come to an end'],
+  ['the bank account, pay checks and what places remember', 'life_test', 'money is never made or lost on its way in and out of the bank, and all of it is kept and read back as it was'],
+  ['a face', 'face_test', 'the lips close for a p and round for an o, the mouth runs from sound to sound without a jump, and the eyes are on what they look at'],
+]) {
+  console.log(what);
+  if (!cxx) { console.log('  (skipped: no C++ compiler here)'); continue; }
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'sc-talk-')), exe = path.join(dir, file);
+  const cc = spawnSync(cxx, ['-std=c++17', '-O1', '-Wall', '-Wextra', '-Wshadow', '-Wconversion', '-Werror', '-o', exe, path.join(ROOT, `unreal/Tests/cpp/${file}.cpp`)], { encoding: 'utf8' });
+  check('it compiles with warnings as errors (' + cxx + ')', cc.status === 0, (cc.stderr || '').split('\n').slice(0, 12).join('\n'));
+  if (cc.status === 0) {
+    const run = spawnSync(exe, [], { encoding: 'utf8', timeout: 60000 });
+    check(says, run.status === 0, (run.stdout || '').split('\n').filter(l => l.includes('FAIL')).join('\n') + (run.stderr || ''));
   }
   fs.rmSync(dir, { recursive: true, force: true });
 }

@@ -79,6 +79,90 @@ TSharedPtr<const SunsetMoves::FRig> FSunsetMoveBook::RigFor(const USkeletalMesh*
 	return Made;
 }
 
+// ------------------------------------------------------------------------------------------------------------------------ in a conversation
+
+float FSunsetActingPose::Weight() const
+{
+	if (!Now.IsValid()) return 0.f;
+	const float In = FMath::SmoothStep(0.f, 0.3f, Time), Out = FMath::SmoothStep(0.f, 0.45f, (float(Now->Length()) - Time) / FMath::Max(0.1f, Rate));
+	return FMath::Min(In, Out);
+}
+
+void FSunsetActingPose::Update(FSunsetActing& From, const AActor* Who, float Dt)
+{
+	// a gesture: eased in over the one before
+	if (From.PendingGesture.IsValid())
+	{
+		if (Now.IsValid()) { Before = Now; BeforeTime = Time; BeforeRate = Rate; BeforeWeight = Weight(); }
+		Now = From.PendingGesture;
+		Rate = FMath::Clamp(From.PendingRate, 0.4f, 2.5f);
+		From.PendingGesture.Reset();
+		Time = 0.f;
+	}
+	else if (Now.IsValid())
+	{
+		Time += Dt * Rate;
+		if (Time >= float(Now->Length())) Now.Reset();
+	}
+	if (Before.IsValid())
+	{
+		BeforeTime = FMath::Min(BeforeTime + Dt * BeforeRate, float(Before->Length()));
+		BeforeWeight -= Dt / 0.3f;
+		if (BeforeWeight <= 0.f) Before.Reset();
+	}
+
+	// looking at someone: no further round than a head goes, and not at someone behind them
+	bool bLook = false;
+	if (From.bLooks && Who)
+	{
+		const FVector To = Who->GetActorRotation().UnrotateVector(From.LooksAt - (Who->GetActorLocation() + FVector(0, 0, From.EyeUp)));
+		const float Aside = float(FMath::Atan2(To.Y, To.X)), Up = float(FMath::Atan2(To.Z, To.Size2D()));
+		bLook = FMath::Abs(Aside) < 1.75f && To.Size2D() > 25.0;
+		if (bLook)
+		{
+			LookYaw = FMath::FInterpTo(LookYaw, FMath::Clamp(Aside, -1.15f, 1.15f), Dt, LookAlpha > 0.05f ? 5.f : 1000.f);
+			LookPitch = FMath::FInterpTo(LookPitch, FMath::Clamp(Up, -0.6f, 0.5f), Dt, LookAlpha > 0.05f ? 5.f : 1000.f);
+		}
+	}
+	LookAlpha = FMath::FInterpTo(LookAlpha, bLook ? 1.f : 0.f, Dt, 3.5f);
+
+	// the head goes with the words, a little even when they only listen (no one holds it still), and nods and shakes when told to
+	Clock += Dt;
+	Speak = FMath::FInterpTo(Speak, From.Speaking, Dt, 6.f);
+	const float Live = 0.22f + 0.78f * Speak;
+	AddPitch = Live * 0.085f * FMath::PerlinNoise1D(Clock * (0.6f + 1.4f * Speak));
+	AddYaw = Live * 0.11f * FMath::PerlinNoise1D(Clock * (0.45f + 0.8f * Speak) + 31.7f);
+	AddRoll = Live * 0.09f * FMath::PerlinNoise1D(Clock * (0.35f + 0.6f * Speak) + 77.1f);
+	if (From.PendingNod > 0.f) { NodTime = 0.f; NodPower = From.PendingNod; From.PendingNod = 0.f; }
+	if (From.PendingShake > 0.f) { ShakeTime = 0.f; ShakePower = From.PendingShake; From.PendingShake = 0.f; }
+	if (NodTime >= 0.f)
+	{
+		NodTime += Dt;
+		const float X = NodTime / 0.95f, S = FMath::Sin(2.f * PI * FMath::Min(X, 1.f));
+		AddPitch -= 0.19f * NodPower * S * S * (1.f - 0.5f * X);
+		if (X >= 1.f) NodTime = -1.f;
+	}
+	if (ShakeTime >= 0.f)
+	{
+		ShakeTime += Dt;
+		const float X = ShakeTime / 1.15f;
+		AddYaw += 0.24f * ShakePower * FMath::Sin(4.f * PI * FMath::Min(X, 1.f)) * (1.f - 0.6f * X);
+		if (X >= 1.f) ShakeTime = -1.f;
+	}
+}
+
+void FSunsetActingPose::TurnHead(const SunsetMoves::FRig& Rig, SunsetMoves::FPose& Posed, std::vector<SunsetMoves::FXf>& Base) const
+{
+	if (LookAlpha <= 0.004f || Rig.Neck.empty()) return;
+	Posed.From(Rig, Base);
+	const SunsetMoves::FRot Aim = SunsetMoves::AxisAngle(Rig.Up, double(LookYaw + AddYaw)) * SunsetMoves::AxisAngle(Rig.Right, -double(LookPitch + AddPitch));
+	const SunsetMoves::FVec Tip = SunsetMoves::Turn(SunsetMoves::AxisAngle(Rig.Fwd, double(AddRoll)), Rig.Up);
+	const SunsetMoves::FRot Q = SunsetMoves::ToWanted(Rig, Posed, SunsetMoves::Head, SunsetMoves::Turn(Aim, Rig.Fwd), SunsetMoves::Turn(Aim, Tip));
+	const double Each = double(FMath::SmoothStep(0.f, 1.f, LookAlpha)) * 0.9 / double(Rig.Neck.size());
+	for (int B : Rig.Neck) Posed.TurnBone(Rig, B, SunsetMoves::Part(Q, Each));
+	Base = Posed.Local;
+}
+
 // ------------------------------------------------------------------------------------------------------------------------ the game thread
 
 void USunsetBodyAnim::NativeInitializeAnimation()
@@ -208,6 +292,10 @@ void FSunsetBodyProxy::PreUpdate(UAnimInstance* InAnimInstance, float DeltaSecon
 	// the kick of a shot: at once, gone in a moment
 	Kick = FMath::Min(1.5f, FMath::Max(0.f, Kick - DeltaSeconds * 6.f) + A->PendingRecoil);
 	A->PendingRecoil = 0.f;
+
+	// in a conversation
+	Acting.Update(*A, A->GetOwningActor(), FMath::Min(DeltaSeconds, 0.1f));
+	A->bActing = Acting.IsBusy();
 }
 
 float FSunsetBodyProxy::MoveWeight() const
@@ -353,6 +441,11 @@ bool FSunsetBodyProxy::Evaluate(FPoseContext& Output)
 		// a punch, a kick, the knife, a reload, a throw, a flinch, a roll
 		if (FadingMove.IsValid() && !bFadingUnder) Layer(SunsetMoves::Sample(*FadingMove, double(OldTime)), FadingMove->Mode, TurnedBy(*FadingMove), OldWeight);
 		if (PlayingMove.IsValid() && !bPlayingUnder) Layer(SunsetMoves::Sample(*PlayingMove, double(MoveTime)), PlayingMove->Mode, TurnedBy(*PlayingMove), MoveWeight());
+
+		// in a conversation: the gestures, and the head turned to who you talk with
+		if (Acting.Before.IsValid()) Layer(SunsetMoves::Sample(*Acting.Before, double(Acting.BeforeTime)), Acting.Before->Mode, SunsetMoves::FHow(), Acting.BeforeWeight);
+		if (Acting.Now.IsValid()) Layer(SunsetMoves::Sample(*Acting.Now, double(Acting.Time)), Acting.Now->Mode, SunsetMoves::FHow(), Acting.Weight());
+		Acting.TurnHead(R, Posed, Base);
 	}
 
 	for (FCompactPoseBoneIndex I : OutPose.ForEachBoneIndex())
@@ -415,21 +508,8 @@ void FSunsetPersonProxy::PreUpdate(UAnimInstance* InAnimInstance, float DeltaSec
 	Kick = FMath::Min(1.5f, FMath::Max(0.f, Kick - Dt * 6.f) + A->PendingKick);
 	A->PendingKick = 0.f;
 
-	// looking at someone: no further round than a head goes, and not at someone behind them
-	bool bLook = false;
-	const AActor* Looker = A->bLooks ? A->GetOwningActor() : nullptr;
-	if (Looker)
-	{
-		const FVector To = Facing.UnrotateVector(A->LooksAt - (Looker->GetActorLocation() + FVector(0, 0, A->EyeUp)));
-		const float Aside = float(FMath::Atan2(To.Y, To.X)), Up = float(FMath::Atan2(To.Z, To.Size2D()));
-		bLook = FMath::Abs(Aside) < 1.75f && To.Size2D() > 25.0;
-		if (bLook)
-		{
-			LookYaw = FMath::FInterpTo(LookYaw, FMath::Clamp(Aside, -1.15f, 1.15f), Dt, LookAlpha > 0.05f ? 5.f : 1000.f);
-			LookPitch = FMath::FInterpTo(LookPitch, FMath::Clamp(Up, -0.6f, 0.5f), Dt, LookAlpha > 0.05f ? 5.f : 1000.f);
-		}
-	}
-	LookAlpha = FMath::FInterpTo(LookAlpha, bLook ? 1.f : 0.f, Dt, 3.5f);
+	// who they look at, what they do as they talk
+	Acting.Update(*A, A->GetOwningActor(), Dt);
 
 	// a move played once (a flinch)
 	if (A->PendingOnce.IsValid())
@@ -480,16 +560,10 @@ bool FSunsetPersonProxy::Evaluate(FPoseContext& Output)
 	// hands up
 	if (Moves.Raise.IsValid()) Layer(SunsetMoves::SampleRound(*Moves.Raise, double(RaisePhase)), Moves.Raise->Mode, SunsetMoves::FHow(), RaiseAlpha);
 
-	// the head turned to who they look at, from whatever it was doing: shared out along the neck, eased in and out
-	if (LookAlpha > 0.004f && !R.Neck.empty())
-	{
-		Posed.From(R, Base);
-		const SunsetMoves::FRot Aim = SunsetMoves::AxisAngle(R.Up, double(LookYaw)) * SunsetMoves::AxisAngle(R.Right, -double(LookPitch));
-		const SunsetMoves::FRot Q = SunsetMoves::ToWanted(R, Posed, SunsetMoves::Head, SunsetMoves::Turn(Aim, R.Fwd), SunsetMoves::Turn(Aim, R.Up));
-		const double Each = double(FMath::SmoothStep(0.f, 1.f, LookAlpha)) * 0.9 / double(R.Neck.size());
-		for (int B : R.Neck) Posed.TurnBone(R, B, SunsetMoves::Part(Q, Each));
-		Base = Posed.Local;
-	}
+	// a gesture, and over it the head turned to who they look at
+	if (Acting.Before.IsValid()) Layer(SunsetMoves::Sample(*Acting.Before, double(Acting.BeforeTime)), Acting.Before->Mode, SunsetMoves::FHow(), Acting.BeforeWeight * (1.f - RaiseAlpha));
+	if (Acting.Now.IsValid()) Layer(SunsetMoves::Sample(*Acting.Now, double(Acting.Time)), Acting.Now->Mode, SunsetMoves::FHow(), Acting.Weight() * (1.f - RaiseAlpha));
+	Acting.TurnHead(R, Posed, Base);
 
 	// the pistol: low and ready in the right hand, or aimed where they look with both
 	if (Moves.Hold.IsValid() && HoldAlpha > 0.001f && !Moves.Hold->Frames.empty())

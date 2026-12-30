@@ -491,6 +491,7 @@
   "src/store.js",
   "src/story.js",
   "src/structures.js",
+  "src/talk.js",
   "src/terrain.js",
   "src/textures.js",
   "src/tod.js",

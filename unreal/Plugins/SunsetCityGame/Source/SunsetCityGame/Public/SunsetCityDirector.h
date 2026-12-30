@@ -584,6 +584,7 @@ private:
 	TArray<float> FolkGlance;                                            // (how long each goes on looking at you, or, below 0, not)
 	TArray<bool> FolkCame;                                               // (who has been put in the room, whatever became of them)
 	bool bClerkCame = false;
+	float FolkScare = 0.f;                                               // (how long everyone in the room keeps their hands up yet: a gun was pointed)
 	int32 FolkLooks = -1;                                                // (how many looks there were when the room was last filled)
 	UPROPERTY() TArray<TObjectPtr<USunsetLook>> Looks;                   // the people seen in the street (their looks), the first seen first
 	UPROPERTY() TObjectPtr<USunsetLook> PlayerLook = nullptr;            // the one the player wears (none: their own)
@@ -642,6 +643,7 @@ private:
 	TWeakObjectPtr<ACharacter> VaultWho;
 	// what is kept between games (ammunition and grenades; the money and the gun in hand are saved as they change): SaveProgress, every few seconds if it changed
 	void LoadProgress();
+	bool Keeps() const;
 	void SaveProgress();
 	float ProgressTimer = 0.f;
 	int32 SavedSig = 0;

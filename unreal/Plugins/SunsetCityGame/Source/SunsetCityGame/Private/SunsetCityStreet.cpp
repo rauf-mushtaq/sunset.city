@@ -9,6 +9,7 @@
 //   The radio (N): SunsetCityRadio, in a car.
 //   Vibration: shots, hits, explosions, being busted (sc.Rumble 0 turns it off). A PS5 or PS4 controller's motors too (SunsetCityPad.cpp).
 #include "SunsetCityDirector.h"
+#include "SunsetCityLife.h"
 #include "SunsetCityRadio.h"
 
 #include "Engine/OverlapResult.h"
@@ -34,8 +35,6 @@ namespace SunsetStreet
 		{ TEXT("First aid kit"), 250, 12, 100 },
 	};
 	static const int32 NumShop = UE_ARRAY_COUNT(Shop);
-	static const int32 MaxSpare[6] = { 0, -1, 600, 120, 12, 0 };
-	static const int32 MaxGrenades = 20;
 
 	struct FJobDef { const TCHAR* Name; const TCHAR* Brief; int64 Pay; float Time; };
 	static const FJobDef Jobs[] = {
@@ -123,8 +122,8 @@ void ASunsetCityDirector::BuildMenu()
 		{
 			bool bFull = false;
 			FString Have;
-			if (It.What >= 2 && It.What <= 4) { bFull = Spare[It.What] >= MaxSpare[It.What]; Have = FString::Printf(TEXT("  (%d)"), Spare[It.What]); }
-			else if (It.What == 10) { bFull = Grenades >= MaxGrenades; Have = FString::Printf(TEXT("  (%d)"), Grenades); }
+			if (It.What >= 2 && It.What <= 4) { bFull = Spare[It.What] >= SunsetLife::MaxSpare[It.What]; Have = FString::Printf(TEXT("  (%d)"), Spare[It.What]); }
+			else if (It.What == 10) { bFull = Grenades >= SunsetLife::MaxGrenades; Have = FString::Printf(TEXT("  (%d)"), Grenades); }
 			else if (It.What == 11) { bFull = Armour >= 99.f; Have = FString::Printf(TEXT("  (%d%%)"), FMath::RoundToInt(Armour)); }
 			else if (It.What == 12) { bFull = Health >= 99.f; Have = FString::Printf(TEXT("  (health %d)"), FMath::RoundToInt(Health)); }
 			Add(FString(It.Name) + Have, Cash(It.Price), bFull || Money < It.Price);
@@ -184,8 +183,8 @@ void ASunsetCityDirector::MenuChoose(int32 Index)
 		if (Hud.MenuDim[Index] && Money >= It.Price) { MenuMessage = TEXT("You cannot carry any more of that."); return; }
 		if (Money < It.Price) { MenuMessage = TEXT("Not enough money."); return; }
 		AddMoney(-It.Price);
-		if (It.What >= 2 && It.What <= 4) Spare[It.What] = FMath::Min(MaxSpare[It.What], FMath::Max(0, Spare[It.What]) + It.Amount);
-		else if (It.What == 10) Grenades = FMath::Min(MaxGrenades, Grenades + It.Amount);
+		if (It.What >= 2 && It.What <= 4) Spare[It.What] = FMath::Min(SunsetLife::MaxSpare[It.What], FMath::Max(0, Spare[It.What]) + It.Amount);
+		else if (It.What == 10) Grenades = FMath::Min(SunsetLife::MaxGrenades, Grenades + It.Amount);
 		else if (It.What == 11) Armour = 100.f;
 		else if (It.What == 12) Health = 100.f;
 		MenuMessage = FString::Printf(TEXT("Bought: %s for %s"), It.Name, *Cash(It.Price));

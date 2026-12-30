@@ -9,6 +9,8 @@
 //   turn yaw pitch                  which way they look
 //   cam x y z pitch yaw fov         a camera there; camp: from the player (ahead, right, up); camr: in the room; camt: in the town; play: back to theirs
 //   look x y z tx ty tz fov         a camera there, looking at that; lookr: in the room
+//   face n far side up fov          a camera in front of someone's face (0 the one behind the counter, 1, 2... the others in the room, me: the player),
+//                                   that far off, to its left and up; faces far: a picture of each of them, on one page too
 //   shot name [ui]                  a picture (ui: with what is on the screen)
 //   sheet name cols wide / sheetend the pictures between them on one page too
 //   room name / out                 into a room (shop, bank, ...), and out again (room name stay: not if in it already); rooms: every room,
@@ -28,6 +30,7 @@
 #include "SunsetCityTour.h"
 #include "SunsetCityDirector.h"
 #include "SunsetCityAreaData.h"
+#include "SunsetCityFace.h"
 #include "SunsetCityRooms.h"
 #include "Camera/CameraActor.h"
 #include "Camera/CameraComponent.h"
@@ -264,6 +267,44 @@ bool ASunsetCityDirector::TourLine(APlayerController* PC, const FString& Line)
 		TourCamera(PC, From, Toward(From, To), Num(A, 6));
 		return true;
 	}
+	if (Is(TEXT("face")))
+	{
+		const bool bMe = A.Num() > 0 && A[0].Equals(TEXT("me"), ESearchCase::IgnoreCase);
+		const int32 n = int32(Num(A, 0));
+		const AActor* Who = bMe ? static_cast<const AActor*>(P) : n == 0 ? Clerk.Get() : Folk.IsValidIndex(n - 1) ? Folk[n - 1].Get() : nullptr;
+		const USkeletalMeshComponent* Face = nullptr;
+		if (IsValid(Who))
+		{
+			TInlineComponentArray<USkeletalMeshComponent*> Parts(Who);
+			for (const USkeletalMeshComponent* S : Parts) if (S->IsVisible() && SunsetFaces::IsFace(S)) Face = S;
+		}
+		if (!Face) { UE_LOG(LogSunsetTour, Warning, TEXT("face %s: nobody there, or no face"), *Rest); return true; }
+		const FTransform At = Face->GetSocketTransform(TEXT("FACIAL_C_FacialRoot"));          // (X to the face's left, Y down, Z out of it)
+		const FVector Mid = At.TransformPosition(FVector(0.0, 1.5, 8.0));
+		const FVector From = Mid + At.GetUnitAxis(EAxis::Z) * Num(A, 1, 60.f) + At.GetUnitAxis(EAxis::X) * Num(A, 2) - At.GetUnitAxis(EAxis::Y) * Num(A, 3);
+		TourCamera(PC, From, Toward(From, Mid), Num(A, 4, 30.f));
+		const ACharacter* Ch = Cast<ACharacter>(Who);
+		const USkeletalMeshComponent* M = Ch ? Ch->GetMesh() : nullptr;
+		UE_LOG(LogSunsetTour, Display, TEXT("face %s: %s on %s, its head %.1f cm from the body's"), *Rest, *SunsetFaces::NameOf(Face), *GetNameSafe(M ? M->GetSkeletalMeshAsset() : nullptr),
+			M ? FVector::Dist(Face->GetSocketLocation(TEXT("head")), M->GetSocketLocation(TEXT("head"))) : -1.0);
+		return true;
+	}
+	if (Is(TEXT("faces")))
+	{
+		TArray<FString> More;
+		const FString Name = InRoom >= 0 ? SunsetRooms::Str(SunsetInteriorData::Rooms[InRoom].Name) : FString(TEXT("street"));
+		More.Add(FString::Printf(TEXT("sheet faces_%s 4 640"), *Name));
+		for (int32 i = 0; i <= Folk.Num(); ++i)
+		{
+			if (i == 0 ? !IsValid(Clerk) : !IsValid(Folk[i - 1])) continue;
+			More.Add(FString::Printf(TEXT("face %d %.0f %.0f 4 34"), i, Num(A, 0, 70.f), i % 2 ? 22.f : -22.f));
+			More.Add(TEXT("wait 1.2"));
+			More.Add(FString::Printf(TEXT("shot face_%s_%d"), *Name, i));
+		}
+		More.Add(TEXT("sheetend"));
+		T.Lines.Insert(More, T.At);
+		return true;
+	}
 	if (Is(TEXT("play")))
 	{
 		if (PC->GetPawn()) PC->SetViewTarget(PC->GetPawn());
@@ -297,10 +338,17 @@ bool ASunsetCityDirector::TourLine(APlayerController* PC, const FString& Line)
 			DoorIndex = -1;
 			if (InRoom < 0 && BuiltRoom != r)
 			{
-				// (built while you are still outside, as when you walk up to a door; in a second later)
+				// (built while you are still outside, as when you walk up to a door; in a second later. A door close by has its own room made ready
+				// meanwhile, in place of this one: the second time, straight in)
 				ClearRoom();
-				if (ReadyRoom(r, -1)) { T.Lines.Insert(TArray<FString>{ TEXT("wait 1.5"), TEXT("room ") + A[0] }, T.At); return true; }
+				if (ReadyRoom(r, -1) && T.RoomTried != r)
+				{
+					T.RoomTried = r;
+					T.Lines.Insert(TArray<FString>{ TEXT("wait 1.5"), TEXT("room ") + A[0] }, T.At);
+					return true;
+				}
 			}
+			T.RoomTried = -1;
 			const bool bIn = GoIn(PC, r);
 			UE_LOG(LogSunsetTour, Display, TEXT("room %s: %s at %s"), *A[0], bIn ? TEXT("in") : TEXT("NOT READY"), *RoomOrigin.ToString());
 			return true;

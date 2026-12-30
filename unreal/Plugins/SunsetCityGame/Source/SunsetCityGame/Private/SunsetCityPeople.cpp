@@ -13,6 +13,7 @@
 #include "SunsetCityPeople.h"
 #include "SunsetCityBodyAnim.h"
 #include "SunsetCityDirector.h"
+#include "SunsetCityFace.h"
 #include "SunsetCityLookText.h"
 
 #include "Animation/AnimInstance.h"
@@ -144,6 +145,17 @@ namespace SunsetPeople
 		for (FString& N : Names) N.ToLowerInline();
 		for (const FWord& W : Words) for (const FString& N : Names) if (N.Contains(W.Word)) { Sum += W.Worth; break; }
 		return Sum;
+	}
+
+	// Whose face someone has (City Sample has six women's and six men's).
+	FString FaceOf(const USunsetLook* Look)
+	{
+		for (const USceneComponent* P : Look->Parts)
+		{
+			const FString Name = SunsetFaces::NameOf(Cast<USkinnedMeshComponent>(P));
+			if (!Name.IsEmpty()) return Name;
+		}
+		return FString();
 	}
 
 	void BestDetail(AActor* Who)
@@ -309,7 +321,11 @@ namespace SunsetPeople
 				C->SetRelativeTransform(Look->Place[i]);
 			}
 			if (UPrimitiveComponent* Prim = Cast<UPrimitiveComponent>(C)) Prim->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+			// (a face that takes no one's pose has its own animation, which does not know this body: ours)
+			USkeletalMeshComponent* Face = i > 0 && Look->Leader[i] < 0 && SunsetFaces::IsFace(Cast<USkinnedMeshComponent>(C)) ? Cast<USkeletalMeshComponent>(C) : nullptr;
+			if (Face) SunsetFaces::Begin(Face);
 			C->RegisterComponent();
+			if (Face) SunsetFaces::Follow(Face, Body, GetNameSafe(Shape->GetSkeletalMeshAsset()));
 			Made[i] = C;
 			Put.Add(C);
 		}
@@ -559,16 +575,22 @@ USunsetLook* ASunsetCityDirector::PickLook(const USunsetLook* Avoid) const
 	return Can.Num() > 0 ? Can[FMath::RandRange(0, Can.Num() - 1)] : nullptr;
 }
 
-// Someone for a room: not one of those in there already (Worn), nor the one you are; bSmart: the best dressed of them (behind a bank's counter).
-// Null if everyone seen is in there already.
+// Someone for a room: not one of those in there already (Worn), nor the one you are, and with a face no one in there has if there is one left;
+// bSmart: the best dressed of them (behind a bank's counter). Null if everyone seen is in there already.
 USunsetLook* ASunsetCityDirector::PickLookFor(bool bSmart, const TArray<USunsetLook*>& Worn) const
 {
 	USunsetLook* Best = nullptr;
 	float BestScore = -1.e9f;
+	TArray<FString> Faces;
+	for (const USunsetLook* W : Worn) if (W) Faces.Add(SunsetPeople::FaceOf(W));
+	if (PlayerLook) Faces.Add(SunsetPeople::FaceOf(PlayerLook));
 	for (USunsetLook* L : Looks)
 	{
 		if (!L || !L->bFits || L == PlayerLook || Worn.Contains(L)) continue;
-		const float Score = FMath::FRand() + (bSmart ? 1.5f * SunsetPeople::Smart(L) : 0.f);
+		int32 Same = 0;
+		const FString Face = SunsetPeople::FaceOf(L);
+		for (const FString& F : Faces) if (!F.IsEmpty() && F == Face) ++Same;
+		const float Score = FMath::FRand() + (bSmart ? 1.5f * SunsetPeople::Smart(L) : 0.f) - 5.f * float(Same);
 		if (Score > BestScore) { BestScore = Score; Best = L; }
 	}
 	return Best;
@@ -741,6 +763,7 @@ static FString LookFile() { return FPaths::Combine(FPaths::ProjectSavedDir(), TE
 // The look the player wears, kept for next time (none: the file goes).
 void ASunsetCityDirector::SaveLook()
 {
+	if (!Keeps()) return;
 	const FString File = LookFile();
 	if (!PlayerLook) { IFileManager::Get().Delete(*File, false, true, true); return; }
 	const std::string Text = SunsetLookText::Write(SunsetPeople::ToText(PlayerLook));

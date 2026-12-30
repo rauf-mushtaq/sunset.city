@@ -797,9 +797,16 @@ void ASunsetCityDirector::LoadProgress()
 	SavedSig = 0;
 }
 
+// Whether what happens is kept for the next time: not while the game photographs itself (SunsetCityTour.cpp), which robs banks and changes clothes
+// on the player's own save.
+bool ASunsetCityDirector::Keeps() const
+{
+	return GConfig && !Tour.IsValid();
+}
+
 void ASunsetCityDirector::SaveProgress()
 {
-	if (!GConfig) return;
+	if (!Keeps()) return;
 	int32 Sig = Grenades * 31 + Weapon + Arrests * 7919 + Deaths * 104729 + FMath::RoundToInt(Armour) * 613 + (RadioStation + 1) * 1999;
 	for (int32 i = 0; i < 6; ++i) Sig = Sig * 17 + Mag[i] * 3 + Spare[i];
 	if (Sig == SavedSig) return;
@@ -819,7 +826,7 @@ void ASunsetCityDirector::SaveProgress()
 void ASunsetCityDirector::AddMoney(int64 Amount)
 {
 	Money = FMath::Max<int64>(0, Money + Amount);
-	if (GConfig)
+	if (Keeps())
 	{
 		GConfig->SetString(Section, TEXT("Money"), *LexToString(Money), GGameUserSettingsIni);
 		GConfig->Flush(false, GGameUserSettingsIni);

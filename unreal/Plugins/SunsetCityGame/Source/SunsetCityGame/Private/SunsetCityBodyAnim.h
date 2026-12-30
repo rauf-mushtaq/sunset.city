@@ -10,6 +10,7 @@
 #include "CoreMinimal.h"
 #include "Animation/AnimInstance.h"
 #include "Animation/AnimInstanceProxy.h"
+#include "SunsetCityFaceLogic.h"
 #include "SunsetCityMoves.h"
 #include "SunsetCityBodyAnim.generated.h"
 
@@ -27,6 +28,43 @@ struct FSunsetMoveBook
 	TSharedPtr<const SunsetMoves::FMove> Find(const FString& MoveName) const;
 	// The moves' view of a skeletal mesh's skeleton (made once per mesh), or none, with RigWhy saying why.
 	TSharedPtr<const SunsetMoves::FRig> RigFor(const USkeletalMesh* SkelMesh);
+};
+
+// How someone behaves while they talk (or only look at somebody), as the game says: who they look at, whether they are speaking (the head goes with
+// the words), a gesture to make, a nod or a shake of the head. The player and the people the game puts out have it alike.
+struct FSunsetActing
+{
+	bool bLooks = false;                                  // someone to look at (their eyes, in the world), or no one: the head turns to them as far as a head does
+	FVector LooksAt = FVector::ZeroVector;
+	float EyeUp = 72.f;                                   // (their own eyes over the middle of their capsule)
+	float Speaking = 0.f;                                 // (0 to 1: how loud, just now)
+	int32 Mood = 0;                                       // (how they feel, on the face: SunsetFace::EMood)
+	TSharedPtr<const SunsetFace::FTrack> Words;           // what they are saying, as the sounds the mouth makes for it, and how far they are with it (seconds); none: nothing
+	float WordsAt = 0.f;
+
+	void Gesture(const TSharedPtr<const SunsetMoves::FMove>& Move, float Rate = 1.f) { PendingGesture = Move; PendingRate = Rate; }
+	void Nod(float Strength = 1.f) { PendingNod = Strength; }
+	void ShakeHead(float Strength = 1.f) { PendingShake = Strength; }
+
+	// (handed to the proxy)
+	TSharedPtr<const SunsetMoves::FMove> PendingGesture;
+	float PendingRate = 1.f, PendingNod = 0.f, PendingShake = 0.f;
+};
+
+// ... and how far they are with it: the proxy's half.
+struct FSunsetActingPose
+{
+	TSharedPtr<const SunsetMoves::FMove> Now, Before;          // the gesture, and the one before it, blended away as this one comes in
+	float Time = 0.f, Rate = 1.f, BeforeTime = 0.f, BeforeRate = 1.f, BeforeWeight = 0.f;
+	float LookAlpha = 0.f, LookPitch = 0.f, LookYaw = 0.f;
+	float Speak = 0.f, Clock = 0.f, NodTime = -1.f, NodPower = 0.f, ShakeTime = -1.f, ShakePower = 0.f;
+	float AddPitch = 0.f, AddYaw = 0.f, AddRoll = 0.f;          // (the head's own small movements, radians)
+
+	void Update(FSunsetActing& From, const AActor* Who, float Dt);
+	float Weight() const;
+	bool IsBusy() const { return Now.IsValid() || Before.IsValid() || LookAlpha > 0.004f; }
+	// The head turned to who they look at, from whatever it was doing: shared out along the neck, eased in and out.
+	void TurnHead(const SunsetMoves::FRig& Rig, SunsetMoves::FPose& Posed, std::vector<SunsetMoves::FXf>& Base) const;
 };
 
 struct FSunsetBodyProxy : public FAnimInstanceProxy
@@ -51,10 +89,11 @@ struct FSunsetBodyProxy : public FAnimInstanceProxy
 	// blended away: they all start as the right foot comes down, so one phase does for both)
 	TSharedPtr<const SunsetMoves::FMove> SprintMove, OldSprint;
 	float SprintAlpha = 0.f, SprintPhase = 0.f, OldSprintShare = 0.f, LegsYaw = 0.f;
+	FSunsetActingPose Acting;          // (in a conversation)
 };
 
 UCLASS(Transient, NotBlueprintable)
-class USunsetBodyAnim : public UAnimInstance
+class USunsetBodyAnim : public UAnimInstance, public FSunsetActing
 {
 	GENERATED_BODY()
 
@@ -81,7 +120,8 @@ public:
 	float MoveLeft = 0.f;                                 // (seconds)
 	bool bHoldShown = false;                              // the gun pose is not all blended away yet
 	bool bSprintShown = false;                            // (nor the sprint)
-	bool IsBusy() const { return bMoving || bHoldShown || bSprintShown; }
+	bool bActing = false;                                 // (nor what they do in a conversation)
+	bool IsBusy() const { return bMoving || bHoldShown || bSprintShown || bActing || bLooks; }
 
 	// (handed to the proxy)
 	TSharedPtr<const SunsetMoves::FMove> PendingMove;
@@ -118,13 +158,13 @@ struct FSunsetPersonProxy : public FAnimInstanceProxy
 	float Phase = 0.f, IdlePhase = 0.f, RaisePhase = 0.f;          // (how far round each cycle)
 	float Speed = 0.f, LegsYaw = 0.f, WalkShare = 0.f, RunShare = 0.f, SprintShare = 0.f;
 	float HoldAlpha = 0.f, AimAlpha = 0.f, RaiseAlpha = 0.f, Pitch = 0.f, Yaw = 0.f, Kick = 0.f;
-	float LookAlpha = 0.f, LookPitch = 0.f, LookYaw = 0.f;          // (the head turned to someone)
+	FSunsetActingPose Acting;          // (the head turned to someone; gestures)
 };
 
 // The animation of a person the game puts out, on any body Sunset City's moves fit (City Sample's people): all its own, from the Moves
 // folder, with no animation blueprint and nothing of Lyra's.
 UCLASS(Transient, NotBlueprintable)
-class USunsetPersonAnim : public UAnimInstance
+class USunsetPersonAnim : public UAnimInstance, public FSunsetActing
 {
 	GENERATED_BODY()
 
@@ -137,10 +177,6 @@ public:
 
 	void Shot() { PendingKick += 1.f; }
 	void PlayOnce(const TSharedPtr<const SunsetMoves::FMove>& Move) { PendingOnce = Move; }
-	// Someone to look at (their eyes, in the world), or no one: the head turns to them as far as a head does.
-	bool bLooks = false;
-	FVector LooksAt = FVector::ZeroVector;
-	float EyeUp = 72.f;          // (their eyes over the middle of their capsule)
 	float StartAt = -1.f;          // (how far round their move they start, 0 to 1: two who do the same do not do it together)
 
 	// (handed to the proxy)

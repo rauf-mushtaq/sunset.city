@@ -37,5 +37,6 @@ struct FSunsetTour
 	FString Rate;
 	float RateLeft = 0.f, RateSum = 0.f, RateWorst = 0.f, RateGame = 0.f, RateDraw = 0.f, RateGpu = 0.f;
 	TArray<float> RateAll;
+	int32 RoomTried = -1;        // (the room asked for that was made ready once already)
 	bool bQuit = false;
 };

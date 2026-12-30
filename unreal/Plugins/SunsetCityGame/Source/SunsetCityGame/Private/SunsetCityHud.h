@@ -7,6 +7,25 @@
 
 class ASunsetCityDirector;
 
+// Where the things you can say are on the screen, in shares of its width and height (the picture and the mouse go by the same): a column at the
+// right, its foot at eight tenths of the way down.
+struct FSunsetTalkRows
+{
+	static constexpr float Left = 0.575f;
+	static constexpr float Wide = 0.38f;
+	static constexpr float Tall = 0.0445f;
+	static constexpr float Step = 0.0515f;
+	static constexpr float Foot = 0.80f;
+	static float Top(int32 Row, int32 Num) { return Foot - Step * float(Num - Row); }
+	// The row at this place on the screen, or -1.
+	static int32 At(const FVector2D& Share, int32 Num)
+	{
+		if (Share.X < double(Left) || Share.X > double(Left + Wide)) return -1;
+		for (int32 i = 0; i < Num; ++i) if (Share.Y >= double(Top(i, Num)) && Share.Y < double(Top(i, Num) + Step)) return i;
+		return -1;
+	}
+};
+
 class SSunsetCityHud : public SLeafWidget
 {
 public:

@@ -9,7 +9,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
-const FILES = ['walls', 'hostage', 'search', 'steps', 'doors', 'robbery', 'shops', 'perf', 'map', 'sites', 'bigmap', 'bench', 'audio', 'smoke', 'cars', 'graphics', 'bridges', 'water', 'rooms', 'furniture', 'melee', 'moves', 'gym', 'buildings', 'dealer', 'stop', 'police', 'rides', 'roofs', 'anycar', 'brawl', 'heist', 'story', 'wrecks', 'newcity', 'weather', 'patrols', 'life', 'gunshop', 'street', 'input', 'launcher', 'unrealcode', 'interiors', 'towns'];
+const FILES = ['walls', 'hostage', 'search', 'steps', 'doors', 'robbery', 'shops', 'perf', 'map', 'sites', 'bigmap', 'bench', 'audio', 'smoke', 'cars', 'graphics', 'bridges', 'water', 'rooms', 'furniture', 'melee', 'moves', 'gym', 'buildings', 'dealer', 'stop', 'police', 'rides', 'roofs', 'anycar', 'brawl', 'heist', 'story', 'wrecks', 'newcity', 'weather', 'patrols', 'life', 'gunshop', 'street', 'input', 'launcher', 'unrealcode', 'interiors', 'towns', 'talk'];
 // Not run by npm test, only when named (they take a long while):   node tests/run-all.mjs soak
 const ALONE = ['soak'];
 // The build server (.github/workflows/web-tests.yml) runs the files in these groups side by side, one job for each. All of them in one job took longer
@@ -20,7 +20,7 @@ const ALONE = ['soak'];
 const GROUPS = [
   ['robbery'],                                                                       // 674
   ['smoke', 'melee', 'walls', 'stop', 'rides', 'rooms', 'roofs', 'perf', 'furniture'],            // 348, 44, 41, 35, 33, 29, 39, 0, 45
-  ['input', 'bench', 'heist', 'brawl', 'wrecks', 'interiors', 'towns'],              // 408, 62, 56, 38, 36, 1, 15
+  ['input', 'bench', 'heist', 'brawl', 'wrecks', 'interiors', 'towns', 'talk'],      // 408, 62, 56, 38, 36, 1, 15, 1
   ['bigmap', 'street', 'sites', 'doors', 'search', 'police', 'unrealcode'],          // 264, 122, 112, 65, 42, 38, 2
   ['graphics', 'weather', 'life', 'gunshop', 'anycar'],                              // 241, 174, 79, 68, 47
   ['steps', 'dealer', 'newcity', 'patrols', 'map', 'buildings', 'moves', 'water'],   // 178, 94, 81, 64, 59, 39, 36, 32

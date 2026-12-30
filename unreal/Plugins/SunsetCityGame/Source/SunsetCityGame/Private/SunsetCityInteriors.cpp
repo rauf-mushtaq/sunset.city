@@ -337,7 +337,7 @@ int32 ASunsetCityDirector::RoomStillBuilding() const
 
 void ASunsetCityDirector::SaveInteriors()
 {
-	if (!GConfig) return;
+	if (!Keeps()) return;
 	const TCHAR* S = SunsetRooms::Section;
 	if (bOwnHome) GConfig->SetString(S, TEXT("Home"), *SunsetRooms::DoorText(HomeCell, HomeDoor, HomeDoorYaw), GGameUserSettingsIni);
 	else GConfig->RemoveKey(S, TEXT("Home"), GGameUserSettingsIni);
@@ -789,8 +789,6 @@ void ASunsetCityDirector::UpdateInterior(APlayerController* PC, float Real)
 	{
 		UpdateTraining(PC, Real);
 		UpdateRobbing(PC, Real);
-		// the clerk puts their hands up while the till is emptied, or once the place is being robbed
-		if (USunsetPersonAnim* Anim = IsValid(Clerk) ? PersonAnim(Clerk) : nullptr) Anim->bHandsUp = HoldUp >= 0.f || Robbing >= 0 || bRobbedHere;
 		UpdateFolk(Real);
 		const int32 Spot = (Train < 0.f && HoldUp < 0.f && Robbing < 0 && bOnFoot) ? SpotHere() : -1;
 		Hud.Prompt = Spot >= 0 ? SpotPrompt(Spot) : FString();
@@ -1375,6 +1373,7 @@ void ASunsetCityDirector::ClearRoom()
 	FolkGlance.Reset();
 	RoomLooks.Reset();
 	FolkCame.Reset();
+	FolkScare = 0.f;
 	bClerkCame = false;
 	FolkLooks = -1;
 	if (IsValid(KeptCar)) KeptCar->Destroy();
@@ -1461,7 +1460,9 @@ void ASunsetCityDirector::SpawnFolk()
 	if (New > 0 || Before == 0) UE_LOG(LogTemp, Log, TEXT("Sunset City interiors: %d of %d people in %s (%d looks to choose from)"), In, Here.NumFolk, *SunsetRooms::Str(Here.Name), Looks.Num());
 }
 
-// They look at you now and then as you come near (someone who works there, longer), and put their hands up when a gun comes out.
+// They look at you now and then as you come near (someone who works there, as long as you are there, with a smile), and put their hands up when a
+// gun is pointed, whoever at: the one behind the counter as well. The hands stay up while the place is being robbed, and for some seconds after the
+// gun has gone down.
 void ASunsetCityDirector::UpdateFolk(float Real)
 {
 	if (BuiltRoom >= 0 && FolkLooks != Looks.Num())
@@ -1471,15 +1472,22 @@ void ASunsetCityDirector::UpdateFolk(float Real)
 		SpawnFolk();
 	}
 	const bool bRobbery = HoldUp >= 0.f || Robbing >= 0 || bRobbedHere;
-	const bool bGunOut = bRobbery || (Weapon != 0 && bAiming);
-	auto Look = [&](ACharacter* C, bool bAtYou)
+	FolkScare = bRobbery || (Weapon != 0 && bAiming) ? 6.f : FMath::Max(0.f, FolkScare - Real);
+	const bool bScared = FolkScare > 0.f;
+	auto Look = [&](USunsetPersonAnim* Anim, bool bAtYou, bool bStaff)
 	{
-		USunsetPersonAnim* Anim = IsValid(C) ? PersonAnim(C) : nullptr;
-		if (!Anim) return;
-		Anim->bLooks = bAtYou || bGunOut;
+		Anim->bLooks = bAtYou || bScared;
 		Anim->LooksAt = PlayerEye;
+		Anim->Mood = bStaff && bAtYou && !bScared ? SunsetFace::Pleased : SunsetFace::AsIs;
+		// (each a moment after the last, not all at once)
+		if (bScared != Anim->bHandsUp && (!bScared || FMath::FRand() < Real * 3.5f)) Anim->bHandsUp = bScared;
 	};
-	if (IsValid(Clerk)) Look(Clerk, FVector::Dist2D(Clerk->GetActorLocation(), PlayerLoc) < 420.0);
+	if (USunsetPersonAnim* Anim = IsValid(Clerk) ? PersonAnim(Clerk) : nullptr)
+	{
+		Look(Anim, FVector::Dist2D(Clerk->GetActorLocation(), PlayerLoc) < 420.0, true);
+		if (bRobbery) Anim->bHandsUp = true;
+	}
+	const SunsetInteriorData::FRoom* Here = BuiltRoom >= 0 ? &SunsetInteriorData::Rooms[BuiltRoom] : nullptr;
 	for (int32 i = 0; i < Folk.Num(); ++i)
 	{
 		ACharacter* C = Folk[i];
@@ -1489,9 +1497,7 @@ void ASunsetCityDirector::UpdateFolk(float Real)
 		const bool bNear = FVector::Dist2D(C->GetActorLocation(), PlayerLoc) < 380.0;
 		if (Glance > 0.f) { Glance -= Real; if (Glance <= 0.f) Glance = FMath::FRandRange(-9.f, -4.f); }
 		else if (bNear) { Glance += Real; if (Glance >= 0.f) Glance = FMath::FRandRange(1.6f, 3.6f); }
-		Look(C, bNear && Glance > 0.f);
-		// (each a moment after the last, not all at once)
-		if (bGunOut != Anim->bHandsUp && (!bGunOut || FMath::FRand() < Real * 3.f)) Anim->bHandsUp = bGunOut;
+		Look(Anim, bNear && Glance > 0.f, Here && i < Here->NumFolk && Here->Folk[i].bStaff);
 	}
 }
 

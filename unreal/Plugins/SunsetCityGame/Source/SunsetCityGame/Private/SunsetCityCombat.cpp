@@ -146,7 +146,7 @@ void ASunsetCityDirector::SelectWeapon(int32 Slot)
 	// the weapon drawn: its own move (the shotgun and the launcher, if they have none, the rifle's)
 	static const TCHAR* Draws[6] = { nullptr, TEXT("EquipPistol"), TEXT("EquipRifle"), TEXT("EquipShotgun"), TEXT("EquipRocket"), TEXT("EquipKnife") };
 	if (Draws[Slot]) PlayAction(Draws[Slot], (Slot == 3 || Slot == 4) ? TEXT("EquipRifle") : nullptr);
-	if (GConfig) GConfig->SetInt(TEXT("SunsetCity"), TEXT("Weapon"), Weapon, GGameUserSettingsIni);
+	if (Keeps()) GConfig->SetInt(TEXT("SunsetCity"), TEXT("Weapon"), Weapon, GGameUserSettingsIni);
 }
 
 void ASunsetCityDirector::PullTrigger(APlayerController* PC, bool bHeld)
