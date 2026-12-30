@@ -67,6 +67,33 @@ namespace SunsetPeople
 		return Pkg && Pkg != GetTransientPackage() && !Pkg->HasAnyFlags(RF_Transient) && !Pkg->ContainsMap() && Pkg->GetName().StartsWith(TEXT("/"));
 	}
 
+	// A copy of a part is made with its original as its template, and so holds what the original had running too: its animation's instances
+	// (the one after it, for the face and the clothes, as well), what follows it. Those are the original's: let go of here, before the copy is
+	// used. (An instance left at another level of detail stops the game: "RootLOD == ...GetCalculatedForLOD()" in AnimInstance.cpp.)
+	void LetGo(USceneComponent* Copy)
+	{
+		if (!Copy) return;
+		for (TFieldIterator<FProperty> It(Copy->GetClass()); It; ++It)
+		{
+			if (!It->HasAnyPropertyFlags(CPF_Transient | CPF_DuplicateTransient)) continue;
+			if (const FObjectPropertyBase* One = CastField<FObjectPropertyBase>(*It))
+			{
+				for (int32 k = 0; k < One->ArrayDim; ++k)
+				{
+					const UObject* V = One->GetObjectPropertyValue_InContainer(Copy, k);
+					if (V && !IsLoadable(V)) One->SetObjectPropertyValue_InContainer(Copy, nullptr, k);
+				}
+			}
+			else if (const FArrayProperty* Many = CastField<FArrayProperty>(*It))
+			{
+				if (!CastField<FObjectPropertyBase>(Many->Inner)) continue;
+				FScriptArrayHelper_InContainer List(Many, Copy);
+				List.EmptyValues();
+			}
+			else if (CastField<FStructProperty>(*It)) It->CopyCompleteValue_InContainer(Copy, Copy->GetClass()->GetDefaultObject());
+		}
+	}
+
 	// A material a look can keep: one made in the game for that person is copied (its parent and its values), others are kept as they are.
 	UMaterialInterface* KeepMaterial(UMaterialInterface* M, USunsetLook* Look, int32 Depth = 0)
 	{
@@ -190,6 +217,7 @@ namespace SunsetPeople
 			if (!Tpl) continue;
 			USceneComponent* C = NewObject<USceneComponent>(Who, Tpl->GetClass(), NAME_None, RF_Transient, Tpl);
 			if (!C) continue;
+			LetGo(C);
 			C->ComponentTags.Add(TEXT("SunsetLook"));
 			if (USkinnedMeshComponent* S = Cast<USkinnedMeshComponent>(C)) S->LeaderPoseComponent.Reset();
 			if (i == 0)
@@ -266,6 +294,7 @@ USunsetLook* ASunsetCityDirector::CaptureLook(ACharacter* From)
 	{
 		USceneComponent* Src = Order[i];
 		USceneComponent* Copy = NewObject<USceneComponent>(Look, Src->GetClass(), NAME_None, RF_Transient, Src);
+		SunsetPeople::LetGo(Copy);
 		Copy->SetupAttachment(nullptr);
 		int32 Up = i == 0 ? -1 : Order.IndexOfByKey(Src->GetAttachParent());
 		FTransform At = Src->GetRelativeTransform();
