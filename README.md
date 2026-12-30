@@ -6,14 +6,47 @@ Every model below was made from somebody else's: cleaned up, cut down, some repa
 
 | Ours | From | By | Licence |
 | --- | --- | --- | --- |
+| sc_atm | [ATM Machine](https://sketchfab.com/3d-models/atm-machine-22ca75eb5e0d4ee0a02c5b5100a55006) | [oscarherry3d](https://sketchfab.com/oscarherry3d) | CC BY 4.0 |
 | sc_bag_black | [Punching bag - Free 3D Model](https://sketchfab.com/3d-models/punching-bag-free-3d-model-47f3d2c87416469489e8e5a26def831c) | [Horrd](https://sketchfab.com/horrd) | CC BY 4.0 |
 | sc_bag_red | [Leather Punching Bag](https://sketchfab.com/3d-models/leather-punching-bag-eb9e4d35b1a94fa1a6aba45503b12788) | [omalgundagi4347](https://sketchfab.com/omalgundagi4347) | CC BY 4.0 |
 | sc_bag_taped | [Punching Bag](https://sketchfab.com/3d-models/punching-bag-b9869f8afed04c2cad8cd9fda11e5d97) | [Requital (Azamkhon)](https://sketchfab.com/requital_0111) | CC BY 4.0 |
 | sc_bag_vintage | [Vintage / Old punching bag](https://sketchfab.com/3d-models/vintage-old-punching-bag-487e01cd3eea41c8a49062956c79eb66) | [maxsbond.work](https://sketchfab.com/maxsbond.work) | CC BY 4.0 |
+| sc_barmchair | [Armchair_ Leather](https://sketchfab.com/3d-models/armchair--leather-c0755830a1d54d27b86a80c335ccc9c1) | [rickmaolly](https://sketchfab.com/rickmaolly) | CC BY 4.0 |
+| sc_bbench | [18th century bench from Hungarian Opera House](https://sketchfab.com/3d-models/18th-century-bench-from-hungarian-opera-house-6cf3c03c88834ec18947c748a34125f7) | [furaysolutions](https://sketchfab.com/furaysolutions) | CC BY 4.0 |
+| sc_bbin | [Paper Waste Bin](https://sketchfab.com/3d-models/paper-waste-bin-44c5af91288b4721a388c542f34f39bd) | [ellieharrodine](https://sketchfab.com/ellieharrodine) | CC BY 4.0 |
+| sc_bbust | [George Washington Bust](https://sketchfab.com/3d-models/george-washington-bust-23630d35f855409e9c00c810b1416c71) | [The Smithsonian Institution](https://sketchfab.com/Smithsonian) | CC0 1.0 |
+| sc_bcalc | [Calculator](https://sketchfab.com/3d-models/calculator-c78f13f842714863800899014754392a) | [re1monsen](https://sketchfab.com/re1monsen) | CC BY 4.0 |
+| sc_bcalendar | [DeskCalendar](https://sketchfab.com/3d-models/deskcalendar-8bf6cd3f54504302abad4e028863c94f) | [Xin](https://sketchfab.com/xin2nx) | CC BY 4.0 |
+| sc_bcap_flat | [STAVROS Polyurethane Decorative Capital](https://sketchfab.com/3d-models/stavros-polyurethane-decorative-capital-9139676cff1f40d8bbce740f3ec7c333) | [Stavros-manufacturing](https://sketchfab.com/Stavros-manufacturing) | CC BY 4.0 |
+| sc_bcapital | [Corinthian Capital](https://sketchfab.com/3d-models/corinthian-capital-e8db39fc68c8427cb759546b563dfd7d) | [mohamedhussien](https://sketchfab.com/mohamedhussien) | CC BY 4.0 |
+| sc_bcarpet | [Fine Persian Heriz Carpet](https://sketchfab.com/3d-models/fine-persian-heriz-carpet-e198f1099ac34274ae2c867226adde79) | [mfb64](https://sketchfab.com/mfb64) | CC BY 4.0 |
+| sc_bchair_captain | [Worn Leather Office Chair](https://sketchfab.com/3d-models/worn-leather-office-chair-003b00c7cdd348888296b85c40275a50) | [FordVFX](https://sketchfab.com/FordVFX) | CC BY 4.0 |
+| sc_bchair_exec | [Leather Office Chair - Low Polygon / Game Ready](https://sketchfab.com/3d-models/leather-office-chair-low-polygon-game-ready-aee7ef0361b848d6b66bd3588fc2190c) | [Renend Studio](https://sketchfab.com/RenendStudio) | CC BY 4.0 |
+| sc_bclock | [Old Fashioned Clock - 4096px²](https://sketchfab.com/3d-models/old-fashioned-clock-4096px2-322775e936184a75a2cd7d3ef0a84184) | [Mark Peters](https://sketchfab.com/mark-peters) | CC BY 4.0 |
+| sc_bcooler | [Water Dispencer - PBR - Game Ready](https://sketchfab.com/3d-models/water-dispencer-pbr-game-ready-7f731275e50143b49dca4a1f224f98ec) | [RavenLoh](https://sketchfab.com/RavenLoh) | CC BY 4.0 |
+| sc_bdesk | [Victorian Executive Desk](https://sketchfab.com/3d-models/victorian-executive-desk-bd8d39eb9ec5418a89002ff90c396695) | [balchinostudio](https://sketchfab.com/balchinostudio) | CC BY 4.0 |
 | sc_bench_hooks | [Old Locker Room Bench](https://sketchfab.com/3d-models/old-locker-room-bench-d0e0c591dae34724a90a4ce1f08d9a5f) | [Garlovisuals](https://sketchfab.com/garlovisual) | CC BY 4.0 |
 | sc_bench_incline | [Incline Bench](https://sketchfab.com/3d-models/incline-bench-bdc274649c234c188d2d4f4c732acb1c) | [Sousinho](https://sketchfab.com/sousinho) | CC BY 4.0 |
 | sc_bench_press | [Flat Bench](https://sketchfab.com/3d-models/flat-bench-b56ab6e2b50246c88c7f72a4f16fc857) | [Sousinho](https://sketchfab.com/sousinho) | CC BY 4.0 |
+| sc_bfiles | [File Cabinet](https://sketchfab.com/3d-models/file-cabinet-f0742791a0ea432db1f432c24de83867) | [Siberia](https://sketchfab.com/LtxxwSibeRia) | CC BY 4.0 |
+| sc_bfiles_open | [File Cabinets-Freepoly.org](https://sketchfab.com/3d-models/file-cabinets-freepolyorg-5baf2ce73afb40dc9d04035f2fbcfa6e) | [Freepoly.org](https://sketchfab.com/blackrray) | CC BY 4.0 |
+| sc_bkeys | [Mouse and Keyboard](https://sketchfab.com/3d-models/mouse-and-keyboard-c63ee81b71ff45b68a778101b4df3d46) | [gorzi](https://sketchfab.com/gorzi90) | CC BY 4.0 |
+| sc_blamp_desk | [Green Lamp](https://sketchfab.com/3d-models/green-lamp-daa8a54badf3456a955ee15101cc8af9) | [spooneystone](https://sketchfab.com/spooneystone) | CC BY 4.0 |
+| sc_bmedal | [STAVROS ceiling medallion](https://sketchfab.com/3d-models/stavros-ceiling-medallion-11ccd1e8cd634d6185a9dd74bba93121) | [Stavros-manufacturing](https://sketchfab.com/Stavros-manufacturing) | CC BY 4.0 |
 | sc_boot | [Boxer - Boots](https://sketchfab.com/3d-models/boxer-boots-e843e3e83750425db83a92ea77f900b7) | [Ginny Sutton](https://sketchfab.com/suttonj94) | CC BY 4.0 |
+| sc_bpalm | [(FREE)  Livistona Chinensis - Fan Palm](https://sketchfab.com/3d-models/free-livistona-chinensis-fan-palm-f59bab2a81244b869e1ca5aefd4ad94a) | [AllQuad](https://sketchfab.com/AllQuad) | CC BY 4.0 |
+| sc_bpendant | [Art Deco Chandelier](https://sketchfab.com/3d-models/art-deco-chandelier-2dec4b96bb7b4e4595c69ca001c58afa) | [Rixx](https://sketchfab.com/rixx_vr) | CC BY 4.0 |
+| sc_bpens | [Pen Holder](https://sketchfab.com/3d-models/pen-holder-a29fc7fea63c4689bf2b9b6f7b50eb44) | [salsikash101](https://sketchfab.com/salsikash101) | CC BY 4.0 |
+| sc_bplant_white | [Tree S2](https://sketchfab.com/3d-models/tree-s2-8f4ee7cc1b5d449caef67c7a095d8556) | [Snowism](https://sketchfab.com/snowvy) | CC BY 4.0 |
+| sc_bprinter | [MFP Office Printer](https://sketchfab.com/3d-models/mfp-office-printer-d55f6fca7c3d45c883bbff770672970d) | [Red Fox / nokillnando](https://sketchfab.com/nokillnando) | CC BY 4.0 |
+| sc_brunner | [Persian Malayer Runner Carpet](https://sketchfab.com/3d-models/persian-malayer-runner-carpet-e93557d4dab344a9b4e19dd4579e3707) | [mfb64](https://sketchfab.com/mfb64) | CC BY 4.0 |
+| sc_bsconce | [Wall Lamp - 2048px²](https://sketchfab.com/3d-models/wall-lamp-2048px2-487c69d1748c46d2b3cc433fe6885a5e) | [Mark Peters](https://sketchfab.com/mark-peters) | CC BY 4.0 |
+| sc_bshredder | [Office electronics paper shredder](https://sketchfab.com/3d-models/office-electronics-paper-shredder-e9ba71394cd546dc9b9adfbce14ebacf) | [Chenchanchong](https://sketchfab.com/Chenchanchong) | CC BY 4.0 |
+| sc_bsofa | [chesterfield-sofa](https://sketchfab.com/3d-models/chesterfield-sofa-66ba4225efaa4de59d9a9b7086363199) | [League Studio](https://sketchfab.com/leaguestudio) | CC BY 4.0 |
+| sc_btray | [Paper Tray (with paper for bank)](https://sketchfab.com/3d-models/paper-tray-with-paper-for-bank-cdd20be32ea94a1ba761c4df3cc5380a) | [abdillaamy](https://sketchfab.com/abdillaamy) | CC BY 4.0 |
+| sc_btray_clear | [Document Letter Tray , Documents Organizer](https://sketchfab.com/3d-models/document-letter-tray-documents-organizer-f5c4c6638ea844fa936d43e60b83073f) | [YouniqueĪdeaStudio](https://sketchfab.com/sinnervoncrawsz) | CC BY 4.0 |
+| sc_burn | [Ornate planter](https://sketchfab.com/3d-models/ornate-planter-09f6f7f5adc94702b2b272497ebf736b) | [matousekfoto](https://sketchfab.com/matousekfoto) | CC BY 4.0 |
+| sc_bvaultdoor | [Bank Vault Door](https://sketchfab.com/3d-models/bank-vault-door-66ed0c4af0284ed09363a4c35ee7ba3d) | [CommonSpence](https://sketchfab.com/commonspence) | CC BY 4.0 |
 | sc_cooler | [Water Dispenser](https://sketchfab.com/3d-models/water-dispenser-457cd4e59d634c4cafc67d32b8212032) | [Dmytro Nikonov](https://sketchfab.com/dmytronikonov) | CC BY 4.0 |
 | sc_db_loose | [Dumbbells](https://sketchfab.com/3d-models/dumbbells-5326aeb5db89468681f4c2557052e65a) | [donnichols](https://sketchfab.com/donnichols) | CC BY 4.0 |
 | sc_db_rack | [Dumbell Rack](https://sketchfab.com/3d-models/dumbell-rack-289296b55ec141dda74406d6d3924e09) | [Polyowl studios](https://sketchfab.com/Polyowlstudios) | CC BY 4.0 |
@@ -25,6 +58,7 @@ Every model below was made from somebody else's: cleaned up, cut down, some repa
 | sc_kettle_rust | [Kettle Bell](https://sketchfab.com/3d-models/kettle-bell-129973ba81fa49b7b2ad9a9d43020d83) | [Fantom Matter](https://sketchfab.com/aqpetteri) | CC BY 4.0 |
 | sc_locker, sc_locker_open | [Locker Room - 1MB](https://sketchfab.com/3d-models/locker-room-1mb-cce67ec0e42b417a969869482c5b2d3a) | [Mehdi Shahsavan](https://sketchfab.com/ahmagh2e) | CC BY 4.0 |
 | sc_medball | [Stitched medicine ball - Free 3D Model](https://sketchfab.com/3d-models/stitched-medicine-ball-free-3d-model-b0813706c07d44c28aad19272a5a28be) | [Horrd](https://sketchfab.com/horrd) | CC BY 4.0 |
+| sc_pinpad | [Mounted payment PIN terminal - Free 3D Model](https://sketchfab.com/3d-models/mounted-payment-pin-terminal-free-3d-model-5bd8e2a272b44c87a22294d9c0d82925) | [Horrd](https://sketchfab.com/horrd) | CC BY 4.0 |
 | sc_plate_big, sc_plate_small, sc_plates_stack | [Weight Lifting Plates](https://sketchfab.com/3d-models/weight-lifting-plates-f26c89d6991542af9ab37970b4683fb9) | [Dakota.Hinkle](https://sketchfab.com/Dakota.Hinkle) | CC BY 4.0 |
 | sc_rack3 | [Three-Tier Dumbbell Rack - Free CC0 3D Model](https://sketchfab.com/3d-models/three-tier-dumbbell-rack-free-cc0-3d-model-22b09c8a48754a36a29d4a1ee0710110) | [Horrd](https://sketchfab.com/horrd) | CC BY 4.0 |
 | sc_rope_skip | [Jump Rope](https://sketchfab.com/3d-models/jump-rope-79a121c472e3403b9770c5e8fc322b64) | [Second Studio](https://sketchfab.com/kayaaku) | CC BY 4.0 |
@@ -37,5 +71,5 @@ Every model below was made from somebody else's: cleaned up, cut down, some repa
 
 - `surfaces/sc_*` and `surfaces/sc_marks`: from [ambientCG](https://ambientcg.com) (CC0), cut to size.
 - `marks/*`: made here; the leaks from ambientCG (CC0).
-- Everything else (the ring, its steps, signs, posters, photographs, the duct...) was made for this game. The names on them (Halo, Knuckle & Co, Port St. Garage, Sunset Boxing Club, the boxers) are made up.
+- Everything else (the ring, its steps, signs, posters, photographs, the duct, the bank's walls, floor, ceiling, counter, desks and notices, the fittings on the walls...) was made for this game. The names on them (Halo, Knuckle & Co, Port St. Garage, Sunset Boxing Club, the boxers, the magazines and the newspaper) are made up. The photographs in the adverts and magazines: [Poly Haven](https://polyhaven.com) (CC0).
 - Lettering: free fonts (SIL Open Font License) from Google Fonts and DSEG.
