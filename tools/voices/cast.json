@@ -1,0 +1,173 @@
+{
+ "you_m": {
+  "who": "Ace, the man",
+  "f0": [
+   85,
+   135
+  ],
+  "design": "A man in his early thirties with a low, warm, slightly rough American voice. Calm, dry-humoured, quiet intensity, close to the microphone, natural film acting",
+  "sample": "I left this town with one bag and a full tank. I told everybody I wasn't coming back. Funny how that works out."
+ },
+ "you_f": {
+  "who": "Ace, the woman",
+  "f0": [
+   150,
+   215
+  ],
+  "design": "A woman in her early thirties with a low, slightly husky American voice. Calm, dry-humoured, quiet intensity, close to the microphone, natural film acting",
+  "sample": "I left this town with one bag and a full tank. I told everybody I wasn't coming back. Funny how that works out."
+ },
+ "dez": {
+  "who": "Dez",
+  "f0": [
+   115,
+   175
+  ],
+  "design": "A man in his mid twenties with a light, quick American tenor voice from Miami. Nervous energy, likeable, tries to joke, natural film acting",
+  "sample": "Okay, okay, listen. I know how this looks. But it was a good idea when I had it, I swear. It just got a little out of hand."
+ },
+ "lu": {
+  "who": "Mama Lu",
+  "f0": [
+   140,
+   215
+  ],
+  "design": "A woman in her sixties with a rich, warm, unhurried voice from the American South. Motherly, amused, runs a diner, natural film acting",
+  "sample": "Sit down, honey, you look like you haven't eaten in a week. I've got soup on the stove, and all the time in the world."
+ },
+ "pops": {
+  "who": "Pops",
+  "f0": [
+   90,
+   150
+  ],
+  "design": "A man in his seventies with a gravelly, weathered American voice. Gruff, dry, tender underneath, a retired mechanic, a little short of breath, natural film acting",
+  "sample": "Forty years I've been fixing engines. You know what I learned? It's never the engine. It's always the fool behind the wheel."
+ },
+ "nico": {
+  "who": "Nico, and the unknown caller",
+  "f0": [
+   75,
+   125
+  ],
+  "design": "A man in his late thirties with a very deep, low-pitched, gravelly American voice. Slow, tired and dangerous, almost a murmur, close to the microphone, natural film acting",
+  "sample": "You left me in that car. I had a long time to think about what I would say to you."
+ },
+ "wire": {
+  "who": "Wire",
+  "f0": [
+   120,
+   190
+  ],
+  "design": "A young man of twenty with a thin, fast, slightly nasal American voice. Very clever, awkward, deadpan, natural film acting",
+  "sample": "So I got into the traffic system, which took about nine minutes, and honestly, eight of those were me making a sandwich."
+ },
+ "juno": {
+  "who": "Juno",
+  "f0": [
+   150,
+   215
+  ],
+  "design": "A woman in her forties with a smoky, confident Texan voice. A pilot, relaxed, teasing, natural film acting",
+  "sample": "First rule of flying, sugar: the ground always wins. Second rule: don't ever let the ground know you're scared of it."
+ },
+ "reyes": {
+  "who": "Detective Reyes",
+  "f0": [
+   160,
+   220
+  ],
+  "design": "A woman in her late thirties with a low-pitched, calm, slightly husky American alto voice and a trace of a Latina accent. A tired, honest police detective, dry, natural film acting",
+  "sample": "I've been a cop for fifteen years. I know what a guilty man looks like, and it isn't you."
+ },
+ "vance": {
+  "who": "Detective Vance",
+  "f0": [
+   85,
+   145
+  ],
+  "design": "A heavy man in his late fifties with a low, thick, gravelly American voice from Boston. Sour, slow, sneering, a crooked detective who smokes too much, natural film acting",
+  "sample": "You know what I like about this town? Everybody's got a price. Yours is just a little sad."
+ },
+ "crane": {
+  "who": "Silas Crane",
+  "f0": [
+   80,
+   140
+  ],
+  "design": "A man in his late fifties with a smooth, polished, expensive American baritone. A politician, charming on top and ice cold beneath, natural film acting",
+  "sample": "My friends, I believe in this city. I believe in what it could be, once we have cleared away everything that it is."
+ },
+ "thug": {
+  "who": "Crane's men",
+  "f0": [
+   80,
+   160
+  ],
+  "design": "A big man in his thirties with a deep, rough, low-pitched American street voice. Mocking, unhurried, threatening, natural film acting",
+  "sample": "You lost, friend? This block belongs to Mister Crane. So does everything on it."
+ },
+ "news": {
+  "who": "Sunset FM",
+  "f0": [
+   170,
+   240
+  ],
+  "design": "A woman radio host in her thirties with a bright, polished American broadcast voice. Playful, wry, late night radio",
+  "sample": "Good evening, Sunset City, you're listening to Sunset FM. It's ninety degrees, the traffic is terrible, and we love you anyway."
+ },
+ "rufus": {
+  "who": "King Rufus",
+  "f0": [
+   70,
+   130
+  ],
+  "design": "A huge man in his forties with a very deep, rumbling, low-pitched American bass voice. Warm, slow, theatrical, amused, natural film acting",
+  "sample": "Come in, come in. A man with that kind of nerve never pays for his own drink in my house."
+ },
+ "admiral": {
+  "who": "The Admiral",
+  "f0": [
+   90,
+   160
+  ],
+  "design": "A retired navy officer in his late sixties with a clipped, upper-class British voice. Ironic, courteous, unhurried, natural film acting",
+  "sample": "One does miss the sea. One does not, however, miss the food. Do sit down, my dear fellow, and mind the upholstery."
+ },
+ "snake": {
+  "who": "Snake",
+  "f0": [
+   95,
+   170
+  ],
+  "design": "A thin young man in his twenties with a soft, raspy, whispery American voice. Unsettling, patient, natural film acting",
+  "sample": "You hear that? That's the sound of nobody coming to help you. I like that sound. I could listen to it all night."
+ },
+ "preacher": {
+  "who": "Preacher",
+  "f0": [
+   70,
+   125
+  ],
+  "design": "A man in his fifties with a slow, dry, very deep desert drawl. A Southern preacher, solemn, wry, natural film acting",
+  "sample": "The desert don't lie to you, child. It don't flatter, and it don't forgive. It just waits, and it counts."
+ },
+ "cop1": {
+  "who": "a policeman",
+  "f0": [
+   100,
+   190
+  ],
+  "design": "A policeman in his forties with a deep, firm, low-pitched American voice. Calm authority, on duty, speaking clearly",
+  "sample": "Step out of the vehicle, and keep your hands where I can see them."
+ },
+ "cop2": {
+  "who": "a policewoman",
+  "f0": [
+   170,
+   270
+  ],
+  "design": "A policewoman in her thirties with a firm, low-pitched, steady American voice. Calm authority, on duty, speaking clearly",
+  "sample": "This is the police. Stay where you are, and put your hands on your head."
+ }
+}
