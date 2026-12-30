@@ -421,11 +421,11 @@ void FSunsetPersonProxy::PreUpdate(UAnimInstance* InAnimInstance, float DeltaSec
 	if (Looker)
 	{
 		const FVector To = Facing.UnrotateVector(A->LooksAt - (Looker->GetActorLocation() + FVector(0, 0, A->EyeUp)));
-		const float Way = float(FMath::Atan2(To.Y, To.X)), Up = float(FMath::Atan2(To.Z, To.Size2D()));
-		bLook = FMath::Abs(Way) < 1.75f && To.Size2D() > 25.0;
+		const float Aside = float(FMath::Atan2(To.Y, To.X)), Up = float(FMath::Atan2(To.Z, To.Size2D()));
+		bLook = FMath::Abs(Aside) < 1.75f && To.Size2D() > 25.0;
 		if (bLook)
 		{
-			LookYaw = FMath::FInterpTo(LookYaw, FMath::Clamp(Way, -1.15f, 1.15f), Dt, LookAlpha > 0.05f ? 5.f : 1000.f);
+			LookYaw = FMath::FInterpTo(LookYaw, FMath::Clamp(Aside, -1.15f, 1.15f), Dt, LookAlpha > 0.05f ? 5.f : 1000.f);
 			LookPitch = FMath::FInterpTo(LookPitch, FMath::Clamp(Up, -0.6f, 0.5f), Dt, LookAlpha > 0.05f ? 5.f : 1000.f);
 		}
 	}

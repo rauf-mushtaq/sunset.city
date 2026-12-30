@@ -2,6 +2,7 @@
 //   1. No local, parameter or loop variable in a member function has the name of a member of its class. Unreal builds with that as an error
 //      ("declaration hides class member"), and it is the mistake most likely to slip into code that is never compiled here. (A text check, not
 //      a compiler: it reads the headers for each class's fields and the .cpp files for declarations in its member functions.)
+//      And none hides another local that is still in reach round it (an error there as well).
 //   2. The car radio's music (SunsetCityRadio.cpp is plain C++ on the audio thread) compiles against stand-in Unreal headers (unreal/Tests/cpp/stub)
 //      with warnings as errors, and its three stations play: never silent for long, never past full scale, no NaN, quiet when off.
 //      Skipped (and said so) when there is no C++ compiler.
@@ -80,6 +81,62 @@ function shadows() {
 console.log('names');
 const found = shadows();
 check('no local, parameter or loop variable in a member function hides a member of its class', found.length === 0, found.join('\n         '));
+
+// A local (or a parameter, or a variable of a for, an if or a lambda) with the name of another that is still in reach round it. The compiler Unreal
+// builds with stops there too ("declaration of 'Way' hides previous local declaration": that is how USunsetPersonAnim's head turning stopped a build).
+function hiddenLocals(s) {
+  // an equally long text with no comments and nothing inside its quotes
+  s = s.replace(/\/\/.*$/gm, m => ' '.repeat(m.length)).replace(/\/\*[\s\S]*?\*\//g, m => m.replace(/[^\n]/g, ' ')).replace(/"(?:\\.|[^"\\\n])*"/g, m => '"' + ' '.repeat(m.length - 2) + '"').replace(/'(?:\\.|[^'\\\n])'/g, m => "'" + ' '.repeat(m.length - 2) + "'");
+  const close = new Map(), stack = [];
+  for (let i = 0; i < s.length; i++) { const c = s[i]; if (c === '(' || c === '{' || c === '[') stack.push(i); else if (c === ')' || c === '}' || c === ']') { const o = stack.pop(); if (o !== undefined) close.set(o, i); } }
+  const skip = i => { while (i < s.length && /\s/.test(s[i])) i++; return i; };
+  const statementEnd = i => {          // where the statement that starts at i is over
+    i = skip(i);
+    if (s[i] === '{') return close.get(i) ?? s.length;
+    const w = /^(?:if|for|while|switch)\b\s*(?:constexpr\s*)?/.exec(s.slice(i, i + 30));
+    if (w && s[i + w[0].length] === '(') { let e = statementEnd((close.get(i + w[0].length) ?? s.length) + 1); const n = skip(e + 1); if (/^else\b/.test(s.slice(n, n + 5))) e = statementEnd(n + 4); return e; }
+    for (; i < s.length; i++) { if (s[i] === '(' || s[i] === '{' || s[i] === '[') i = close.get(i) ?? s.length; else if (s[i] === ';' || s[i] === '}') return i; }
+    return i;
+  };
+  // the brackets round each place, innermost last
+  const type = '(?:(?:static|constexpr|const)\\s+)*(?:(?:std|Sunset\\w*)::)?(?:auto|bool|char|int|int32|uint8|uint16|uint32|int64|uint64|float|double|size_t|[AUFTE][A-Z]\\w*|vector|string|array)(?:::[A-Z]\\w*)*(?:<[^<>;(){}]*(?:<[^<>;(){}]*(?:<[^<>;(){}]*>)?[^<>;(){}]*>)?[^<>;(){}]*>)?';
+  const re = new RegExp('(?<=[;{}(,]\\s*|\\)\\s*|\\belse\\s+)' + type + '(?:\\s+const)?(?:\\s*[*&]+\\s*(?:const\\s+)?|\\s+)([A-Za-z_]\\w*)\\s*(?=[=;:,)\\[{(])', 'g');
+  const at = []; { const st = []; for (let i = 0; i < s.length; i++) { if (close.has(i)) st.push(i); while (st.length && close.get(st[st.length - 1]) < i) st.pop(); at[i] = st[st.length - 1] ?? -1; } }
+  const word = i => { let e = i; while (e > 0 && /\s/.test(s[e - 1])) e--; let b = e; while (b > 0 && /\w/.test(s[b - 1])) b--; return s.slice(b, e); };
+  const decls = []; let m;
+  while ((m = re.exec(s))) {
+    const pos = m.index, name = m[1], o = at[pos]; let from = pos, to;
+    if (o < 0 || /^(?:return|delete|new|else|operator)$/.test(name)) continue;
+    const more = [];
+    if (s[o] === '{') {
+      const before = s.slice(Math.max(0, o - 160), o); if (/\b(?:struct|class|enum|union|namespace)\b[^;{}()]*$/.test(before)) continue;          // a field, or a whole file's
+      const h = pos + m[0].length; if (s[h] === '(' && /^\s*(?:const\s*)?[;{]/.test(s.slice((close.get(h) ?? h) + 1, (close.get(h) ?? h) + 20)) && /^\((?:\s*|\s*(?:const\s+)?[\w:<>]+\s*[&*]*\s+\w+.*)\)/.test(s.slice(h, (close.get(h) ?? h) + 1)) && s.slice((close.get(h) ?? h) + 1).trimStart()[0] === '{') continue;          // a function
+      to = close.get(o);
+      // and those after it: float A = 1, B = 2;
+      for (let i = h; i < to && s[i] !== ';'; i++) { if (s[i] === '(' || s[i] === '{' || s[i] === '[') i = close.get(i) ?? to; else if (s[i] === ',') { const q = /^,\s*[*&]?\s*([A-Za-z_]\w*)\s*(?=[=;,\[{(])/.exec(s.slice(i, i + 80)); if (q) more.push(q[1]); } }
+    } else if (s[o] === '(') {
+      const k = word(o), end = close.get(o);
+      if (/^(?:for|if|while|switch)$/.test(k)) to = statementEnd(end + 1);
+      else {          // a function's or a lambda's parameter: as far as its body goes
+        const q = /^\s*(?:const|mutable|override|final|noexcept|->\s*[\w:<>*&]+|:\s*[^{;]*(?:\{[^{}]*\}[^{;]*)*)*\s*\{/.exec(s.slice(end + 1, end + 600)); if (!q) continue;
+        to = close.get(end + q[0].length);
+      }
+      if (/^(?:for|if|while|switch)$/.test(k)) for (let i = pos + m[0].length; i < end && s[i] !== ';'; i++) { if (s[i] === '(' || s[i] === '{' || s[i] === '[') i = close.get(i) ?? end; else if (s[i] === ',') { const q = /^,\s*[*&]?\s*([A-Za-z_]\w*)\s*(?=[=;,\[{(])/.exec(s.slice(i, i + 80)); if (q) more.push(q[1]); } }
+    } else continue;
+    for (const n of [name, ...more]) decls.push({ n, from, to, o });
+  }
+  const out = [], line = i => s.slice(0, i).split('\n').length;
+  for (const a of decls) for (const b of decls) if (a.n === b.n && b.from > a.from && b.from < a.to && a.o !== b.o) out.push(`"${a.n}" of line ${line(b.from)} hides that of line ${line(a.from)}`);
+  return [...new Set(out)];
+}
+{
+  const ok = 'void F(int32 A) { float B = 1.f, C = 2.f; for (int32 I = 0; I < 3; I++) { const float D = C; } for (int32 I = 0; I < 3; I++) Use(I); { FVector E(0, 0, 0); } FVector E; auto L = [&](float X) { return X; }; float X = 1.f; }\nvoid G(int32 A) { float B; if (const AActor* It = Get()) { It->Go(); } const AActor* It = nullptr; }';
+  const bad = ['void F() { float Way = 1.f; if (Way) { const float Way = 2.f; } }', 'void F(int32 A) { for (int32 I = 0; I < 2; I++) { const bool A = true; } }', 'void F() { float P = 0.f; if (P) { const float Q = 1.f, P = 2.f; } }', 'void F() { int32 I = 0; for (int32 I = 0; I < 2; I++) Go(); }', 'void F() { float X = 1.f; auto L = [&](float X) { return X; }; }', 'void F() { const AActor* It = G(); if (AActor* It = H()) { It->Go(); } }'];
+  check('(the check for hidden locals finds them, and only them)', hiddenLocals(ok).length === 0 && bad.every(b => hiddenLocals(b).length === 1), JSON.stringify([hiddenLocals(ok), ...bad.map(hiddenLocals)]));
+  const all = [];
+  for (const d of ['Public', 'Private']) for (const f of fs.readdirSync(path.join(src, d))) if (/\.(h|cpp)$/.test(f) && !/InteriorData|AreaData/.test(f)) for (const h of hiddenLocals(fs.readFileSync(path.join(src, d, f), 'utf8'))) all.push(`${f}: ${h}`);
+  check('no local, parameter or loop variable hides another one round it', all.length === 0, all.join('\n         '));
+}
 
 // 3. Each .cpp includes the header of every Unreal class it uses whole (calls through, casts to, spawns, iterates). Unreal compiles a changed file on
 //    its own, so a class that only a forward declaration ("class ACharacter;") names is an error there, even if it built before inside a unity file
