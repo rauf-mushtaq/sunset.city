@@ -1106,7 +1106,8 @@ namespace SunsetMoves
 	inline FFingers FingersFor(const std::string& Name, int Side)
 	{
 		const auto Has = [&Name](const char* Part) { return Name.find(Part) != std::string::npos; };
-		if (Has("Fists") || Has("Punch") || Has("Kick")) return HandOf(EHand::Fist);
+		if (Has("Fists") || Has("Punch") || Has("Kick") || Has("Swing_") || Has("Boot_") || Has("Block_") || Has("Dodge_")) return HandOf(EHand::Fist);
+		if (Has("Fall_") || Has("Rise_") || Has("Cower_") || Has("Die")) return HandOf(EHand::Rest);
 		if (Has("Knife") || Has("Stab")) return HandOf(Side ? EHand::Handle : EHand::Rest);
 		if (Has("HostageHands")) return HandOf(EHand::Round);
 		if (Has("Hostage")) return HandOf(Side ? EHand::Trigger : EHand::Fist);

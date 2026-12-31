@@ -17,6 +17,7 @@
 
 class USkeletalMesh;
 class USkeletalMeshComponent;
+struct FReferenceSkeleton;
 
 // The moves read from the plugin's Moves folder, and the skeleton they were last fitted to.
 struct FSunsetMoveBook
@@ -68,6 +69,43 @@ struct FSunsetActingPose
 	void TurnHead(const SunsetMoves::FRig& Rig, SunsetMoves::FPose& Posed, std::vector<SunsetMoves::FXf>& Base) const;
 };
 
+// A move of the whole body that the game follows step by step: a fall, lying there, getting up, a block, a punch with a step in it, a jump. The director
+// says what, and how far it is; it takes the person along the move's path. The pose goes over into it, and out of it again, from wherever the body is.
+struct FSunsetWhole
+{
+	TSharedPtr<const SunsetMoves::FMove> Doing;          // (none: their own standing and walking)
+	float DoingAt = 0.f, DoingRate = 1.f;                  // (seconds into it, and how fast it goes)
+	float DoingOver = 0.2f, DoingBack = 0.25f;             // (how long the body takes to go over into it, and out of it at its end)
+	bool bDoingStays = false;                              // (its last frame is kept until something else is asked for: lying there)
+	bool bDoingArms = true;                                // (the arms go with it, and a weapon's hold lets go meanwhile; not for a jump)
+	int32 Asked = 0;                                       // (goes up with each change)
+	TArray<FTransform> ComeFrom;                           // where the body is at the change (each bone in the mesh's space), if this did not put it there: limp on the road
+
+	void Do(const TSharedPtr<const SunsetMoves::FMove>& Move, float Over = 0.2f, float At = 0.f, float Rate = 1.f, bool bStay = false, float Back = 0.25f, bool bArms = true);
+	void Undo(float Over = 0.25f);
+	bool Does() const { return Doing.IsValid(); }
+	bool Does(const TCHAR* Group) const;                   // (a move of that kind: Fall, Rise, Guard...)
+	float DoingLeft() const { return Doing.IsValid() ? FMath::Max(0.f, float(Doing->Length()) - DoingAt) / FMath::Max(0.05f, DoingRate) : 0.f; }
+	// On by Dt seconds, and over when it is over. How far the hips have gone meanwhile, in the world, for someone facing Yaw with legs Leg cm long.
+	FVector StepOn(float Dt, float Yaw, double Leg);
+};
+
+// ... and the pose of it: the proxy's half.
+struct FSunsetWholePose
+{
+	TSharedPtr<const SunsetMoves::FMove> Now;
+	float At = 0.f, Over = 0.f, Since = 0.f;
+	float Arms = 0.f;                                      // (0 to 1: how far it has the arms, and a weapon's hold lets them)
+	bool bArms = true, bChanged = false;
+	int32 Seen = 0;
+	TArray<FTransform> From;
+	SunsetMoves::FEase Ease;
+
+	void Update(FSunsetWhole& Of, float Dt);          // (on the game's own thread)
+	void Put(const SunsetMoves::FRig& Rig, const FReferenceSkeleton& RefSkel, SunsetMoves::FPose& Posed, std::vector<SunsetMoves::FXf>& Base);
+	bool IsBusy() const { return Now.IsValid() || bChanged || Ease.bOn || Arms > 0.f; }
+};
+
 // A shot or a flinch: put on over whatever the body does at the moment, and gone again; several can be on at once.
 struct FSunsetJolt
 {
@@ -107,10 +145,11 @@ struct FSunsetBodyProxy : public FAnimInstanceProxy
 	float SlidBack = 0.f;                                 // (cm: how far back the left hand has pulled the pump)
 	float SwayPitch = 0.f, SwayYaw = 0.f, SwayClock = 0.f;          // (nobody holds a gun quite still)
 	FSunsetActingPose Acting;          // (in a conversation)
+	FSunsetWholePose Whole;            // (falling, getting up, fighting)
 };
 
 UCLASS(Transient, NotBlueprintable)
-class USunsetBodyAnim : public UAnimInstance, public FSunsetActing
+class USunsetBodyAnim : public UAnimInstance, public FSunsetActing, public FSunsetWhole
 {
 	GENERATED_BODY()
 
@@ -145,7 +184,8 @@ public:
 	bool bSprintShown = false;                            // (nor the sprint)
 	bool bActing = false;                                 // (nor what they do in a conversation)
 	bool bJolting = false;                                // (nor a shot or a flinch)
-	bool IsBusy() const { return bMoving || bHoldShown || bSprintShown || bActing || bLooks || bJolting; }
+	bool bWholeShown = false;                             // (nor a fall, a blow, a jump)
+	bool IsBusy() const { return bMoving || bHoldShown || bSprintShown || bActing || bLooks || bJolting || bWholeShown || Does(); }
 
 	// (handed to the proxy)
 	TSharedPtr<const SunsetMoves::FMove> PendingMove, PendingJolt;
@@ -187,12 +227,13 @@ struct FSunsetPersonProxy : public FAnimInstanceProxy
 	float Speed = 0.f, LegsYaw = 0.f, WalkShare = 0.f, RunShare = 0.f, SprintShare = 0.f;
 	float HoldAlpha = 0.f, AimAlpha = 0.f, RaiseAlpha = 0.f, Pitch = 0.f, Yaw = 0.f, Kick = 0.f;
 	FSunsetActingPose Acting;          // (the head turned to someone; gestures)
+	FSunsetWholePose Whole;            // (falling, getting up, fighting)
 };
 
 // The animation of a person the game puts out, on any body Sunset City's moves fit (City Sample's people): all its own, from the Moves
 // folder, with no animation blueprint and nothing of Lyra's.
 UCLASS(Transient, NotBlueprintable)
-class USunsetPersonAnim : public UAnimInstance, public FSunsetActing
+class USunsetPersonAnim : public UAnimInstance, public FSunsetActing, public FSunsetWhole
 {
 	GENERATED_BODY()
 

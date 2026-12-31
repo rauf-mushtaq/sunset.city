@@ -165,6 +165,96 @@ void FSunsetActingPose::TurnHead(const SunsetMoves::FRig& Rig, SunsetMoves::FPos
 
 // ------------------------------------------------------------------------------------------------------------------------ the game thread
 
+// ------------------------------------------------------------------------------------------------------------------------ the whole body
+
+void FSunsetWhole::Do(const TSharedPtr<const SunsetMoves::FMove>& Move, float InOver, float InAt, float Rate, bool bStay, float Back, bool bWithArms)
+{
+	if (!Move.IsValid() || Move->Frames.empty()) return;
+	Doing = Move;
+	DoingAt = FMath::Clamp(InAt, 0.f, float(Move->Length()));
+	DoingRate = FMath::Clamp(Rate, 0.05f, 4.f);
+	DoingOver = InOver;
+	DoingBack = Back;
+	bDoingStays = bStay;
+	bDoingArms = bWithArms;
+	++Asked;
+}
+
+void FSunsetWhole::Undo(float InOver)
+{
+	if (!Doing.IsValid()) return;
+	Doing.Reset();
+	DoingAt = 0.f;
+	DoingOver = InOver;
+	++Asked;
+}
+
+bool FSunsetWhole::Does(const TCHAR* Group) const
+{
+	if (!Doing.IsValid()) return false;
+	const FString Name = UTF8_TO_TCHAR(Doing->Name.c_str());
+	return Name.StartsWith(Group) && Name.Mid(FCString::Strlen(Group)).StartsWith(TEXT("_"));
+}
+
+FVector FSunsetWhole::StepOn(float Dt, float Yaw, double Leg)
+{
+	if (!Doing.IsValid() || Dt <= 0.f) return FVector::ZeroVector;
+	const float Long = float(Doing->Length()), Was = DoingAt;
+	DoingAt += Dt * DoingRate;
+	if (Doing->bLoop)
+	{
+		if (Long > 0.f) DoingAt = FMath::Fmod(DoingAt, Long);
+		return FVector::ZeroVector;
+	}
+	const SunsetMoves::FVec Gone = SunsetMoves::PathAt(*Doing, double(FMath::Min(DoingAt, Long))) - SunsetMoves::PathAt(*Doing, double(FMath::Min(Was, Long)));
+	if (DoingAt >= Long)
+	{
+		DoingAt = Long;
+		if (!bDoingStays) Undo(DoingBack);
+	}
+	return FRotator(0.0, double(Yaw), 0.0).RotateVector(FVector(Gone.X * Leg, Gone.Y * Leg, 0.0));
+}
+
+void FSunsetWholePose::Update(FSunsetWhole& Of, float Dt)
+{
+	Since += Dt;
+	if (Of.Asked != Seen)
+	{
+		Seen = Of.Asked;
+		bChanged = true;
+		Over = Of.DoingOver;
+		From = MoveTemp(Of.ComeFrom);
+		Of.ComeFrom.Reset();
+	}
+	Now = Of.Doing;
+	At = Of.DoingAt;
+	bArms = Of.bDoingArms;
+	Arms = FMath::FInterpConstantTo(Arms, Now.IsValid() && bArms ? 1.f : 0.f, Dt, Now.IsValid() ? 7.f : 4.f);
+}
+
+void FSunsetWholePose::Put(const SunsetMoves::FRig& Rig, const FReferenceSkeleton& RefSkel, SunsetMoves::FPose& Posed, std::vector<SunsetMoves::FXf>& Base)
+{
+	if (Now.IsValid())
+	{
+		const double Long = Now->Length();
+		const SunsetMoves::FFrame F = Now->bLoop && Long > 0.0 ? SunsetMoves::SampleRound(*Now, double(At) / Long) : SunsetMoves::Sample(*Now, double(At));
+		Posed.From(Rig, Base);
+		SunsetMoves::Apply(Rig, Posed, F, SunsetMoves::EMode::Full);
+		Base = Posed.Local;
+	}
+	if (bChanged)
+	{
+		if (From.Num() == RefSkel.GetNum()) SunsetBody::Locals(RefSkel, From, Ease.Last);
+		From.Reset();
+		Ease.Begin(Rig, Base, double(Over));
+		bChanged = false;
+	}
+	Ease.Go(Rig, Base, double(Since));
+	Since = 0.f;
+}
+
+// ------------------------------------------------------------------------------------------------------------------------ the player
+
 void USunsetBodyAnim::NativeInitializeAnimation()
 {
 	Super::NativeInitializeAnimation();
@@ -336,6 +426,21 @@ void FSunsetBodyProxy::PreUpdate(UAnimInstance* InAnimInstance, float DeltaSecon
 	// in a conversation
 	Acting.Update(*A, A->GetOwningActor(), FMath::Min(DeltaSeconds, 0.1f));
 	A->bActing = Acting.IsBusy();
+
+	// a fall, getting up, a blow (a punch or a reload that was going on gives way to it)
+	Whole.Update(*A, FMath::Min(DeltaSeconds, 0.1f));
+	A->bWholeShown = Whole.IsBusy();
+	if (Whole.bChanged && Whole.Now.IsValid() && Whole.bArms && PlayingMove.IsValid())
+	{
+		FadingMove = PlayingMove;
+		OldTime = MoveTime;
+		OldSpeed = MoveSpeed;
+		OldWeight = MoveWeight();
+		bFadingUnder = bPlayingUnder;
+		PlayingMove.Reset();
+		A->bMoving = A->bWholeBody = A->bUnderHold = false;
+		A->MoveLeft = 0.f;
+	}
 }
 
 float FSunsetBodyProxy::MoveWeight() const
@@ -429,6 +534,10 @@ bool FSunsetBodyProxy::Evaluate(FPoseContext& Output)
 			SunsetMoves::Blend(Base, Posed.Local, double(FMath::SmoothStep(0.f, 1.f, SprintAlpha)), Mask);
 		}
 
+		// a fall, lying there, getting up, a blow with a step in it; and back from it
+		Whole.Put(R, RefSkel, Posed, Base);
+		const float Own = 1.f - FMath::SmoothStep(0.f, 1.f, Whole.Arms);          // (how much of the arms a weapon's hold still has)
+
 		// a jump, under the weapon's hold
 		if (FadingMove.IsValid() && bFadingUnder) Layer(SunsetMoves::Sample(*FadingMove, double(OldTime)), FadingMove->Mode, TurnedBy(*FadingMove), OldWeight);
 		if (PlayingMove.IsValid() && bPlayingUnder) Layer(SunsetMoves::Sample(*PlayingMove, double(MoveTime)), PlayingMove->Mode, TurnedBy(*PlayingMove), MoveWeight());
@@ -468,8 +577,8 @@ bool FSunsetBodyProxy::Evaluate(FPoseContext& Output)
 			AimHow.Yaw = double(Yaw) * H.Aim + double(SwayYaw);
 			Layer(AimedFrame, SunsetMoves::EMode::Hold, AimHow, HoldShare * AimAlpha);
 		};
-		if (OldHold.IsValid()) HoldWeapon(*OldHold, OldHoldAlpha);
-		if (HoldMove.IsValid()) HoldWeapon(*HoldMove, HoldAlpha);
+		if (OldHold.IsValid()) HoldWeapon(*OldHold, OldHoldAlpha * Own);
+		if (HoldMove.IsValid()) HoldWeapon(*HoldMove, HoldAlpha * Own);
 
 		// the kick of a shot: the muzzle up, the arm and the chest a little with it (a third of it, where the shot has a move of its own)
 		if (Kick > 0.01f)
@@ -514,7 +623,7 @@ bool FSunsetBodyProxy::Evaluate(FPoseContext& Output)
 			return M.IsValid() && !bUnder && M->Name.compare(0, 4, "Butt") != 0;
 		};
 		const float MoveBusy = FMath::Clamp(FMath::Max(Busy(PlayingMove, bPlayingUnder) ? Shown : 0.f, Busy(FadingMove, bFadingUnder) ? OldShown : 0.f), 0.f, 1.f);
-		float Support = HoldMove.IsValid() ? HoldAlpha * (HoldMove->Ready == SunsetMoves::EReady::Arms ? 1.f : AimAlpha) * (1.f - MoveBusy) : 0.f;
+		float Support = HoldMove.IsValid() ? HoldAlpha * Own * (HoldMove->Ready == SunsetMoves::EReady::Arms ? 1.f : AimAlpha) * (1.f - MoveBusy) : 0.f;
 		if (HoldMove.IsValid())
 		{
 			SunsetMoves::FLeft On;
@@ -565,7 +674,13 @@ bool FSunsetBodyProxy::Evaluate(FPoseContext& Output)
 					Grip.Way[5] = SunsetMoves::Unit(Grip.Way[5] + SunsetMoves::Make(-0.10 * double(Kick), 0.0, 0.24 * double(Kick)));
 				}
 				Fingers(1, Grip, HoldMove->Ready == SunsetMoves::EReady::None ? HoldAlpha * AimAlpha : HoldAlpha);
-				Fingers(0, HoldMove->Fingers[0].bAny ? HoldMove->Fingers[0] : SunsetMoves::FingersFor(HoldMove->Name, 0), HoldMove->Left.bAny ? Support : HoldAlpha * AimAlpha * (1.f - MoveBusy));
+				Fingers(0, HoldMove->Fingers[0].bAny ? HoldMove->Fingers[0] : SunsetMoves::FingersFor(HoldMove->Name, 0), HoldMove->Left.bAny ? Support : HoldAlpha * Own * AimAlpha * (1.f - MoveBusy));
+			}
+			// (fists in a fight, the hands as they are in a fall)
+			if (Whole.Now.IsValid() && Whole.Arms > 0.001f)
+			{
+				Fingers(0, SunsetMoves::FingersFor(Whole.Now->Name, 0), Whole.Arms);
+				if (HoldAlpha < 0.5f || !HoldMove.IsValid()) Fingers(1, SunsetMoves::FingersFor(Whole.Now->Name, 1), Whole.Arms);
 			}
 			MoveFingers(FadingMove, OldTime, OldShown, bFadingUnder);
 			MoveFingers(PlayingMove, MoveTime, Shown, bPlayingUnder);
@@ -669,6 +784,9 @@ void FSunsetPersonProxy::PreUpdate(UAnimInstance* InAnimInstance, float DeltaSec
 	// who they look at, what they do as they talk
 	Acting.Update(*A, A->GetOwningActor(), Dt);
 
+	// a fall, getting up, a blow
+	Whole.Update(*A, Dt);
+
 	// a move played once (a flinch)
 	if (A->PendingOnce.IsValid())
 	{
@@ -739,13 +857,24 @@ bool FSunsetPersonProxy::Evaluate(FPoseContext& Output)
 		if (Moves.Sprint.IsValid()) Layer(At(*Moves.Sprint), SunsetMoves::EMode::Full, Going, SprintShare);
 	}
 
+	// a fall, lying there, getting up, a blow with a step in it; and back from it
+	Whole.Put(R, RefSkel, Posed, Base);
+	const float Own = 1.f - FMath::SmoothStep(0.f, 1.f, Whole.Arms);          // (how much of the arms the rest still has)
+	if (Whole.Now.IsValid() && Whole.Arms > 0.001f)
+	{
+		Posed.From(R, Base);
+		SunsetMoves::PoseFingers(R, Posed, 0, SunsetMoves::FingersFor(Whole.Now->Name, 0), double(Whole.Arms));
+		if (HoldAlpha < 0.5f) SunsetMoves::PoseFingers(R, Posed, 1, SunsetMoves::FingersFor(Whole.Now->Name, 1), double(Whole.Arms));
+		Base = Posed.Local;
+	}
+
 	// hands up
-	if (Moves.Raise.IsValid()) Layer(SunsetMoves::SampleRound(*Moves.Raise, double(RaisePhase)), Moves.Raise->Mode, SunsetMoves::FHow(), RaiseAlpha);
+	if (Moves.Raise.IsValid()) Layer(SunsetMoves::SampleRound(*Moves.Raise, double(RaisePhase)), Moves.Raise->Mode, SunsetMoves::FHow(), RaiseAlpha * Own);
 
 	// a gesture, and over it the head turned to who they look at
-	if (Acting.Before.IsValid()) Layer(SunsetMoves::Sample(*Acting.Before, double(Acting.BeforeTime)), Acting.Before->Mode, SunsetMoves::FHow(), Acting.BeforeWeight * (1.f - RaiseAlpha));
-	if (Acting.Now.IsValid()) Layer(SunsetMoves::Sample(*Acting.Now, double(Acting.Time)), Acting.Now->Mode, SunsetMoves::FHow(), Acting.Weight() * (1.f - RaiseAlpha));
-	Acting.TurnHead(R, Posed, Base);
+	if (Acting.Before.IsValid()) Layer(SunsetMoves::Sample(*Acting.Before, double(Acting.BeforeTime)), Acting.Before->Mode, SunsetMoves::FHow(), Acting.BeforeWeight * (1.f - RaiseAlpha) * Own);
+	if (Acting.Now.IsValid()) Layer(SunsetMoves::Sample(*Acting.Now, double(Acting.Time)), Acting.Now->Mode, SunsetMoves::FHow(), Acting.Weight() * (1.f - RaiseAlpha) * Own);
+	if (Own > 0.5f) Acting.TurnHead(R, Posed, Base);
 
 	// the pistol: low and ready in the right hand, or aimed where they look with both
 	if (Moves.Hold.IsValid() && HoldAlpha > 0.001f && !Moves.Hold->Frames.empty())
@@ -758,14 +887,14 @@ bool FSunsetPersonProxy::Evaluate(FPoseContext& Output)
 		ReadyHow.bArmsOnly = H.Ready == SunsetMoves::EReady::Arms;
 		if (H.Ready == SunsetMoves::EReady::Turned) ReadyHow.Pitch = -0.85;
 		if (H.Ready != SunsetMoves::EReady::None)
-			Layer(H.Ready == SunsetMoves::EReady::Turned ? AimedFrame : ReadyFrame, SunsetMoves::EMode::Hold, ReadyHow, HoldAlpha * (1.f - AimAlpha));
+			Layer(H.Ready == SunsetMoves::EReady::Turned ? AimedFrame : ReadyFrame, SunsetMoves::EMode::Hold, ReadyHow, HoldAlpha * Own * (1.f - AimAlpha));
 		SunsetMoves::FHow AimHow;
 		AimHow.Pitch = double(Pitch) * H.Aim;
 		AimHow.Yaw = double(Yaw) * H.Aim;
-		Layer(AimedFrame, SunsetMoves::EMode::Hold, AimHow, HoldAlpha * AimAlpha);
+		Layer(AimedFrame, SunsetMoves::EMode::Hold, AimHow, HoldAlpha * Own * AimAlpha);
 
 		// the kick of a shot
-		if (Kick > 0.01f)
+		if (Kick > 0.01f && Own > 0.5f)
 		{
 			Posed.From(R, Base);
 			const SunsetMoves::FVec Across = SunsetMoves::Turn(SunsetMoves::AxisAngle(R.Up, double(Yaw * AimAlpha)), R.Right);
@@ -777,7 +906,7 @@ bool FSunsetPersonProxy::Evaluate(FPoseContext& Output)
 		}
 
 		// the left hand on the gun (while aimed, or all the time if both hands hold it)
-		const float Both = HoldAlpha * (H.Ready == SunsetMoves::EReady::Arms ? 1.f : AimAlpha);
+		const float Both = HoldAlpha * Own * (H.Ready == SunsetMoves::EReady::Arms ? 1.f : AimAlpha);
 		if (H.Left.bAny && Both > 0.001f)
 		{
 			Posed.From(R, Base);
