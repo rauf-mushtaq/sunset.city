@@ -88,8 +88,10 @@ function Get-Job {
 function Start-Job2([string]$Name, [string[]]$Body, [string]$Log = '') {
     $old = Get-Job
     if ($old -and $old.running) { throw ('"' + $old.name + '" is still running (dev.ps1 status, or dev.ps1 stop).') }
-    $cmd = Join-Path $Out ($Name + '.cmd')
-    $own = Join-Path $Out ($Name + '.log')
+    # (each slot has files of its own: a job that is still running reads its .cmd line by line, and must not find another one's there)
+    $mine = $Name + $(if ($Slot) { '-' + ($Slot -replace '[^A-Za-z0-9]', '') } else { '' })
+    $cmd = Join-Path $Out ($mine + '.cmd')
+    $own = Join-Path $Out ($mine + '.log')
     if (Test-Path -LiteralPath $own) { Move-Item -LiteralPath $own -Destination ($own + '.before') -Force }
     Set-Content -LiteralPath $cmd -Encoding ASCII -Value (@('@echo off') + $Body + @('echo [job ended with code %errorlevel% at %time%]'))
     $line = '/d /s /c ""' + $cmd + '" > "' + $own + '" 2>&1"'
