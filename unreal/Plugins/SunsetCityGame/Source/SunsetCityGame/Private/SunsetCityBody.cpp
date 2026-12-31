@@ -360,7 +360,7 @@ void ASunsetCityDirector::UpdateBody(float Dt)
 	const float Across = FMath::Clamp(float(FRotator::NormalizeAxis(CamRot.Yaw - C->GetActorRotation().Yaw)), -75.f, 75.f);
 	A->AimPitch = FMath::DegreesToRadians(Up);
 	A->AimYaw = FMath::DegreesToRadians(Across);
-	FaceCamera(C, bAim && !A->Does() && (!A->bWholeBody || A->bUnderHold));
+	FaceCamera(C, bAim && (!A->Does() || InJump()) && (!A->bWholeBody || A->bUnderHold));
 
 	// the feet free again when a whole-body move is over
 	if (bBodyStill && !A->bWholeBody)

@@ -26,7 +26,8 @@
 //  12. What a face does (SunsetCityFaceLogic.h: the mouth on what is said, the eyes on who is looked at) compiled and checked (unreal/Tests/cpp/face_test.cpp).
 //  13. What being hurt does to someone and what they do about it (SunsetCityHurtLogic.h: a flinch, a fall, limp; hit back, run, cower; block, dodge) compiled
 //      and checked (unreal/Tests/cpp/hurt_test.cpp).
-//  14. The game's own people (SunsetCityCast.h: who they are, what each can be, what they wear) compiled and checked against the workshop's list of them
+//  14. Jumping, falling and landing (SunsetCityJumpLogic.h: which recording, from where in it, how it ends) compiled and checked (unreal/Tests/cpp/jump_test.cpp).
+//  15. The game's own people (SunsetCityCast.h: who they are, what each can be, what they wear) compiled and checked against the workshop's list of them
 //      (unreal/Tests/cpp/cast_test.cpp).
 import fs from 'node:fs';
 import path from 'node:path';
@@ -262,6 +263,7 @@ if (cxx) {
     ['pad_test', [...loose, ...inc, cpp('pad_test.cpp'), path.join(src, 'Private/SunsetCityPadHid.cpp')], []],
     ['moves_test', [...strict, cpp('moves_test.cpp')], ['--moves', movesDir, ...moves]],
     ['hurt_test', [...strict, cpp('hurt_test.cpp')], moves],
+    ['jump_test', [...strict, cpp('jump_test.cpp')], []],
     ['cast_test', [...strict, cpp('cast_test.cpp')], [path.join(ROOT, 'unreal/tools/workshop/people.txt')]],
     ...['guns', 'places', 'steady', 'talk', 'life', 'face', 'doors', 'look'].map(n => [n + '_test', [...strict, cpp(n + '_test.cpp')], []]),
   ];
@@ -394,6 +396,7 @@ for (const [what, file, says] of [
   ['the bank account, pay checks and what places remember', 'life_test', 'money is never made or lost on its way in and out of the bank, and all of it is kept and read back as it was'],
   ['a face', 'face_test', 'the lips close for a p and round for an o, the mouth runs from sound to sound without a jump, and the eyes are on what they look at'],
   ['being hurt', 'hurt_test', 'the dead stay down and the others get up, there is a move for every jolt and fall, and people hit back, run, cower, block and dodge as they should'],
+  ['jumping and landing', 'jump_test', 'the recording that fits the feet is taken, its top is ours, its feet touch the ground when ours do, and each fall ends the way it should'],
   ['the game\'s own people', 'cast_test', 'they are the ones the workshop makes, there is somebody for every job, the same one in the same place, and nobody in two places at once'],
 ]) {
   console.log(what);

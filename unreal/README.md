@@ -154,7 +154,6 @@ Every move on you is a text file in the plugin's `Moves` folder: which way each 
 |---|---|
 | `Punch_JabGuard`, `Punch_LeadHook`, `Punch_Rising`, `Punch_Elbow`, `Punch_Combo` | A jab, a hook, an uppercut, an elbow, and several punches one after another, each of which lands. Picked among with the ones above. |
 | `Kick_High`, `Kick_Spin`, `Kick_Spartan`, `Kick_StepKnee` | A high kick, a jumping kick spinning right round, a front kick with the sole, a step in and a knee. |
-| `Leap_Up`, `Leap_Run` | Jumping: from standing, and on the run. A gun stays up while you do. |
 | `Vault_Over` | Over something low, a hand on it, or up onto it if it is wide: anything from knee to chest high with room to land beyond. |
 | `Roll_Front`, `Dive_Roll` | Away from trouble: jump while you aim (or duck) and move, and you roll; at a run, you dive into it. You are half as likely to be hit while it lasts. |
 | `Run_Shoot`, `Walk_Shoot` | The legs of someone running or walking with a gun up, turned whichever way you go: while you aim and move. |

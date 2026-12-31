@@ -24,7 +24,7 @@ def one(path):
     tris = [x for x in (got if isinstance(got, tuple) else (got,)) if isinstance(x, unreal.GeometryScriptTriangleList)][0]
     v = unreal.GeometryScript_List.convert_vector_list_to_array(points)
     t = unreal.GeometryScript_List.convert_triangle_list_to_array(tris)
-    got = unreal.GeometryScript_Bones.get_all_bones_info(d)
+    got = unreal.GeometryScript_BoneWeights.get_all_bones_info(d)
     bones = [x for x in (got if isinstance(got, tuple) else (got,)) if isinstance(x, (unreal.Array, list))][0]
     os.makedirs(OUT, exist_ok=True)
     name = path.rsplit('/', 1)[1]

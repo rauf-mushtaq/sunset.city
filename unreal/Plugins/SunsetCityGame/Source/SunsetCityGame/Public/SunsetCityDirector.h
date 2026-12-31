@@ -62,6 +62,7 @@ struct FSunsetBody;
 struct FSunsetGunModel;
 struct FSunsetSteps;
 struct FSunsetTour;
+struct FSunsetJumping;
 struct FSunsetWhole;
 struct FStreamableHandle;
 namespace SunsetHurt { struct FHit; }
@@ -415,8 +416,13 @@ private:
 	// jumping, over things, rolling and diving (SunsetCityJump.cpp)
 	void JumpKey(APlayerController* PC);
 	bool StartVault(APlayerController* PC, ACharacter* C, const FVector& Way);
+	void StartRoll(ACharacter* C, const FVector& Way, bool bDive);
+	void UpdateJump(float Dt);
+	bool ComeDown(ACharacter* C, double High, bool bRolled);
+	bool InJump() const;
 	bool PlayByName(const TCHAR* MoveName, float Rate, bool bUnder);
 	void UpdateGoing(float Dt);
+	TSharedPtr<FSunsetJumping> Jumping;
 
 	// being hurt, falling, going limp and getting up again, for you and everyone else (SunsetCityHurt.cpp)
 	FSunsetBody* BodyFor(const AActor* Who, bool bMake = false);
