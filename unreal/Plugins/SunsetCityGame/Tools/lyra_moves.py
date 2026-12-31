@@ -1,5 +1,5 @@
-"""Epic's own motion capture as Sunset City's move files: guns and hits from the free Lyra Starter Game, jumps from the free Game Animation Sample,
-and how people stand and walk from City Sample itself.
+"""Epic's own motion capture as Sunset City's move files: guns and hits from the free Lyra Starter Game, jumps and Ace's own way of standing, walking,
+running, stopping and turning from the free Game Animation Sample, and how other people stand and walk from City Sample itself.
 
 Run in the editor of the City Sample project, after the one-click script has copied the animations in (they come from your own copies, and what
 is made from them stays in this project: Saved/SunsetCity/Moves). Those people have other skeletons than the ones who move here, so an
@@ -8,13 +8,23 @@ follow (Private/SunsetCityMoves.h). The hands' own files say how the gun lies in
 
     UnrealEditor-Cmd CitySample.uproject -run=pythonscript -script="lyra_moves.py" -nullrhi [-sunset_out="<folder>"]
         [-sunset_rig="<file>|<animation>"] [-sunset_hands="<file>|<animation>|<animation>..."] [-sunset_guns="<file>|<animation>..."]
+
+And with any Python, no editor: which of a sample's animations are wanted from it (/Game/..., one a line), or copied from its Content folder into the
+project's, those that are not there yet:
+
+    python -I lyra_moves.py --list | --fetch "<sample>/Content" "<project>/Content"
 """
 import math
 import os
 import re
-import unreal
+import shutil
+import sys
+try:
+    import unreal
+except ImportError:
+    unreal = None
 
-VERSION = 4
+VERSION = 5
 HOME = '/Game/Characters/Heroes/Mannequin/Animations/'
 PARTS = ['pelvis', 'chest', 'head', 'upperarm_l', 'lowerarm_l', 'hand_l', 'upperarm_r', 'lowerarm_r', 'hand_r',
          'thigh_l', 'calf_l', 'foot_l', 'thigh_r', 'calf_r', 'foot_r']
@@ -23,7 +33,8 @@ FPS = 30.0
 
 # name, mode, the animation(s) it is made from (a hold: aimed, then ready; from HOME, or a whole path), more lines (aim: how far it turns with where the
 # camera looks), and how it is made: cut (from, to: seconds), off (it leaves the ground: heights are from where the animation has the person's own place,
-# which the game moves), way (the person is moved along with it, as it goes), fps (fewer frames for something slow)
+# which the game moves), way (the person is moved along with it, as it goes), fps (fewer frames for something slow), own (one of a person's own steps:
+# with where they get to and how they turn, frame by frame, for SunsetCityGait.h to choose from)
 WANTS = [
     ('Hold_Pistol', 'hold', ['Locomotion/Pistol/MM_Pistol_Idle_ADS', 'Locomotion/Pistol/MM_Pistol_Idle_Hipfire'], {'ready': 'arms'}),
     ('Hold_SMG', 'hold', ['Locomotion/Rifle/MM_Rifle_Idle_ADS', 'Locomotion/Rifle/MM_Rifle_Idle_Hipfire'], {'ready': 'arms'}),
@@ -100,6 +111,33 @@ for who in ('MTN', 'MTO', 'MTU'):
     for n, w in zip('ABC', ('B', 'E', 'F')):
         WANTS.append(('Walk%s_%s' % (who, n), 'full', ['%s%s_Set/%s_N_Walk_F_Var%s' % (CROWD, who, who, w)], {'loop': 1}))
 WANTS.append(('HurryMTN_A', 'full', [CROWD + 'MTN_N_WalkQuickly_F'], {'loop': 1}))
+# how you move: every start, step, turn and stop there is, on either foot
+STEPS = '/Game/Characters/UEFN_Mannequin/Animations/'
+WANTS.append(('AceStand_Loop', 'full', [STEPS + 'Idle/M_Neutral_Stand_Idle_Loop'], {'own': 1, 'loop': 1}))
+for i in range(6):
+    WANTS.append(('AceStand_%s' % 'ABCDEF'[i], 'full', [STEPS + 'Idle/M_Neutral_Stand_Idle_Break_v0%d' % (i + 1)], {'own': 1}))
+for side in 'LR':
+    for far in ('045', '090', '135', '180'):
+        WANTS.append(('AceStand_Turn%s%s' % (side, far), 'full', [STEPS + 'Idle/M_Neutral_Stand_Turn_%s_%s' % (far, side)], {'own': 1}))
+for go in ('Walk', 'Run', 'Sprint'):
+    clip = STEPS + '%s/M_Neutral_%s_' % (go, go)
+    for n, w in (('Loop', 'Loop_F'), ('LoopL', 'Loop_F_L_20'), ('LoopR', 'Loop_F_R_20')):
+        WANTS.append(('Ace%s_%s' % (go, n), 'full', [clip + w], {'own': 1, 'loop': 1}))
+    for foot in 'LR':
+        WANTS.append(('Ace%s_Start%s' % (go, foot), 'full', [clip + 'Start_F_%sfoot' % foot], {'own': 1}))
+        WANTS.append(('Ace%s_Stop%s' % (go, foot), 'full', [clip + 'Stop_F_%sfoot' % foot], {'own': 1}))
+    for side in 'LR':
+        for far in ('090', '180'):
+            WANTS.append(('Ace%s_Away%s%s' % (go, side, far), 'full', [clip + 'Reface_Start_F_%s_%s' % (side, far)], {'own': 1}))
+        for far in ('045', '090', '135', '180') if go != 'Sprint' else ('090', '180'):
+            for foot in 'LR':
+                WANTS.append(('Ace%s_Turn%s%s%s' % (go, side, far, foot), 'full', [clip + 'Turn_%s_%s_%sfoot' % (side, far, foot)], {'own': 1}))
+        if go != 'Sprint':
+            for wide in ('Small', 'Tight', 'Wide'):
+                WANTS.append(('Ace%s_Arc%s%s' % (go, wide, side), 'full', [clip + ('Arc_F_%s_%s' if go == 'Walk' else 'Arc_%s_%s') % (wide, side)], {'own': 1}))
+for a, b in (('Walk', 'Run'), ('Run', 'Walk'), ('Run', 'Sprint'), ('Sprint', 'Run'), ('Walk', 'Sprint'), ('Sprint', 'Walk')):
+    for foot in 'LR':
+        WANTS.append(('AceShift_%sTo%s%s' % (a, b, foot), 'full', [STEPS + '%s/M_Neutral_Transition_%s_to_%s_%sfoot' % (b, a, b, foot)], {'own': 1}))
 
 
 # ------------------------------------------------------------------------------------------------------------ vectors (x, y, z), turns (x, y, z, w)
@@ -134,8 +172,8 @@ def turn(q, v):
 
 # ------------------------------------------------------------------------------------------------------------ poses
 
-LIB = unreal.AnimPoseExtensions
-WORLD = unreal.AnimPoseSpaces.WORLD
+LIB = unreal.AnimPoseExtensions if unreal else None
+WORLD = unreal.AnimPoseSpaces.WORLD if unreal else None
 
 
 def place(t):
@@ -196,7 +234,12 @@ class Body:
 
     def r(self, b): return self.ref[b][0]
 
-    def out(self, v): return (dot(v, self.fwd), dot(v, self.right), dot(v, self.up))
+    def out(self, v, yaw=0.0):
+        x, y, z = dot(v, self.fwd), dot(v, self.right), dot(v, self.up)
+        if yaw:          # (as seen by somebody turned this far to the right)
+            c, s = math.cos(yaw), math.sin(yaw)
+            x, y = x * c + y * s, y * c - x * s
+        return (x, y, z)
 
     def frame(self, pose):
         now = dict((b, place(LIB.get_bone_pose(pose, b, WORLD))) for b in self.need)
@@ -229,7 +272,9 @@ class Body:
                 collar += list(self.out(sub(w, unit(sub(self.r('upperarm_' + s), self.r('clavicle_' + s))))))
             else:
                 collar += [0.0, 0.0, 0.0]
-        return {'now': now, 'ways': ways, 'lift': low / self.leg, 'collar': collar, 'root': at('root') if 'root' in now else (0.0, 0.0, 0.0)}
+        f = turn(since('root'), self.fwd) if 'root' in now else self.fwd
+        return {'now': now, 'ways': ways, 'lift': low / self.leg, 'collar': collar, 'root': at('root') if 'root' in now else (0.0, 0.0, 0.0),
+                'yaw': math.atan2(dot(f, self.right), dot(f, self.fwd))}
 
     def axes(self, fr, s):
         """a hand's own directions now: its knuckles' way, its index finger's side, its palm's side"""
@@ -315,7 +360,7 @@ def rounds(frames, body, way):
 
 
 def write(folder, name, mode, frames, body, more, fps, notes):
-    lines = ['# made from Epic\'s Lyra Starter Game by lyra_moves.py: kept in this project only', 'move ' + name, 'mode ' + mode, 'fps %g' % fps]
+    lines = ['# made from Epic\'s own animations by lyra_moves.py: kept in this project only', 'move ' + name, 'mode ' + mode, 'fps %g' % fps]
     for k, v in more.items():
         lines.append('%s %s' % (k, v))
     lines += notes
@@ -324,7 +369,7 @@ def write(folder, name, mode, frames, body, more, fps, notes):
         v = [fr['lift']]
         for p in PARTS:
             for w in fr['ways'][p]:
-                v += list(body.out(w))
+                v += list(body.out(w, fr.get('turned', 0.0)))
         lines.append('f ' + numbers(v))
         lines.append('c ' + numbers(fr['collar']))
         if fr.get('hands'):
@@ -354,7 +399,7 @@ def make(folder):
             continue
         frames, notes = [], []
         more = dict(more)
-        cut, off, way, rate = more.pop('cut', None), more.pop('off', 0), more.pop('way', 0), float(more.pop('fps', FPS))
+        cut, off, way, rate, own = more.pop('cut', None), more.pop('off', 0), more.pop('way', 0), float(more.pop('fps', FPS)), more.pop('own', 0)
         if mode == 'hold':
             poses = [LIB.get_anim_pose_at_time(q, 0.0, opt) for q in seqs]
             fps = FPS
@@ -375,7 +420,24 @@ def make(folder):
         elif way == 2:          # (how far they have come, straight on)
             more['travel'] = ' '.join('%.3f' % (dot(sub(fr['root'], frames[0]['root']), body.fwd) / body.leg) for fr in frames)
         gone = sub(frames[-1]['root'], frames[0]['root'])
-        if more.get('loop'):
+        if own:
+            # where they have got to and how far they have turned, as they stood at the first frame; the body and the hips as they stand at each
+            first, at, hips, turned = frames[0], [], [], 0.0
+            rest = sub(body.r('pelvis'), body.r('root')) if 'root' in body.ref else (0.0, 0.0, 0.0)
+            rest = body.out(rest)
+            for i, fr in enumerate(frames):
+                if i:          # (never more than half a turn from one frame to the next)
+                    turned += (fr['yaw'] - frames[i - 1]['yaw'] + math.pi) % (2.0 * math.pi) - math.pi
+                fr['turned'] = fr['yaw']
+                fr['lift'] -= dot(fr['root'], body.up) / body.leg
+                x, y = body.out(sub(fr['root'], first['root']), first['yaw'])[:2]
+                at.append('%.4f %.4f %.4f' % (x / body.leg, y / body.leg, turned))
+                h = body.out(sub(fr['now']['pelvis'][0], fr['root']), fr['yaw'])
+                hips.append('%.4f %.4f' % ((h[0] - rest[0]) / body.leg, (h[1] - rest[1]) / body.leg))
+            more['root'] = ' '.join(at)
+            more['hips'] = ' '.join(hips)
+            more['stride'] = '%.4f' % (size(flat(gone, body.up)) / body.leg)
+        elif more.get('loop'):
             over = flat(gone, body.up)
             more['stride'] = '%.4f' % (size(over) / body.leg)
             if size(over) > 20.0:          # (it goes somewhere: begun as the right foot comes down, as every walk and run of the game is)
@@ -453,6 +515,26 @@ def guns(path, animations):
                 f.write('  %s at %s: %s\n' % (b, ' '.join('%.1f' % x for x in rest[0]), ' '.join('%d:%s' % (i, ','.join('%.1f' % x for x in o)) for i, o in enumerate(off) if size(o) > 0.15)))
 
 
+def fetch(source, project):
+    """Copies what is wanted and is not there yet: how many of them, how many bytes, and which the sample does not have."""
+    here = [p[len('/Game/'):] + '.uasset' for w in WANTS for p in [q if q.startswith('/') else HOME + q for q in w[2]]]
+    copied, size_, missing = 0, 0, []
+    for f in sorted(set(here)):
+        a, b = os.path.join(source, *f.split('/')), os.path.join(project, *f.split('/'))
+        if os.path.exists(b):
+            continue
+        if not os.path.exists(a):
+            missing.append(f)
+            continue
+        os.makedirs(os.path.dirname(b), exist_ok=True)
+        shutil.copyfile(a, b + '.part')
+        os.replace(b + '.part', b)
+        copied, size_ = copied + 1, size_ + os.path.getsize(b)
+    print('%d copied (%.1f MB), %d there already, %d not in it' % (copied, size_ / 1e6, len(set(here)) - copied - len(missing), len(missing)))
+    for f in missing[:12]:
+        print('  not in it: ' + f)
+
+
 def main():
     given = dict((k, v) for k, v in re.findall(r'-sunset_(\w+)="?([^"]+)"?', unreal.SystemLibrary.get_command_line()))
     folder = given.get('out') or os.path.join(unreal.Paths.convert_relative_path_to_full(unreal.Paths.project_saved_dir()), 'SunsetCity', 'Moves')
@@ -471,4 +553,9 @@ def main():
         f.write('version %d\nmoves %d\n' % (VERSION, n))
 
 
-main()
+if unreal:
+    main()
+elif sys.argv[1:2] == ['--fetch'] and len(sys.argv) == 4:
+    fetch(sys.argv[2], sys.argv[3])
+else:
+    print('\n'.join(sorted(set(p if p.startswith('/') else HOME + p for w in WANTS for p in w[2]))))
