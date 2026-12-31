@@ -14,7 +14,8 @@
 //      (hid, setupapi), and the Unreal side (SunsetCityPad.cpp, SunsetCityGameModule.cpp) compiled against stand-ins for the few Unreal headers
 //      it uses (unreal/Tests/cpp/stub); skipped, and said so, without it.
 //   5. The moves made from videos (SunsetCityMoves.h, plain C++): a made-up skeleton posed by them whatever its bones' own axes, and every move in
-//      the plugin's Moves folder read and posed (unreal/Tests/cpp/moves_test.cpp).
+//      the plugin's Moves folder read and posed; the weapons' parts (SunsetCityGunParts.h) and the left hand's way through each reload
+//      (unreal/Tests/cpp/moves_test.cpp).
 //   6. The weapons' models and skins (SunsetCityGunMesh.h) compiled and checked (unreal/Tests/cpp/guns_test.cpp).
 //   7. What a building is from its parts' names (SunsetCityPlaces.h) compiled and checked (unreal/Tests/cpp/places_test.cpp).
 //   8. A person's look kept as text, and a few words for it (SunsetCityLookText.h) compiled and checked (unreal/Tests/cpp/look_test.cpp).

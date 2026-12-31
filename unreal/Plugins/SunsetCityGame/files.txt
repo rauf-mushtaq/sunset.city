@@ -103,6 +103,9 @@ Source/SunsetCityGame/Private/SunsetCityFaceLogic.h
 Source/SunsetCityGame/Private/SunsetCityGameModule.cpp
 Source/SunsetCityGame/Private/SunsetCityGraphics.cpp
 Source/SunsetCityGame/Private/SunsetCityGunMesh.h
+Source/SunsetCityGame/Private/SunsetCityGunModel.cpp
+Source/SunsetCityGame/Private/SunsetCityGunModel.h
+Source/SunsetCityGame/Private/SunsetCityGunParts.h
 Source/SunsetCityGame/Private/SunsetCityGuns.cpp
 Source/SunsetCityGame/Private/SunsetCityHud.cpp
 Source/SunsetCityGame/Private/SunsetCityHud.h
@@ -112,12 +115,16 @@ Source/SunsetCityGame/Private/SunsetCityJump.cpp
 Source/SunsetCityGame/Private/SunsetCityLife.h
 Source/SunsetCityGame/Private/SunsetCityLookText.h
 Source/SunsetCityGame/Private/SunsetCityLyra.cpp
+Source/SunsetCityGame/Private/SunsetCityMap.cpp
+Source/SunsetCityGame/Private/SunsetCityMap.h
+Source/SunsetCityGame/Private/SunsetCityMapLogic.h
 Source/SunsetCityGame/Private/SunsetCityMoves.h
 Source/SunsetCityGame/Private/SunsetCityOfficers.cpp
 Source/SunsetCityGame/Private/SunsetCityPad.cpp
 Source/SunsetCityGame/Private/SunsetCityPad.h
 Source/SunsetCityGame/Private/SunsetCityPadHid.cpp
 Source/SunsetCityGame/Private/SunsetCityPadHid.h
+Source/SunsetCityGame/Private/SunsetCityPages.h
 Source/SunsetCityGame/Private/SunsetCityPeople.cpp
 Source/SunsetCityGame/Private/SunsetCityPeople.h
 Source/SunsetCityGame/Private/SunsetCityPlaces.h
@@ -141,3 +148,4 @@ Source/SunsetCityGame/Public/SunsetCitySubsystem.h
 Source/SunsetCityGame/Public/SunsetCitySynth.h
 Source/SunsetCityGame/SunsetCityGame.Build.cs
 SunsetCityGame.uplugin
+Tools/lyra_moves.py

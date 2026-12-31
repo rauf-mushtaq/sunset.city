@@ -4,6 +4,7 @@
 //
 //   moves_test                          the tests
 //   moves_test --preview MOVE OUT.csv   the made-up skeleton posed as MOVE (a move file), frame by frame: where its joints are (to draw)
+#include "../../Plugins/SunsetCityGame/Source/SunsetCityGame/Private/SunsetCityGunParts.h"
 #include "../../Plugins/SunsetCityGame/Source/SunsetCityGame/Private/SunsetCityMoves.h"
 
 #include <cstdio>
@@ -73,7 +74,7 @@ static FBody MakeBody()
 	{
 		const double Y = S ? 1.0 : -1.0;
 		const std::string E = S ? "_r" : "_l";
-		auto N = [&](const char* Base) { static std::string Keep[64]; static int K = 0; Keep[K] = std::string(Base) + E; return Keep[K++].c_str(); };
+		auto N = [&](const char* Base) { static std::string Keep[64]; static int K = 0; std::string& Here = Keep[K++ % 64]; Here = std::string(Base) + E; return Here.c_str(); };
 		const char* Clav = N("clavicle"); const char* Up = N("upperarm"); const char* Lo = N("lowerarm"); const char* Ha = N("hand");
 		B.Add(Clav, "spine_05", 2, Y * 3, 149);
 		B.Add(Up, Clav, 0, Y * 17, 147);
@@ -491,6 +492,79 @@ static void Posing()
 
 // ------------------------------------------------------------------------------------------------------------------------ the game's moves
 
+// The weapons in their parts, and the left hand's way through a reload (SunsetCityGunParts.h).
+static void Weapons()
+{
+	using namespace SunsetGunParts;
+	std::printf("the weapons' parts\n");
+	const FBody B = MakeBody();
+	for (int W = 1; W <= NumKits; ++W)
+	{
+		const FKit& K = *KitOf(W);
+		const std::string N = std::string(K.Name) + ": ";
+		FMove Hold;
+		Fit(Hold, K, true);
+		bool bParts = K.NumParts > 0;
+		for (int I = 0; I < K.NumParts; ++I) bParts = bParts && std::string(K.Parts[I].Mesh).compare(0, 6, "SCM_g_") == 0;
+		Check((N + "has its parts, a barrel with its top square to it, and closed fingers").c_str(), bParts && std::fabs(Length(Hold.GunBarrel) - 1.0) < 1e-6 && std::fabs(Dot(Hold.GunBarrel, Hold.GunTop)) < 1e-6 && Hold.Fingers[1].bAny);
+		if (!K.Reload) continue;
+
+		// the hand goes from place to place without a jump, the slide and the rest never further than they go, and the magazine is somewhere
+		FLeft Was, Now;
+		double WasSure = 0.0, Sure = 0.0, Jump = 0.0, Most = 0.0, BodyWas = 1.0;
+		bool bWas = false, bRange = true, bFalls = true, bOne = true;
+		for (int I = 0; I <= 1000; ++I)
+		{
+			const double S = I / 1000.0;
+			const bool bOn = ReloadHand(K, S, Now, Sure);
+			if (bOn && bWas) Jump = std::fmax(Jump, Length(Now.Spot - Was.Spot));
+			if (I) Most = std::fmax(Most, std::fabs(Sure - WasSure));
+			bRange = bRange && Sure >= 0.0 && Sure <= 1.0;
+			bWas = bOn; Was = Now; WasSure = Sure;
+			const double Bs = BodyShare(K, S);
+			bFalls = bFalls && Bs <= BodyWas + 1e-9 && Bs >= -1e-9;
+			BodyWas = Bs;
+			for (int Loaded = 0; Loaded < 2; ++Loaded)
+			{
+				const FLook L = LookOf(W, 100.0, S, Loaded);
+				bRange = bRange && L.Back >= 0.0 && L.Back <= 1.0 && L.Handle >= 0.0 && L.Handle <= 1.0;
+				bOne = bOne && !(L.bMag && L.bMagInHand && W != 4 && Loaded == 0);
+			}
+		}
+		Check((N + "the left hand goes through the reload without a jump").c_str(), Jump < 1.2 && Most < 0.06 && bRange, std::to_string(Jump) + " cm, " + std::to_string(Most));
+		Check((N + "the reload lets go of the body once, and there is never a magazine in the gun and the same one in the hand").c_str(), bFalls && bOne);
+		const FLook End = LookOf(W, 100.0, 1.0, 1);
+		Check((N + "at the end it is closed, loaded and nothing is left in the hand").c_str(), End.Back < 1e-6 && End.Handle < 1e-6 && End.bMag && !End.bMagInHand && !End.bShellInHand);
+
+		// a magazine in the left hand is where the gun wants it when the hand puts it in
+		if (W == 3) continue;
+		FRig R;
+		std::string Why;
+		const std::vector<FXf> Local = B.Ref(7);
+		if (!R.Build(B.Names, B.Parents, Local, Why)) { Check((N + "the made-up skeleton").c_str(), false, Why); continue; }
+		FPose P;
+		P.From(R, Local);
+		FLeft On;
+		ReloadHand(K, K.In, On, Sure);
+		FVec O, X, Y, Z;
+		if (!GunNow(R, P, O, X, Y, Z, &Hold) || !ReachLeftHand(R, P, On.Spot, On.Knuckles, On.Side, &Hold)) { Check((N + "the left hand reaches the gun").c_str(), false); continue; }
+		FVec Barrel, Top, At;
+		GunInLeft(On, PalmOf(R, 0), Barrel, Top, At);
+		const FVec H = P.At(R.Bone[HandL]);
+		const FVec Kn = Unit((P.At(R.IndexBone[0]) + P.At(R.PinkyBone[0])) * 0.5 - H);
+		const FVec Sd = Unit(Flat(P.At(R.IndexBone[0]) - P.At(R.PinkyBone[0]), Kn)), Nn = Cross(Sd, Kn);
+		const FVec X2 = Kn * Barrel.X + Sd * Barrel.Y + Nn * Barrel.Z, Z2 = Kn * Top.X + Sd * Top.Y + Nn * Top.Z;
+		Check((N + "what it carries points as the gun does where it goes in").c_str(), Degrees(X, X2) < 6.0 && Degrees(Z, Z2) < 6.0, std::to_string(Degrees(X, X2)) + ", " + std::to_string(Degrees(Z, Z2)));
+	}
+	// a shot: back at once, home again before the next one, and the pump only after the shot
+	double Back = 0.0;
+	for (int I = 0; I < 40; ++I) Back = std::fmax(Back, LookOf(2, I * 0.003, -1.0, 9).Back);
+	Check("a bolt goes all the way back and is home before the next shot", Back > 0.99 && LookOf(2, 0.0955, -1.0, 9).Back < 1e-6 && LookOf(1, 0.0955, -1.0, 9).Back < 1e-6);
+	Check("an empty pistol stays open, a loaded one does not", LookOf(1, 5.0, -1.0, 0).Back > 0.99 && LookOf(1, 5.0, -1.0, 3).Back < 1e-6);
+	Check("the pump is worked after the shot", LookOf(3, 0.1, -1.0, 3).Back < 1e-6 && LookOf(3, 0.35, -1.0, 3).Back > 0.99 && LookOf(3, 0.6, -1.0, 3).Back < 1e-6);
+	Check("a launcher shows its rocket only when it is loaded", LookOf(4, 9.0, -1.0, 1).bMag && !LookOf(4, 9.0, -1.0, 0).bMag);
+}
+
 static std::string ReadFile(const std::string& Path)
 {
 	std::ifstream In(Path, std::ios::binary);
@@ -672,6 +746,7 @@ int main(int Argc, char** Argv)
 	Arithmetic();
 	Reading();
 	Posing();
+	Weapons();
 	if (Argc > 2 && std::string(Argv[1]) == "--moves") Shipped(Argv[2], std::vector<std::string>(Argv + 3, Argv + Argc));
 	std::printf(Failed ? "%d FAILED\n" : "all passed\n", Failed);
 	return Failed ? 1 : 0;
