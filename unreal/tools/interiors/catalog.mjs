@@ -27,7 +27,16 @@ const m = (id, res = '1k', extra = {}) => ({ id, res, ...extra });
 const own = (id, extra = {}) => ({ id: 'sc_' + id, res: 'own', ...extra });
 const OWN = JSON.parse(fs.readFileSync(path.join(here, 'own.json'), 'utf8'));          // { base: where they are, files: { path: [bytes, md5] } }
 
+// models the game itself asks for, whatever the rooms use
+export const ALWAYS = Object.freeze(['g_pistol_body', 'g_pistol_slide', 'g_pistol_mag', 'g_smg_body', 'g_smg_mag', 'g_smg_bolt', 'g_smg_handle', 'g_shotgun_body',
+  'g_shotgun_pump', 'g_shell_shell', 'g_case_case', 'g_rocket_body', 'g_rocket_rocket', 'g_knife_body', 'g_grenade_body', 'g_grenade_pin']);
+
 export const MODELS = {
+  // the weapons, in the parts that move (SunsetCityGunParts.h says where each goes); a spent case, a shell
+  g_pistol_body: own('g_pistol_body'), g_pistol_slide: own('g_pistol_slide'), g_pistol_mag: own('g_pistol_mag'), g_smg_body: own('g_smg_body'), g_smg_mag: own('g_smg_mag'), g_smg_bolt: own('g_smg_bolt'),
+  g_smg_handle: own('g_smg_handle'), g_shotgun_body: own('g_shotgun_body'), g_shotgun_pump: own('g_shotgun_pump'), g_shell_shell: own('g_shell_shell'), g_case_case: own('g_case_case'),
+  g_rocket_body: own('g_rocket_body'), g_rocket_rocket: own('g_rocket_rocket'), g_knife_body: own('g_knife_body'), g_grenade_body: own('g_grenade_body'), g_grenade_pin: own('g_grenade_pin'),
+
   // the bank: a banking hall of 1924 in cream and green marble and bronze, and what is in it
   bfloor: own('bfloor'), bwall_front: own('bwall_front'), bwall_left: own('bwall_left'), bwall_right: own('bwall_right'),
   bwall_back: own('bwall_back'), bcornice: own('bcornice'), bcolumn: own('bcolumn'), bcoffer_a: own('bcoffer_a'), bcoffer_b: own('bcoffer_b'),

@@ -12,7 +12,7 @@
 import fs from 'fs';
 import path from 'path';
 import { fileURLToPath } from 'url';
-import { MODELS, SURFACES, MARKS, surfaceMaps, surfaceTone, PLUGIN, catalogJson } from './catalog.mjs';
+import { ALWAYS, MODELS, SURFACES, MARKS, surfaceMaps, surfaceTone, PLUGIN, catalogJson } from './catalog.mjs';
 import { commonRoot, fileUrl } from './preview.mjs';
 import { designMore, designFronts } from './rooms2.mjs';
 
@@ -963,6 +963,7 @@ export const fronts = () => designFronts();
 export function interiorsJson(rooms) {
   const used = new Set();
   for (const R of rooms) for (const p of [...R.props, ...(R.bobs || []).map(b => ({ key: b.prop }))]) if (p.key) used.add(p.key);          // (a town's own parts have no model of their own)
+  for (const k of ALWAYS) used.add(k);
   const cat = catalogJson().models;
   const models = {};
   for (const k of [...used].sort()) models[k] = cat[k];

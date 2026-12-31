@@ -1,5 +1,101 @@
 {
  "models": {
+  "g_pistol_body": {
+   "id": "sc_g_pistol_body",
+   "drop": [
+    "glass"
+   ]
+  },
+  "g_pistol_slide": {
+   "id": "sc_g_pistol_slide",
+   "drop": [
+    "glass"
+   ]
+  },
+  "g_pistol_mag": {
+   "id": "sc_g_pistol_mag",
+   "drop": [
+    "glass"
+   ]
+  },
+  "g_smg_body": {
+   "id": "sc_g_smg_body",
+   "drop": [
+    "glass"
+   ]
+  },
+  "g_smg_mag": {
+   "id": "sc_g_smg_mag",
+   "drop": [
+    "glass"
+   ]
+  },
+  "g_smg_bolt": {
+   "id": "sc_g_smg_bolt",
+   "drop": [
+    "glass"
+   ]
+  },
+  "g_smg_handle": {
+   "id": "sc_g_smg_handle",
+   "drop": [
+    "glass"
+   ]
+  },
+  "g_shotgun_body": {
+   "id": "sc_g_shotgun_body",
+   "drop": [
+    "glass"
+   ]
+  },
+  "g_shotgun_pump": {
+   "id": "sc_g_shotgun_pump",
+   "drop": [
+    "glass"
+   ]
+  },
+  "g_shell_shell": {
+   "id": "sc_g_shell_shell",
+   "drop": [
+    "glass"
+   ]
+  },
+  "g_case_case": {
+   "id": "sc_g_case_case",
+   "drop": [
+    "glass"
+   ]
+  },
+  "g_rocket_body": {
+   "id": "sc_g_rocket_body",
+   "drop": [
+    "glass"
+   ]
+  },
+  "g_rocket_rocket": {
+   "id": "sc_g_rocket_rocket",
+   "drop": [
+    "glass"
+   ]
+  },
+  "g_knife_body": {
+   "id": "sc_g_knife_body",
+   "drop": [
+    "glass"
+   ]
+  },
+  "g_grenade_body": {
+   "id": "sc_g_grenade_body",
+   "drop": [
+    "glass"
+   ]
+  },
+  "g_grenade_pin": {
+   "id": "sc_g_grenade_pin",
+   "drop": [
+    "glass"
+   ]
+  },
   "bfloor": {
    "id": "sc_bfloor",
    "drop": [

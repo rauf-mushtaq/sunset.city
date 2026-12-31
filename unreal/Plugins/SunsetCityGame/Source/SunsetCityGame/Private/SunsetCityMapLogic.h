@@ -338,7 +338,7 @@ namespace SunsetMap
 	{
 		int W = 0, H = 0;
 		std::vector<float> V;
-		FMask(int w, int h) : W(w), H(h), V(size_t(w) * size_t(h), 0.f) {}
+		FMask(int InW, int InH) : W(InW), H(InH), V(size_t(InW) * size_t(InH), 0.f) {}
 		// A filled shape (its points in pixels), each pixel by how much of it is covered.
 		void Fill(const std::vector<FXy>& P)
 		{

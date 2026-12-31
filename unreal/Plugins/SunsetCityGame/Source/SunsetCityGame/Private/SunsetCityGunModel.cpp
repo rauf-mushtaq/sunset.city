@@ -1,4 +1,5 @@
 #include "SunsetCityGunModel.h"
+#include "SunsetCityBodyAnim.h"
 #include "SunsetCityDirector.h"
 
 #include "Components/SceneComponent.h"

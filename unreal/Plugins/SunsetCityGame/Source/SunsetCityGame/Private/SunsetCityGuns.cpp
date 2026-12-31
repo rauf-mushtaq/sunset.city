@@ -5,6 +5,7 @@
 #include "SunsetCityGunModel.h"
 
 #include "Components/SkeletalMeshComponent.h"
+#include "Components/StaticMeshComponent.h"
 #include "Engine/Texture.h"
 #include "Engine/Texture2D.h"
 #include "GameFramework/Character.h"
