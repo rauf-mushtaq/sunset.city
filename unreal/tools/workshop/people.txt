@@ -1,0 +1,34 @@
+# the game's people: who they are made from and what they are for (make_people.py reads this)
+# the two you play as
+Ace_M    | Trey    | m_tal_nrw | high | melanin=0.98,redness=0.05
+Ace_F    | Sunita  | f_tal_nrw | high | melanin=0.93,redness=0.12
+# police
+Victor   | Victor  | m_tal_nrw | high
+Etta     | Etta    | f_tal_nrw | high
+Cameron  | Cameron | m_tal_nrw | high
+Vivian   | Vivian  | f_tal_nrw | high
+# behind the counters: teller, bank manager, jeweller, shop, gym, diner, liquor store, office, guard
+Kelvin   | Kelvin  | m_tal_unw | high
+Lorenzo  | Lorenzo | m_tal_nrw | high
+Grace    | Grace   | f_tal_unw | high
+Mateo    | Mateo   | m_tal_unw | high
+Dominic  | Dominic | m_tal_ovw | high
+Celeste  | Celeste | f_tal_nrw | high
+Jorge    | Jorge   | m_tal_ovw | high
+Tuya     | Tuya    | f_tal_unw | high
+Isaiah   | Isaiah  | m_tal_nrw | high
+# the story, customers and the street
+Walter   | Walter  | m_tal_nrw | high
+Orlando  | Orlando | m_tal_nrw | high
+Asha     | Asha    | f_tal_nrw | high
+Omari    | Omari   | m_tal_nrw | high
+Zuri     | Zuri    | f_tal_unw | high
+Aera     | Aera    | f_tal_unw | high
+Bruce    | Bruce   | m_tal_ovw | high
+Ada      | Ada     | f_tal_nrw | high
+Bo       | Bo      | m_tal_ovw | high
+Jelena   | Jelena  | f_tal_unw | high
+Mikel    | Mikel   | m_tal_unw | high
+Aoi      | Aoi     | m_tal_nrw | high
+Lani     | Lani    | f_tal_ovw | high
+Sook-ja  | Sook-ja | f_tal_unw | high

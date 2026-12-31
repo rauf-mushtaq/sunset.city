@@ -5,6 +5,7 @@
 #include "SunsetWorkshopLibrary.generated.h"
 
 class UMetaHumanCharacter;
+class USkeletalMesh;
 
 /** What MetaHuman Creator's editor subsystem can do that Python cannot ask it for (unreal.SunsetWorkshopLibrary). */
 UCLASS()
@@ -21,4 +22,10 @@ public:
 	/** One line on how far the character is: its rig, its textures, its body. */
 	UFUNCTION(BlueprintCallable, Category = "Sunset City|Workshop")
 	static FString StateOf(UMetaHumanCharacter* Character);
+
+	/** Draws in the skin that clothes cover, by a centimetre or so (the trunk, the arms down to the wrists, the legs down to the ankles), so that it cannot come
+	 *  through City Sample's clothes in a step or a bend: a MetaHuman's thighs are a little rounder than the bodies those were cut for. The neck, the upper chest,
+	 *  the hands and the feet stay as they are. Once only for each body. Gives a line on what was done. */
+	UFUNCTION(BlueprintCallable, Category = "Sunset City|Workshop")
+	static FString TuckBody(USkeletalMesh* Body, float Share = 1.f);
 };

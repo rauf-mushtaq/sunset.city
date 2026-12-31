@@ -4,19 +4,22 @@
 
 It does what `people.txt` beside it says (or the file SC_PEOPLE names) and writes `out/people.txt` there. One person a line (# is a remark):
 
-    name | preset | body | quality | hair=<WI name>,beard=...,brows=... | outfit
+    name | preset | body | quality | hair=<WI name>,beard=...,brows=...,melanin=0.97,redness=0.1 | outfit
 
   name     what they are called in the game's folders (/Game/MetaHumans/<name>)
   preset   whose face it starts from (/MetaHumanCharacter/Optional/Presets)
   body     one of the eighteen fixed bodies ("m_tal_nrw": the ones City Sample's clothes fit), or "own"
   quality  cinematic | high | medium | low
+  melanin, redness   how dark and how red all of their hair is (0 to 1); without them it stays as the preset has it
 A line with only a name and a preset, or the word "signin" by itself, does no more than ask for a rig: that is what brings up Epic's own sign-in page in
 the PC's browser, once.
 
-Each step that is done is kept in the workshop's own copy (/Game/Workshop/<name>), so a run that is stopped goes on where it was. The report has a
-line for each step, and ends with "END".
+Each step that is done is kept in the workshop's own copy (/Game/Workshop/<name>), so a run that is stopped goes on where it was; somebody who is already
+put together is only finished off (the skin under the clothes drawn in, the hair's colour). To make somebody again, write "again" behind the quality. It
+stops by itself while there is still room on the disk (SC_ROOM, GB). The report has a line for each step, and ends with "END".
 """
 import os
+import shutil
 import time
 import traceback
 
@@ -26,6 +29,7 @@ ROOT = "/Game/Workshop/"
 PRESETS = "/MetaHumanCharacter/Optional/Presets/"
 WARDROBE = "/MetaHumanCharacter/Optional/Grooms/Bindings/"
 OUT = "/Game/MetaHumans"
+ROOM = float(os.environ.get("SC_ROOM", "18"))
 SLOTS = {"hair": "Hair", "brows": "Eyebrows", "beard": "Beard", "mustache": "Mustache", "lashes": "Eyelashes", "fuzz": "Peachfuzz"}
 
 lib = unreal.EditorAssetLibrary
@@ -65,6 +69,44 @@ def put_on(c, slot, name):
     key = c.internal_collection.try_add_item_from_wardrobe_item(slot, item)
     ok = c.internal_collection.default_instance.try_add_slot_selection(unreal.MetaHumanPipelineSlotSelection(slot_name=slot, selected_item=key))
     say("  %s: %s (%s)" % (slot, name, ok))
+
+
+def room():
+    """GB free where the workshop is."""
+    return shutil.disk_usage(unreal.Paths.convert_relative_path_to_full(unreal.Paths.project_dir())).free / 1e9
+
+
+def finish(name, melanin, redness):
+    """What City Sample's clothes need, and the hair's colour: once somebody is put together."""
+    body = "%s/%s/Body/SKM_%s_BodyMesh" % (OUT, name, name)
+    mesh = unreal.load_asset(body)
+    if not mesh:
+        say("  there is no %s" % body)
+    elif lib.get_metadata_tag(mesh, "SunsetTucked"):
+        say("  tucked in before")
+    else:
+        t = time.time()
+        said = unreal.SunsetWorkshopLibrary.tuck_body(mesh)
+        say("  %s (%.0f s)" % (said, time.time() - t))
+        if said.startswith("tucked in"):
+            lib.set_metadata_tag(mesh, "SunsetTucked", "1")
+            lib.save_loaded_asset(mesh, only_if_is_dirty=False)
+    mel = unreal.MaterialEditingLibrary
+    for path in lib.list_assets("%s/%s/Grooms" % (OUT, name), recursive=True, include_folder=False):
+        made = unreal.load_asset(path)
+        if not isinstance(made, unreal.MaterialInstanceConstant):
+            continue
+        was, changed = [], False
+        for what, want in (("hairMelanin", melanin), ("hairRedness", redness)):
+            now = mel.get_material_instance_scalar_parameter_value(made, what)
+            was.append("%s %.2f" % (what, now))
+            if want is not None and abs(now - want) > 0.004:
+                changed |= bool(mel.set_material_instance_scalar_parameter_value(made, what, want))
+                was[-1] += " -> %.2f" % mel.get_material_instance_scalar_parameter_value(made, what)
+        say("  %s: %s" % (path.split(".")[-1], ", ".join(was)))
+        if changed:
+            mel.update_material_instance(made)
+            lib.save_loaded_asset(made, only_if_is_dirty=False)
 
 
 def one(name, preset, body, quality, wears, outfit):
@@ -122,7 +164,12 @@ def one(name, preset, body, quality, wears, outfit):
         p.name_override = name
         p.enable_wardrobe_item_validation = False
         t = time.time()
-        sub.build_meta_human(character=c, params=p)
+        try:
+            sub.build_meta_human(character=c, params=p)
+        except RuntimeError as e:                        # (an editor's message raised as an error: everything can still be there)
+            say("  while putting together: %s" % str(e).replace("\n", " ")[:300])
+            if not lib.does_asset_exist("%s/%s/BP_%s" % (OUT, name, name)):
+                raise
         lib.save_directory(OUT, only_if_is_dirty=True, recursive=True)
         lib.save_asset(path)
         say("  put together in %.0f s" % (time.time() - t))
@@ -151,10 +198,23 @@ def main():
                 line = "SignIn | Trey | own | signin"
             f = [x.strip() for x in line.split("|")] + [""] * 6
             wears = dict(x.split("=", 1) for x in f[4].replace(" ", "").split(",") if "=" in x)
+            melanin, redness = (float(wears.pop(x)) if x in wears else None for x in ("melanin", "redness"))
+            quality, again = (f[3] or "signin").split()[0], f[3].endswith("again")
+            left = room()
+            if left < ROOM:
+                say("%s: not made, only %.0f GB are free" % (f[0], left))
+                continue
             try:
-                one(f[0], f[1], f[2], f[3] or "signin", wears, f[5])
+                there = lib.does_asset_exist("%s/%s/BP_%s" % (OUT, f[0], f[0]))
+                if there and not again:
+                    say("%s: put together before" % f[0])
+                else:
+                    one(f[0], f[1], f[2], quality, wears, f[5])
+                if quality != "signin":
+                    finish(f[0], melanin, redness)
             except Exception:
                 say("%s: %s" % (f[0], traceback.format_exc()))
+            say("  %.1f GB free" % room())
             unreal.SystemLibrary.collect_garbage()
     finally:
         say("END")
