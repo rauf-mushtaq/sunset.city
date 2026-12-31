@@ -1,0 +1,56 @@
+# The game's own people at work: you (Ace, the man, then the woman), the police, and what being hit does to somebody. Afterwards the game waits for more
+# lines (dev.ps1 run -Live).
+ready 90
+wait 6
+hud 0
+go -29900 -900 165 0
+wait 3
+log you
+sheet pw_me 3 720
+camp 250 -20 40 -1 175 42
+shot pw_me_front
+camp 78 -10 66 -2 172 26
+shot pw_me_face
+camp -230 60 50 -5 -14 44
+shot pw_me_back
+wear Ace_F
+wait 3
+camp 250 -20 40 -1 175 42
+shot pw_her_front
+camp 78 -10 60 -2 172 26
+shot pw_her_face
+camp -230 60 50 -5 -14 44
+shot pw_her_back
+sheetend
+fps me 4
+officer 330 -60 180
+officer 330 60 180
+wait 4
+sheet pw_police 3 720
+camp 60 0 50 -3 0 52
+shot pw_police_all
+camp 240 -60 70 0 0 26
+shot pw_police_1
+camp 240 60 66 0 0 26
+shot pw_police_2
+sheetend
+put
+person Kelvin 330 0 180
+wait 1
+hit shot front 1
+strip pw_hit_shot 8 0.12 260 30 20 60
+put
+person Mateo 330 0 180
+wait 1
+hit punch left 1
+strip pw_hit_punch 8 0.12 260 30 20 60
+put
+person Dominic 330 0 180
+wait 1
+hit shotgun front 1
+strip pw_hit_shotgun 10 0.15 300 60 20 66
+put
+person Celeste 330 0 180
+wait 1
+hit car right 11
+strip pw_hit_car 10 0.15 420 0 40 70
