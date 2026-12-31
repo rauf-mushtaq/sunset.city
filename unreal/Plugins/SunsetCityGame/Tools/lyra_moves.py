@@ -6,14 +6,14 @@ an animation cannot simply be played on them; a move file says which way each pa
 follow (Private/SunsetCityMoves.h). The hands' own files say how the gun lies in the hand and how the fingers close round it.
 
     UnrealEditor-Cmd CitySample.uproject -run=pythonscript -script="lyra_moves.py" -nullrhi [-sunset_out="<folder>"]
-        [-sunset_rig="<file>|<animation>"] [-sunset_hands="<file>|<animation>|<animation>..."]
+        [-sunset_rig="<file>|<animation>"] [-sunset_hands="<file>|<animation>|<animation>..."] [-sunset_guns="<file>|<animation>..."]
 """
 import math
 import os
 import re
 import unreal
 
-VERSION = 1
+VERSION = 2
 HOME = '/Game/Characters/Heroes/Mannequin/Animations/'
 PARTS = ['pelvis', 'chest', 'head', 'upperarm_l', 'lowerarm_l', 'hand_l', 'upperarm_r', 'lowerarm_r', 'hand_r',
          'thigh_l', 'calf_l', 'foot_l', 'thigh_r', 'calf_r', 'foot_r']
@@ -136,6 +136,7 @@ class Body:
             k = unit(sub(mul(add(r('index_01_' + s), r('pinky_01_' + s)), 0.5), r('hand_' + s)))
             i = unit(flat(sub(r('index_01_' + s), r('pinky_01_' + s)), k))
             self.hand[s] = (k, i, cross(k, i) if s == 'r' else cross(i, k))
+        self.palm = dict((s, size(sub(mul(add(r('index_01_' + s), r('pinky_01_' + s)), 0.5), r('hand_' + s)))) for s in 'lr')
         self.tip = {}
         for s in 'lr':
             for f in FINGERS:
@@ -207,7 +208,20 @@ class Body:
         """how the gun lies in the right hand while it is aimed (its barrel then points straight ahead, its top up), and where: in the hand's directions"""
         ax = self.axes(fr, 'r')
         o = sub(fr['now']['weapon_r'][0], fr['now']['hand_r'][0]) if 'weapon_r' in fr['now'] else (0.0, 0.0, 0.0)
-        return [dot(self.fwd, a) for a in ax] + [dot(self.up, a) for a in ax] + [dot(o, a) for a in ax]
+        return [dot(self.fwd, a) for a in ax] + [dot(self.up, a) for a in ax] + [dot(o, a) / self.palm['r'] for a in ax]
+
+    def left(self, fr):
+        """where the left palm is on the gun in the right hand (the gun's own frame: x along the barrel, y right, z up), its knuckles' way and its
+        index finger's side: None if there is no gun"""
+        if 'weapon_r' not in fr['now']:
+            return None
+        o, q = fr['now']['weapon_r']
+        x, z = unit(turn(q, (1.0, 0.0, 0.0))), unit(turn(q, (0.0, 0.0, 1.0)))
+        y = cross(z, x)
+        k, i, n = self.axes(fr, 'l')
+        at = add(fr['now']['hand_l'][0], mul(k, self.palm['l'] * 0.55))
+        gun = lambda v: [dot(v, x), dot(v, y), dot(v, z)]
+        return gun(sub(at, o)) + gun(k) + gun(i)
 
 
 def options():
@@ -235,6 +249,26 @@ def length(seq):
 def numbers(v): return ' '.join(('%.3f' % x) if abs(x) >= 0.0005 else '0' for x in v)
 
 
+def rounds(frames, body, way):
+    """how many times round the legs go in a loop, and the frame its first round starts at: as the right foot is furthest ahead, about to come down"""
+    n = len(frames) - 1
+    ahead = [dot(sub(f['now']['foot_r'][0], f['now']['pelvis'][0]), way) for f in frames[:n]]
+    soft = [sum(ahead[(i + d) % n] for d in (-2, -1, 0, 1, 2)) / 5.0 for i in range(n)]
+    top, low = max(soft), min(soft)
+    tops, up = [], None
+    first = soft.index(low)          # (from its lowest: every crest after it is whole)
+    for j in range(n + 1):
+        i = (first + j) % n
+        if up is None and soft[i] > low + 0.72 * (top - low):
+            up = i
+        if up is not None and soft[i] > soft[up]:
+            up = i
+        if up is not None and soft[i] < low + 0.35 * (top - low):
+            tops.append(up)
+            up = None
+    return (max(1, len(tops)), min(tops) if tops else 0)
+
+
 def write(folder, name, mode, frames, body, more, fps, notes):
     lines = ['# made from Epic\'s Lyra Starter Game by lyra_moves.py: kept in this project only', 'move ' + name, 'mode ' + mode, 'fps %g' % fps]
     for k, v in more.items():
@@ -248,6 +282,10 @@ def write(folder, name, mode, frames, body, more, fps, notes):
                 v += list(body.out(w))
         lines.append('f ' + numbers(v))
         lines.append('c ' + numbers(fr['collar']))
+        if fr.get('hands'):
+            lines.append('h ' + ' '.join(('%.2f' % x) if abs(x) >= 0.005 else '0' for x in fr['hands']))
+        if fr.get('left'):
+            lines.append('l ' + numbers(fr['left']))
     with open(os.path.join(folder, name + '.txt'), 'w', newline='\n') as f:
         f.write('\n'.join(lines) + '\n')
 
@@ -275,7 +313,19 @@ def make(folder):
         fps = FPS if mode == 'hold' else (len(frames) - 1) / max(1e-3, length(seqs[0]))
         gone = sub(frames[-1]['root'], frames[0]['root'])
         if more.get('loop'):
-            more['stride'] = '%.4f' % (size(flat(gone, body.up)) / body.leg)
+            over = flat(gone, body.up)
+            more['stride'] = '%.4f' % (size(over) / body.leg)
+            if size(over) > 20.0:          # (it goes somewhere: begun as the right foot comes down, as every walk and run of the game is)
+                n, first = rounds(frames, body, unit(over))
+                more['rounds'] = str(n)
+                frames = frames[first:-1] + frames[:first + 1]
+        elif mode == 'upper' or mode == 'full':
+            for fr in frames:
+                l, r = body.fingers(fr, 'l'), body.fingers(fr, 'r')
+                if l and r:
+                    fr['hands'] = l + r
+                if name.startswith(('Reload', 'Equip', 'Fire')):
+                    fr['left'] = body.left(fr)
         for i, side in enumerate('rl'):
             fg = body.fingers(frames[0], side)
             if fg:
@@ -322,6 +372,24 @@ def hands(path, animations):
                 f.write('%s fingers_%s %s\n' % (a.split('/')[-1], side, numbers(fg) if fg else '-'))
 
 
+def guns(path, animations):
+    """(for trying things out away from the game) how the parts of a gun move in its own animations: each bone's way from where it is at rest, in
+    centimetres in the gun's own space, frame by frame"""
+    with open(path, 'w', newline='\n') as f:
+        for a in animations:
+            seq = unreal.EditorAssetLibrary.load_asset(a)
+            if not isinstance(seq, unreal.AnimSequence):
+                f.write('# not there: %s\n' % a)
+                continue
+            n = max(2, int(round(length(seq) * FPS)) + 1)
+            poses = [LIB.get_anim_pose_at_time(seq, min(length(seq) - 1e-4, i / FPS), options()) for i in range(n)]
+            f.write('%s %.3f s\n' % (a.split('/')[-1], length(seq)))
+            for b in LIB.get_bone_names(poses[0]):
+                rest = place(LIB.get_ref_bone_pose(poses[0], b, WORLD))
+                off = [sub(place(LIB.get_bone_pose(p, b, WORLD))[0], rest[0]) for p in poses]
+                f.write('  %s at %s: %s\n' % (b, ' '.join('%.1f' % x for x in rest[0]), ' '.join('%d:%s' % (i, ','.join('%.1f' % x for x in o)) for i, o in enumerate(off) if size(o) > 0.15)))
+
+
 def main():
     given = dict((k, v) for k, v in re.findall(r'-sunset_(\w+)="?([^"]+)"?', unreal.SystemLibrary.get_command_line()))
     folder = given.get('out') or os.path.join(unreal.Paths.convert_relative_path_to_full(unreal.Paths.project_saved_dir()), 'SunsetCity', 'Moves')
@@ -332,6 +400,9 @@ def main():
     if given.get('hands'):
         where = given['hands'].split('|')
         hands(where[0], where[1:])
+    if given.get('guns'):
+        where = given['guns'].split('|')
+        guns(where[0], where[1:])
     n = make(folder)
     with open(os.path.join(folder, 'made.txt'), 'w', newline='\n') as f:
         f.write('version %d\nmoves %d\n' % (VERSION, n))

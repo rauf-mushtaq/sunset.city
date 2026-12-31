@@ -176,10 +176,31 @@ namespace SunsetMoves
 	// right arm), Arms (both arms) or None (nothing: the hold shows only while aiming).
 	enum class EReady { Turned, Right, Arms, None };
 
+	// The fingers: the thumb, the index, the middle, the ring and the little finger, three bones each. Which way a finger's bone points is given
+	// in its hand's own directions: x the knuckles' way (from the wrist to them), y the index finger's side, z the palm's side.
+	enum { NumFingerBones = 15 };
+	struct FFingers
+	{
+		bool bAny = false;
+		FVec Way[NumFingerBones];
+	};
+
+	// The left hand on a gun: its palm at Spot in the gun's frame (x along the barrel, y right, z up, from the middle of its grip), its knuckles
+	// and its index finger's side these ways.
+	struct FLeft
+	{
+		bool bAny = false;
+		FVec Spot, Knuckles, Side;
+	};
+
 	struct FFrame
 	{
 		double Lift = 0.0;          // how high the lowest foot is off the floor, as a share of the leg's length (jumps)
 		FVec First[NumParts], Second[NumParts];
+		bool bCollar = false;       // the shoulders: how far each collar bone points from where it does at rest (left, right), in the chest's directions
+		FVec Collar[2];
+		FFingers Fingers[2];        // (left, right)
+		FLeft Left;                 // (a reload) where the left hand is on the gun just now
 	};
 
 	struct FMove
@@ -189,8 +210,10 @@ namespace SunsetMoves
 		EMode Mode = EMode::Full;
 		double Aim = 0.0;                 // how far it turns to where the camera looks (0..1; its frames are aimed level and straight ahead)
 		EReady Ready = EReady::Turned;    // (holds)
-		bool bLeftHand = false;           // (holds) the left hand holds the gun: its palm at LeftSpot in the gun's frame (x along the barrel, y
-		FVec LeftSpot, LeftKnuckles, LeftSide;          // right, z up, from the right palm), its knuckles and index finger's side these ways
+		FLeft Left;                       // (holds) the left hand holds the gun, there
+		bool bGun = false;                // (holds) how the gun lies in the right hand, in the hand's own directions (as FFingers): its barrel, its top,
+		FVec GunBarrel, GunTop, GunAt;    // and the middle of its grip from the wrist, in lengths of the palm (from the wrist to the knuckles)
+		FFingers Fingers[2];              // (holds) the fingers round it (left, right)
 		bool bLoop = false;               // it goes round and round (walking, breathing): the last frame is the first again
 		double Stride = 0.0;              // (walking, running) how far the body goes in one time round, as a share of the leg's length
 		std::vector<double> Blows;        // (a punch, a kick, the knife) when each blow lands, in seconds, if the file says (else Strikes works it out)
@@ -198,6 +221,39 @@ namespace SunsetMoves
 		std::vector<FFrame> Frames;
 		double Length() const { return Frames.size() > 1 ? double(Frames.size() - 1) / Fps : 0.0; }
 	};
+
+	// Numbers one after another, at most Max of them, into V: how many there were.
+	inline int Numbers(const std::string& From, double* V, int Max)
+	{
+		const char* C = From.c_str();
+		int N = 0;
+		for (; N < Max; ++N)
+		{
+			char* Next = nullptr;
+			V[N] = std::strtod(C, &Next);
+			if (Next == C) break;
+			C = Next;
+		}
+		return N;
+	}
+
+	inline FFingers FingersOf(const double* V)
+	{
+		FFingers F;
+		F.bAny = true;
+		for (int I = 0; I < NumFingerBones; ++I) F.Way[I] = Unit(Make(V[I * 3], V[I * 3 + 1], V[I * 3 + 2]), Make(1, 0, 0));
+		return F;
+	}
+
+	inline FLeft LeftOf(const double* V)
+	{
+		FLeft L;
+		L.bAny = true;
+		L.Spot = Make(V[0], V[1], V[2]);
+		L.Knuckles = Unit(Make(V[3], V[4], V[5]), Make(1, 0, 0));
+		L.Side = Unit(Make(V[6], V[7], V[8]), Make(0, 0, 1));
+		return L;
+	}
 
 	// Reads a move file (the text). False, with why, if it is not one.
 	inline bool ParseMove(const std::string& Text, FMove& Out, std::string& Why)
@@ -236,23 +292,35 @@ namespace SunsetMoves
 				}
 			}
 			else if (Key == "ready") Out.Ready = Rest == "right" ? EReady::Right : Rest == "arms" ? EReady::Arms : Rest == "none" ? EReady::None : EReady::Turned;
-			else if (Key == "lefthand")
+			else if (Key == "lefthand" || Key == "gun")
 			{
 				double V[9];
-				const char* C = Rest.c_str();
-				int N = 0;
-				for (; N < 9; ++N)
-				{
-					char* Next = nullptr;
-					V[N] = std::strtod(C, &Next);
-					if (Next == C) break;
-					C = Next;
-				}
-				if (N != 9) { Why = "line " + std::to_string(Line) + " (lefthand) has " + std::to_string(N) + " numbers, not 9"; return false; }
-				Out.bLeftHand = true;
-				Out.LeftSpot = Make(V[0], V[1], V[2]);
-				Out.LeftKnuckles = Unit(Make(V[3], V[4], V[5]), Make(1, 0, 0));
-				Out.LeftSide = Unit(Make(V[6], V[7], V[8]), Make(0, 0, 1));
+				const int N = Numbers(Rest, V, 9);
+				if (N != 9) { Why = "line " + std::to_string(Line) + " (" + Key + ") has " + std::to_string(N) + " numbers, not 9"; return false; }
+				if (Key == "lefthand") { Out.Left = LeftOf(V); continue; }
+				Out.bGun = true;
+				Out.GunBarrel = Unit(Make(V[0], V[1], V[2]), Make(1, 0, 0));
+				Out.GunTop = Unit(Flat(Make(V[3], V[4], V[5]), Out.GunBarrel), Make(0, 1, 0));
+				Out.GunAt = Make(V[6], V[7], V[8]);
+			}
+			else if (Key == "fingers_l" || Key == "fingers_r")
+			{
+				double V[NumFingerBones * 3];
+				const int N = Numbers(Rest, V, NumFingerBones * 3);
+				if (N != NumFingerBones * 3) { Why = "line " + std::to_string(Line) + " (" + Key + ") has " + std::to_string(N) + " numbers, not " + std::to_string(NumFingerBones * 3); return false; }
+				Out.Fingers[Key.back() == 'r' ? 1 : 0] = FingersOf(V);
+			}
+			else if (Key == "c" || Key == "h" || Key == "l")          // (more about the frame just read: the shoulders, the fingers, the left hand on the gun)
+			{
+				if (Out.Frames.empty()) { Why = "line " + std::to_string(Line) + " (" + Key + ") comes before any frame"; return false; }
+				FFrame& F = Out.Frames.back();
+				const int Want = Key == "c" ? 6 : Key == "l" ? 9 : NumFingerBones * 6;
+				double V[NumFingerBones * 6];
+				const int N = Numbers(Rest, V, Want);
+				if (N != Want) { Why = "line " + std::to_string(Line) + " (" + Key + ") has " + std::to_string(N) + " numbers, not " + std::to_string(Want); return false; }
+				if (Key == "c") { F.bCollar = true; F.Collar[0] = Make(V[0], V[1], V[2]); F.Collar[1] = Make(V[3], V[4], V[5]); }
+				else if (Key == "l") F.Left = LeftOf(V);
+				else for (int Side = 0; Side < 2; ++Side) F.Fingers[Side] = FingersOf(V + Side * NumFingerBones * 3);
 			}
 			else if (Key == "frames") Expect = std::atoi(Rest.c_str());
 			else if (Key == "parts")
@@ -264,15 +332,7 @@ namespace SunsetMoves
 			else if (Key == "f")
 			{
 				double V[1 + NumParts * 6];
-				const char* C = Rest.c_str();
-				int N = 0;
-				for (; N < 1 + NumParts * 6; ++N)
-				{
-					char* Next = nullptr;
-					V[N] = std::strtod(C, &Next);
-					if (Next == C) break;
-					C = Next;
-				}
+				const int N = Numbers(Rest, V, 1 + NumParts * 6);
 				if (N != 1 + NumParts * 6) { Why = "line " + std::to_string(Line) + " has " + std::to_string(N) + " numbers, not " + std::to_string(1 + NumParts * 6); return false; }
 				FFrame F;
 				F.Lift = V[0];
@@ -297,6 +357,26 @@ namespace SunsetMoves
 		return true;
 	}
 
+	inline FFingers Mix(const FFingers& F0, const FFingers& F1, double A)
+	{
+		if (!F0.bAny || !F1.bAny) return F0.bAny ? F0 : F1;
+		FFingers O;
+		O.bAny = true;
+		for (int I = 0; I < NumFingerBones; ++I) O.Way[I] = Unit(F0.Way[I] * (1.0 - A) + F1.Way[I] * A, F0.Way[I]);
+		return O;
+	}
+
+	inline FLeft Mix(const FLeft& F0, const FLeft& F1, double A)
+	{
+		if (!F0.bAny || !F1.bAny) return F0.bAny ? F0 : F1;
+		FLeft O;
+		O.bAny = true;
+		O.Spot = F0.Spot + (F1.Spot - F0.Spot) * A;
+		O.Knuckles = Unit(F0.Knuckles * (1.0 - A) + F1.Knuckles * A, F0.Knuckles);
+		O.Side = Unit(F0.Side * (1.0 - A) + F1.Side * A, F0.Side);
+		return O;
+	}
+
 	// A share (A, 0..1) of the way from one frame to another.
 	inline FFrame Mix(const FFrame& F0, const FFrame& F1, double A)
 	{
@@ -307,6 +387,13 @@ namespace SunsetMoves
 			O.First[P] = Unit(F0.First[P] * (1.0 - A) + F1.First[P] * A, F0.First[P]);
 			O.Second[P] = Unit(F0.Second[P] * (1.0 - A) + F1.Second[P] * A, F0.Second[P]);
 		}
+		O.bCollar = F0.bCollar || F1.bCollar;
+		for (int Side = 0; Side < 2; ++Side)
+		{
+			O.Collar[Side] = F0.Collar[Side] * (1.0 - A) + F1.Collar[Side] * A;
+			O.Fingers[Side] = Mix(F0.Fingers[Side], F1.Fingers[Side], A);
+		}
+		O.Left = Mix(F0.Left, F1.Left, A);
 		return O;
 	}
 
@@ -405,6 +492,10 @@ namespace SunsetMoves
 		std::vector<int> Spine, Neck;                 // the spine's bones from the pelvis up, the neck's (with the head last)
 		int Child[NumParts];                          // the next bone down each arm and leg (where a part points to), or -1
 		int IndexBone[2] = { -1, -1 }, PinkyBone[2] = { -1, -1 }, BallBone[2] = { -1, -1 };
+		int CollarBone[2] = { -1, -1 };               // (left, right)
+		bool bFingers[2] = { false, false };          // (all fifteen finger bones found)
+		int FingerBone[2][NumFingerBones];
+		FVec FingerWay[2][NumFingerBones];            // which way each finger bone points, in its own space (to the next joint; the last as the one before it)
 		FVec Fwd, Right, Up;                          // which way the reference pose faces, in the character's space
 		FVec RefFirst[NumParts], RefSecond[NumParts]; // each part's directions in the reference pose
 		double LegLength = 90.0;
@@ -456,6 +547,22 @@ namespace SunsetMoves
 				IndexBone[K] = Find(Names, (std::string("index_01") + Side[K]).c_str());
 				PinkyBone[K] = Find(Names, (std::string("pinky_01") + Side[K]).c_str());
 				BallBone[K] = Find(Names, (std::string("ball") + Side[K]).c_str());
+				CollarBone[K] = Find(Names, (std::string("clavicle") + Side[K]).c_str());
+				static const char* Finger[5] = { "thumb_0", "index_0", "middle_0", "ring_0", "pinky_0" };
+				bFingers[K] = true;
+				for (int F = 0; F < 5; ++F)
+				{
+					int B[3];
+					for (int J = 0; J < 3; ++J)
+					{
+						B[J] = FingerBone[K][F * 3 + J] = Find(Names, (std::string(Finger[F]) + char('1' + J) + Side[K]).c_str());
+						if (B[J] < 0) bFingers[K] = false;
+					}
+					if (B[0] < 0 || B[1] < 0 || B[2] < 0) continue;
+					FingerWay[K][F * 3] = Turn(Inverse(RefSpace[size_t(B[0])].R), Unit(At(B[1]) - At(B[0])));
+					FingerWay[K][F * 3 + 1] = Turn(Inverse(RefSpace[size_t(B[1])].R), Unit(At(B[2]) - At(B[1])));
+					FingerWay[K][F * 3 + 2] = FingerWay[K][F * 3 + 1];
+				}
 			}
 
 			// which way the body faces: up from the pelvis to the head; left from the right thigh to the left
@@ -621,6 +728,19 @@ namespace SunsetMoves
 			Pose.TurnBone(Rig, Rig.Bone[Tip], ToWanted(Rig, Pose, Tip, W1[Tip], W2[Tip]));
 		};
 		if (Mode == EMode::Torso && !bArmsOnly) return;
+		// the shoulders go up and forward with the arms, as the move says
+		if (F.bCollar)
+		{
+			const FRot Since = Pose.Space[size_t(Rig.Bone[Chest])].R * Inverse(Rig.RefSpace[size_t(Rig.Bone[Chest])].R);
+			for (int K = How.bOnlyRightArm ? 1 : 0; K < 2; ++K)
+			{
+				const int B = Rig.CollarBone[K], Arm = Rig.Bone[K ? UpperArmR : UpperArmL];
+				if (B < 0) continue;
+				const FVec Rest = Unit(Rig.At(Arm) - Rig.At(B)), Off = F.Collar[K];
+				const FVec Want = Turn(Since, Unit(Rest + Rig.Fwd * Off.X + Rig.Right * Off.Y + Rig.Up * Off.Z, Rest));
+				Pose.TurnBone(Rig, B, Between(Unit(Pose.At(Arm) - Pose.At(B), Want), Want));
+			}
+		}
 		if (!How.bOnlyRightArm) Limb(UpperArmL, LowerArmL, HandL);
 		Limb(UpperArmR, LowerArmR, HandR);
 		if (!bFull) return;
@@ -662,8 +782,8 @@ namespace SunsetMoves
 		if (bAll) return;
 		if (How.bOnlyRightArm || How.bArmsOnly)
 		{
-			MarkFrom(Rig, Rig.Bone[UpperArmR], Out);
-			if (!How.bOnlyRightArm) MarkFrom(Rig, Rig.Bone[UpperArmL], Out);
+			MarkFrom(Rig, Rig.CollarBone[1] >= 0 ? Rig.CollarBone[1] : Rig.Bone[UpperArmR], Out);
+			if (!How.bOnlyRightArm) MarkFrom(Rig, Rig.CollarBone[0] >= 0 ? Rig.CollarBone[0] : Rig.Bone[UpperArmL], Out);
 			return;
 		}
 		MarkFrom(Rig, Rig.Spine.front(), Out);
@@ -682,29 +802,50 @@ namespace SunsetMoves
 		}
 	}
 
-	// Where a hand holds a gun, in the hand bone's own space: Along, the way the barrel points (the knuckles' way, a little up towards the
-	// index finger); Top, the top of the gun (the index finger's side); Grip, the middle of the palm. False if the hand has no fingers to
-	// tell by.
-	inline bool GunInHand(const FRig& Rig, int Side, FVec& Along, FVec& Top, FVec& Grip)
+	// (for trying a grip out while the game runs: added to every gun's place in the hand, in centimetres along the hand, to the index finger's
+	// side and to the palm's, and turned by degrees up, to the palm's side and about the barrel)
+	struct FGripTrim { double Move[3] = { 0.0, 0.0, 0.0 }, Tilt[3] = { 0.0, 0.0, 0.0 }; };
+	inline FGripTrim& GripTrim() { static FGripTrim T; return T; }
+
+	// A hand's palm: from the wrist to between the knuckles.
+	inline double PalmOf(const FRig& Rig, int Side)
 	{
-		const int H = Rig.Bone[Side ? HandR : HandL];
+		return Length((Rig.At(Rig.IndexBone[Side]) + Rig.At(Rig.PinkyBone[Side])) * 0.5 - Rig.At(Rig.Bone[Side ? HandR : HandL]));
+	}
+
+	// Where a hand holds a gun, in the hand bone's own space: Along, the way the barrel points; Top, the top of the gun; Grip, the middle of its
+	// grip. As the hold says (Hold, a move file with a "gun" line), else as a hand closes round a pistol's grip: the barrel along the hand, a
+	// little to the little finger's side and in towards the palm's, the grip in front of the palm. False if the hand has no fingers to tell by.
+	inline bool GunInHand(const FRig& Rig, int Side, FVec& Along, FVec& Top, FVec& Grip, const FMove* Hold = nullptr)
+	{
+		const int Which = Side ? HandR : HandL, H = Rig.Bone[Which];
 		if (H < 0 || Rig.IndexBone[Side] < 0 || Rig.PinkyBone[Side] < 0) return false;
 		const FRot Back = Inverse(Rig.RefSpace[size_t(H)].R);
-		const FVec P = Turn(Back, Rig.RefFirst[Side ? HandR : HandL]);
-		const FVec S = Turn(Back, Rig.RefSecond[Side ? HandR : HandL]);
-		Along = Unit(P + S * 0.2);
-		Top = Unit(Flat(S, Along));
-		const FVec Knuckles = (Rig.At(Rig.IndexBone[Side]) + Rig.At(Rig.PinkyBone[Side])) * 0.5;
-		Grip = P * (Length(Knuckles - Rig.At(H)) * 0.55);
+		const FVec P = Turn(Back, Rig.RefFirst[Which]), S = Turn(Back, Rig.RefSecond[Which]);
+		const FVec N = Side ? Cross(P, S) : Cross(S, P);          // (the palm's side)
+		FVec Barrel = Make(0.975, -0.12, 0.17), Up = Make(0.12, 0.99, -0.03), Place = Make(0.76, -0.07, 0.36);
+		if (Hold && Hold->bGun) { Barrel = Hold->GunBarrel; Up = Hold->GunTop; Place = Hold->GunAt; }
+		const FGripTrim& Trim = GripTrim();
+		const auto Out = [&](const FVec& V) { return P * V.X + S * V.Y + N * V.Z; };
+		Along = Unit(Out(Barrel));
+		Top = Unit(Flat(Out(Up), Along));
+		if (Trim.Tilt[0] != 0.0 || Trim.Tilt[1] != 0.0 || Trim.Tilt[2] != 0.0)
+		{
+			const double Deg = 3.14159265358979323846 / 180.0;
+			const FVec Across = Cross(Along, Top);
+			Along = Unit(Along + Top * std::tan(Trim.Tilt[0] * Deg) + Unit(Flat(N, Along), Across) * std::tan(Trim.Tilt[1] * Deg));
+			Top = Unit(Flat(Turn(AxisAngle(Along, Trim.Tilt[2] * Deg), Top), Along));
+		}
+		Grip = Out(Place * PalmOf(Rig, Side) + Make(Trim.Move[0], Trim.Move[1], Trim.Move[2]));
 		return true;
 	}
 
-	// Where the gun in the right hand is now (as GunInHand puts it): its frame's middle (the right palm) and its ways (X along the barrel, Y
-	// its right, Z its top), in the character's space. False if the hand has no fingers to tell by.
-	inline bool GunNow(const FRig& Rig, const FPose& Pose, FVec& O, FVec& X, FVec& Y, FVec& Z)
+	// Where the gun in the right hand is now (as GunInHand puts it): its frame's middle (its grip) and its ways (X along the barrel, Y its
+	// right, Z its top), in the character's space. False if the hand has no fingers to tell by.
+	inline bool GunNow(const FRig& Rig, const FPose& Pose, FVec& O, FVec& X, FVec& Y, FVec& Z, const FMove* Hold = nullptr)
 	{
 		FVec Along, Top, Grip;
-		if (!GunInHand(Rig, 1, Along, Top, Grip)) return false;
+		if (!GunInHand(Rig, 1, Along, Top, Grip, Hold)) return false;
 		const FXf& H = Pose.Space[size_t(Rig.Bone[HandR])];
 		O = H.T + Turn(H.R, Mul(H.S, Grip));
 		X = Unit(Turn(H.R, Along));
@@ -713,17 +854,17 @@ namespace SunsetMoves
 		return true;
 	}
 
-	// The left hand put on the gun in the right hand: its palm at Spot (in the gun's frame: x along the barrel, y right, z up, from the right
-	// palm), its knuckles and its index finger's side pointing Knuckles and Side (also the gun's), the arm bent to reach it with the elbow
-	// on the side it is on now. False if the hands have no fingers to tell by. (Too far away: the arm straight towards it.)
-	inline bool ReachLeftHand(const FRig& Rig, FPose& Pose, const FVec& Spot, const FVec& Knuckles, const FVec& Side)
+	// The left hand put on the gun in the right hand: its palm at Spot (in the gun's frame: x along the barrel, y right, z up, from the middle
+	// of its grip), its knuckles and its index finger's side pointing Knuckles and Side (also the gun's), the arm bent to reach it with the
+	// elbow on the side it is on now. False if the hands have no fingers to tell by. (Too far away: the arm straight towards it.)
+	inline bool ReachLeftHand(const FRig& Rig, FPose& Pose, const FVec& Spot, const FVec& Knuckles, const FVec& Side, const FMove* Hold = nullptr)
 	{
 		FVec O, X, Y, Z;
-		if (!GunNow(Rig, Pose, O, X, Y, Z) || Rig.IndexBone[0] < 0 || Rig.PinkyBone[0] < 0) return false;
+		if (!GunNow(Rig, Pose, O, X, Y, Z, Hold) || Rig.IndexBone[0] < 0 || Rig.PinkyBone[0] < 0) return false;
 		const FVec K = Unit(X * Knuckles.X + Y * Knuckles.Y + Z * Knuckles.Z, X);
 		const FVec S = Unit(Flat(X * Side.X + Y * Side.Y + Z * Side.Z, K), Z);
 		const int Ua = Rig.Bone[UpperArmL], La = Rig.Bone[LowerArmL], Hl = Rig.Bone[HandL];
-		const double Palm = Length((Rig.At(Rig.IndexBone[0]) + Rig.At(Rig.PinkyBone[0])) * 0.5 - Rig.At(Hl)) * 0.55;
+		const double Palm = PalmOf(Rig, 0) * 0.55;
 		const FVec Wrist = O + X * Spot.X + Y * Spot.Y + Z * Spot.Z - K * Palm;
 
 		const FVec Sh = Pose.At(Ua), El = Pose.At(La), Wr = Pose.At(Hl);
@@ -740,5 +881,68 @@ namespace SunsetMoves
 		Pose.TurnBone(Rig, La, Between(Unit(Pose.At(Hl) - ElNow), Unit(Sh + U * D - ElNow)));
 		Pose.TurnBone(Rig, Hl, ToWanted(Rig, Pose, HandL, K, S));
 		return true;
+	}
+
+	// A hand's fingers closed (or opened) as F says, Weight (0..1) of the way from how they are. The hand stays where it is.
+	inline void PoseFingers(const FRig& Rig, FPose& Pose, int Side, const FFingers& F, double Weight)
+	{
+		if (!F.bAny || Weight <= 0.0 || !Rig.bFingers[Side]) return;
+		const int Which = Side ? HandR : HandL, H = Rig.Bone[Which];
+		const FRot Since = Pose.Space[size_t(H)].R * Inverse(Rig.RefSpace[size_t(H)].R);
+		const FVec K = Turn(Since, Rig.RefFirst[Which]), S = Turn(Since, Rig.RefSecond[Which]), N = Side ? Cross(K, S) : Cross(S, K);
+		for (int I = 0; I < NumFingerBones; ++I)
+		{
+			const size_t B = size_t(Rig.FingerBone[Side][I]);
+			const FXf& Pa = Pose.Space[size_t(Rig.Parents[B])];
+			FXf Here = Mul(Pose.Local[B], Pa);          // (its own finger's bones before it have turned)
+			const FVec Want = Unit(K * F.Way[I].X + S * F.Way[I].Y + N * F.Way[I].Z, K);
+			Here.R = Normal(Part(Between(Turn(Here.R, Rig.FingerWay[Side][I]), Want), std::fmin(1.0, Weight)) * Here.R);
+			Pose.Space[B] = Here;
+			Pose.Local[B] = Relative(Here, Pa);
+		}
+	}
+
+	// How fingers lie, for the moves that do not say: a fist, a hand round a pistol's grip with a finger on the trigger, round something thick
+	// (a gun's fore-end), round a handle (a knife), flat round another hand, or at rest.
+	enum class EHand { Rest, Fist, Trigger, Round, Handle, Cup };
+	inline FFingers HandOf(EHand How)
+	{
+		// each finger's three bones by how far they are bent from the knuckles' way towards the palm, in degrees; the thumb by its directions
+		struct FBends { double Finger[4][3]; double Thumb[9]; };
+		static const FBends All[6] = {
+			{ { { 14, 38, 50 }, { 22, 52, 68 }, { 26, 60, 76 }, { 28, 62, 80 } }, { 0.80, 0.50, 0.33, 0.93, 0.20, 0.31, 0.96, 0.05, 0.28 } },
+			{ { { 66, 158, 228 }, { 72, 164, 232 }, { 74, 164, 232 }, { 74, 160, 228 } }, { 0.62, 0.38, 0.69, 0.72, -0.18, 0.67, 0.60, -0.58, 0.55 } },
+			{ { { 16, 52, 88 }, { 78, 146, 200 }, { 86, 146, 200 }, { 88, 146, 200 } }, { 0.62, 0.52, 0.59, 0.80, 0.18, 0.57, 0.86, 0.04, 0.51 } },
+			{ { { 40, 82, 122 }, { 46, 90, 130 }, { 50, 94, 134 }, { 54, 98, 136 } }, { 0.50, 0.66, 0.56, 0.62, 0.40, 0.68, 0.58, 0.22, 0.78 } },
+			{ { { 58, 138, 196 }, { 70, 148, 204 }, { 76, 150, 206 }, { 80, 150, 206 } }, { 0.55, 0.45, 0.70, 0.66, 0.02, 0.75, 0.62, -0.30, 0.72 } },
+			{ { { 36, 74, 104 }, { 44, 84, 112 }, { 46, 86, 114 }, { 46, 84, 112 } }, { 0.70, 0.68, 0.22, 0.90, 0.40, 0.16, 0.95, 0.26, 0.17 } },
+		};
+		const FBends& B = All[int(How)];
+		FFingers F;
+		F.bAny = true;
+		for (int J = 0; J < 3; ++J) F.Way[J] = Unit(Make(B.Thumb[J * 3], B.Thumb[J * 3 + 1], B.Thumb[J * 3 + 2]));
+		static const double Spread[4] = { -0.02, -0.02, 0.0, 0.05 };
+		for (int Each = 0; Each < 4; ++Each)
+		{
+			for (int J = 0; J < 3; ++J)
+			{
+				const double A = B.Finger[Each][J] * 3.14159265358979323846 / 180.0;
+				F.Way[3 + Each * 3 + J] = Unit(Make(std::cos(A), Spread[Each], std::sin(A)));
+			}
+		}
+		return F;
+	}
+
+	// The fingers of a move that does not say, by its name (what it is for): Side 0 the left hand, 1 the right.
+	inline FFingers FingersFor(const std::string& Name, int Side)
+	{
+		const auto Has = [&Name](const char* Part) { return Name.find(Part) != std::string::npos; };
+		if (Has("Fists") || Has("Punch") || Has("Kick")) return HandOf(EHand::Fist);
+		if (Has("Knife") || Has("Stab")) return HandOf(Side ? EHand::Handle : EHand::Rest);
+		if (Has("HostageHands")) return HandOf(EHand::Round);
+		if (Has("Hostage")) return HandOf(Side ? EHand::Trigger : EHand::Fist);
+		if (Has("Pistol")) return HandOf(Side ? EHand::Trigger : EHand::Cup);
+		if (Has("SMG") || Has("Rifle") || Has("Shotgun") || Has("Rocket")) return HandOf(Side ? EHand::Trigger : EHand::Round);
+		return FFingers();
 	}
 }
