@@ -1,0 +1,159 @@
+wait 2
+ready 300
+wait 14
+hud 0
+where
+doors
+play
+go -29899 -101 165 46
+wait 4
+exec sc.GunSkins 1
+sheet guns_1 4 720
+weapon 1
+wait 3
+play
+wait 1
+shot g1_play
+camp 25 180 30 -4 -90 42
+wait 1
+shot g1_right
+camp 190 20 30 -4 180 42
+wait 1
+shot g1_front
+camp 25 -180 30 -4 90 42
+wait 1
+shot g1_left
+play
+key RightMouseButton 5
+wait 2.5
+shot g1_aim
+wait 3
+weapon 2
+wait 3
+play
+wait 1
+shot g2_play
+camp 25 180 30 -4 -90 42
+wait 1
+shot g2_right
+camp 190 20 30 -4 180 42
+wait 1
+shot g2_front
+camp 25 -180 30 -4 90 42
+wait 1
+shot g2_left
+play
+key RightMouseButton 5
+wait 2.5
+shot g2_aim
+wait 3
+weapon 3
+wait 3
+play
+wait 1
+shot g3_play
+camp 25 180 30 -4 -90 42
+wait 1
+shot g3_right
+camp 190 20 30 -4 180 42
+wait 1
+shot g3_front
+camp 25 -180 30 -4 90 42
+wait 1
+shot g3_left
+play
+key RightMouseButton 5
+wait 2.5
+shot g3_aim
+wait 3
+sheetend
+sheet guns_2 4 720
+exec r.SkeletalMeshLODBias 1
+wait 2
+camp 60 75 25 -6 -130 40
+wait 1
+shot g3_bias1
+exec r.SkeletalMeshLODBias 0
+wait 2
+shot g3_bias0
+exec sc.GunSkins 0
+weapon 1
+wait 2
+weapon 3
+wait 3
+camp 60 75 25 -6 -130 40
+wait 1
+shot g3_plain
+weapon 1
+wait 3
+camp 60 75 25 -6 -130 40
+wait 1
+shot g1_plain
+exec sc.GunSkins 1
+weapon 2
+wait 1
+weapon 1
+wait 3
+camp 60 75 25 -6 -130 40
+wait 1
+shot g1_painted
+exec r.SkeletalMeshLODBias 1
+wait 2
+shot g1_bias1
+exec r.SkeletalMeshLODBias 0
+weapon 2
+wait 3
+play
+stick LeftY 1 4
+wait 2
+shot g2_walk
+wait 3
+camp 60 75 25 -6 -130 40
+wait 1
+shot g2_near
+weapon 4
+wait 3
+camp 60 160 25 -6 -110 48
+wait 1
+shot g4_right
+weapon 5
+wait 3
+camp 60 75 25 -6 -130 40
+wait 1
+shot g5_near
+sheetend
+weapon 0
+sheet doors_before 3 900
+door 0
+wait 6
+camp -900 260 140 2 -14 80
+wait 2
+shot door_0
+door 1
+wait 6
+camp -900 260 140 2 -14 80
+wait 2
+shot door_1
+door 2
+wait 6
+camp -900 260 140 2 -14 80
+wait 2
+shot door_2
+door 3
+wait 6
+camp -900 260 140 2 -14 80
+wait 2
+shot door_3
+door 4
+wait 6
+camp -900 260 140 2 -14 80
+wait 2
+shot door_4
+door 5
+wait 6
+camp -900 260 140 2 -14 80
+wait 2
+shot door_5
+sheetend
+doors
+quit

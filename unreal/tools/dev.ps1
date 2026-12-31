@@ -9,6 +9,8 @@
 #                  [-Live]                         and then what out\live.txt says, each time that file changes, until it says quit (or 25 minutes without)
 #   dev.ps1 go     -Ref <commit> -Tour <file>      update, then run: one step from a change to its pictures (stops there if the build fails)
 #   dev.ps1 python -Script <file>                  a Python script in the editor without a window
+#   dev.ps1 batch  -List <file>                    several of these one after another, one to a line: "tour <file>", "live <file>", "python <file>", "pythongpu <file>",
+#                                                  "build" (what follows  --  on a line is added to the game's or the editor's own command); a second tour's log is run-game2.log...
 #   dev.ps1 get    -List <file>                    downloads (lines of: folder-or-file<TAB>https address[<TAB>md5]) into out\get, or -To <folder>
 #   dev.ps1 status [-Lines n] [-Wait seconds]      what is running and the end of its log (-Wait: until it ends, or that long)
 #   dev.ps1 stop                                   stops what this file started, nothing else
@@ -148,6 +150,17 @@ function Get-RunLine([string]$Log) {
     return ('start "" /wait "' + $exe + '" ' + $a + ' ' + $More)
 }
 
+function Get-PythonLine([string]$File, [bool]$WithGpu, [string]$Log, [string]$Extra) {
+    $exe = Join-Path (Get-EngineRoot) 'Engine\Binaries\Win64\UnrealEditor-Cmd.exe'
+    $a = '"' + (Get-Project) + '" -run=pythonscript -script="' + (Resolve-Path -LiteralPath $File).Path.Replace('\', '/') + '" -unattended -nop4 -nosplash -abslog="' + $Log + '"'
+    if (-not $WithGpu) { $a += ' -nullrhi' } else { $a += ' -AllowCommandletRendering' }
+    return ('"' + $exe + '" ' + $a + ' ' + $Extra)
+}
+
+function Get-BuildLine([string]$Extra) {
+    return ('call "' + (Join-Path (Get-EngineRoot) 'Engine\Build\BatchFiles\Build.bat') + '" CitySampleEditor Win64 Development -Project="' + (Get-Project) + '" -WaitMutex -NoHotReloadFromIDE ' + $Extra)
+}
+
 # One message to the editor's own assistant connection (Unreal MCP, on this PC only). Gives the web answer.
 function Send-Mcp([hashtable]$Body, [string]$Session = '') {
     $h = @{ 'Accept' = 'application/json, text/event-stream' }
@@ -222,22 +235,43 @@ switch ($Do) {
         $run = Get-RunLine $log
         Start-Job2 'go' (@(Get-UpdateLines) + @('if errorlevel 1 (echo [the update failed: not starting the game] & exit /b 1)', 'echo [starting the game at %time%]', $run))
     }
-    'build' {
-        $up = Get-Project
-        $bat = Join-Path (Get-EngineRoot) 'Engine\Build\BatchFiles\Build.bat'
-        Start-Job2 'build' @(('call "' + $bat + '" CitySampleEditor Win64 Development -Project="' + $up + '" -WaitMutex -NoHotReloadFromIDE ' + $More))
+    'build' { Start-Job2 'build' @((Get-BuildLine $More)) }
+    'batch' {
+        $body = @()
+        $games = 0; $scripts = 0
+        foreach ($l in [IO.File]::ReadAllLines((Resolve-Path -LiteralPath $List).Path)) {
+            if (-not $l.Trim() -or $l.StartsWith('#')) { continue }
+            $q = $l -split ' -- ', 2
+            $p = $q[0].Trim().Split(' ', 2)
+            $More = $(if ($q.Count -gt 1) { $q[1].Trim() } else { '' })
+            $File = $(if ($p.Count -gt 1) { $p[1].Trim().Trim('"') } else { '' })
+            $body += ('echo [' + ($p[0] + ' ' + $File).Replace('&', '^&') + ' at %time%]')
+            switch ($p[0]) {
+                { $_ -in 'tour', 'live' } {
+                    $games++
+                    $log = Join-Path $Out ('run-game' + $(if ($games -gt 1) { [string]$games } else { '' }) + '.log')
+                    if (Test-Path -LiteralPath $log) { Remove-Item -LiteralPath $log -Force }
+                    $Tour = $File
+                    $Live = ($p[0] -eq 'live')
+                    $body += (Get-RunLine $log)
+                }
+                { $_ -in 'python', 'pythongpu' } {
+                    $scripts++
+                    $body += (Get-PythonLine $File ($p[0] -eq 'pythongpu') (Join-Path $Out ('python-editor' + $(if ($scripts -gt 1) { [string]$scripts } else { '' }) + '.log')) $More)
+                }
+                'build' { $body += (Get-BuildLine $More); $body += 'if errorlevel 1 (echo [the build failed: the rest is left out] & exit /b 1)' }
+                default { throw ('a strange line in the list: ' + $l) }
+            }
+        }
+        Start-Job2 'batch' $body
     }
     'run' {
         $log = Join-Path $Out 'run-game.log'
         Start-Job2 'run' @((Get-RunLine $log)) $log
     }
     'python' {
-        $up = Get-Project
-        $exe = Join-Path (Get-EngineRoot) 'Engine\Binaries\Win64\UnrealEditor-Cmd.exe'
         $log = Join-Path $Out 'python-editor.log'
-        $a = '"' + $up + '" -run=pythonscript -script="' + (Resolve-Path -LiteralPath $Script).Path.Replace('\', '/') + '" -unattended -nop4 -nosplash -abslog="' + $log + '"'
-        if (-not $Gpu) { $a += ' -nullrhi' } else { $a += ' -AllowCommandletRendering' }
-        Start-Job2 'python' @(('"' + $exe + '" ' + $a + ' ' + $More)) $log
+        Start-Job2 'python' @((Get-PythonLine $Script ([bool]$Gpu) $log $More)) $log
     }
     'get' {
         $dest = $(if ($To) { $To } else { Join-Path $Out 'get' })
@@ -260,5 +294,5 @@ switch ($Do) {
         $j = Get-Job
         if ($j -and $j.running) { Stop-Tree $j.id; 'Stopped "' + $j.name + '".' } else { 'Nothing is running.' }
     }
-    default { 'info, pull, update, build, run, go, python, get, editor, ask, status or stop' }
+    default { 'info, pull, update, build, run, go, batch, python, get, editor, ask, status or stop' }
 }
