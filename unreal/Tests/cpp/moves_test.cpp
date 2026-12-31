@@ -99,9 +99,9 @@ static int Index(const FBody& B, const char* Name)
 }
 
 // The directions of the reference pose itself, as a move frame (in the move's x forward, y right, z up)
-static FFrame RefFrame(const FRig& Rig)
+static SunsetMoves::FFrame RefFrame(const FRig& Rig)
 {
-	FFrame F;
+	SunsetMoves::FFrame F;
 	for (int P = 0; P < NumParts; ++P)
 	{
 		F.First[P] = Make(Dot(Rig.RefFirst[P], Rig.Fwd), Dot(Rig.RefFirst[P], Rig.Right), Dot(Rig.RefFirst[P], Rig.Up));
@@ -110,7 +110,7 @@ static FFrame RefFrame(const FRig& Rig)
 	return F;
 }
 
-static FPose Posed(const FBody& B, unsigned Seed, const FFrame& F, EMode Mode, FRig& Rig)
+static FPose Posed(const FBody& B, unsigned Seed, const SunsetMoves::FFrame& F, EMode Mode, FRig& Rig)
 {
 	std::string Why;
 	const std::vector<FXf> Local = B.Ref(Seed);
@@ -178,7 +178,7 @@ static void Reading()
 	Check("its name, rate, mode and frames", M.Name == "Test" && M.Fps == 30.0 && M.Mode == EMode::Upper && M.Frames.size() == 2);
 	Check("the directions come out unit length", std::fabs(Length(M.Frames[1].Second[FootR]) - 1.0) < 1e-9 && M.Frames[1].Lift == 0.25);
 	Check("it lasts from the first frame to the last", std::fabs(M.Length() - 1.0 / 30.0) < 1e-12);
-	const FFrame Mid = Sample(M, 0.5 / 30.0);
+	const SunsetMoves::FFrame Mid = Sample(M, 0.5 / 30.0);
 	Check("between two frames, in between", std::fabs(Mid.Lift - 0.125) < 1e-9);
 	Check("after the end, the last frame", Sample(M, 9.0).Lift == 0.25);
 	std::string Bad = MoveText(2);
@@ -225,7 +225,7 @@ static void Reading()
 	Jab.Frames.resize(31);
 	for (int K = 0; K <= 30; ++K)
 	{
-		FFrame& F = Jab.Frames[size_t(K)];
+		SunsetMoves::FFrame& F = Jab.Frames[size_t(K)];
 		for (int P = 0; P < NumParts; ++P) { F.First[P] = Make(0, 0, -1); F.Second[P] = Make(1, 0, 0); }
 		F.First[Chest] = Make(1, 0, 0); F.Second[Chest] = Make(0, 0, 1);
 		const double Out = std::fmax(0.0, 1.0 - std::fabs(double(K) - 12.0) / 6.0);          // (the left arm out and back, straight at the 12th frame)
@@ -234,7 +234,7 @@ static void Reading()
 	}
 	Check("else as the fist gets furthest forward, once", Strikes(Jab, false).size() == 1 && std::fabs(Strikes(Jab, false)[0] - 0.4) < 0.02, std::to_string(Strikes(Jab, false)[0]));
 	Check("and a kick as the foot does", Strikes(Jab, true).size() == 1 && std::fabs(Strikes(Jab, true)[0] - 21.0 / 30.0) < 0.05, std::to_string(Strikes(Jab, true)[0]));
-	const FFrame Between = Mix(Jab.Frames[0], Jab.Frames[12], 1.0);
+	const SunsetMoves::FFrame Between = Mix(Jab.Frames[0], Jab.Frames[12], 1.0);
 	Check("one frame mixed all the way into another is that other", Length(Between.First[UpperArmL] - Jab.Frames[12].First[UpperArmL]) < 1e-9);
 }
 
@@ -260,7 +260,7 @@ static void Posing()
 	}
 
 	// a pose: turned a quarter to the right, the right arm out forward with the forearm up, the left knee up with the shin hanging
-	FFrame F = RefFrame(Rig);
+	SunsetMoves::FFrame F = RefFrame(Rig);
 	const FVec Fw = Make(1, 0, 0), Rt = Make(0, 1, 0), Upv = Make(0, 0, 1);
 	F.First[Pelvis] = Rt; F.Second[Pelvis] = Upv;
 	F.First[Chest] = Unit(Fw + Rt); F.Second[Chest] = Upv;
@@ -309,7 +309,7 @@ static void Posing()
 	}
 	// a jump: off the floor by the share of the leg
 	{
-		FFrame J = F;
+		SunsetMoves::FFrame J = F;
 		J.Lift = 0.3;
 		FRig R;
 		const FPose P = Posed(B, 5, J, EMode::Full, R);
@@ -350,7 +350,7 @@ static void Posing()
 	{
 		FRig R;
 		R.Build(B.Names, B.Parents, B.Ref(19), Why);
-		FFrame Out = RefFrame(R);
+		SunsetMoves::FFrame Out = RefFrame(R);
 		Out.First[UpperArmR] = Fw; Out.Second[UpperArmR] = Upv;
 		Out.First[LowerArmR] = Fw;
 		const double Rad = 3.14159265358979323846 / 180.0;
@@ -372,7 +372,7 @@ static void Posing()
 	{
 		FRig R;
 		R.Build(B.Names, B.Parents, B.Ref(23), Why);
-		FFrame Out = RefFrame(R);
+		SunsetMoves::FFrame Out = RefFrame(R);
 		Out.First[UpperArmR] = Fw; Out.Second[UpperArmR] = Upv;
 		Out.First[LowerArmR] = Fw;
 		Out.First[UpperArmL] = Fw; Out.Second[UpperArmL] = Upv;
@@ -398,7 +398,7 @@ static void Posing()
 	{
 		FRig R;
 		R.Build(B.Names, B.Parents, B.Ref(29), Why);
-		FFrame Out = RefFrame(R);
+		SunsetMoves::FFrame Out = RefFrame(R);
 		for (int Up : { UpperArmL, UpperArmR }) { Out.First[Up] = Fw; Out.Second[Up] = Upv; Out.First[Up + 1] = Fw; }
 		Out.First[Chest] = Unit(Fw + Rt);
 		Out.First[Head] = Unit(Fw + Rt);
@@ -424,7 +424,7 @@ static void Posing()
 		FRig R;
 		const std::vector<FXf> Local = B.Ref(41);
 		R.Build(B.Names, B.Parents, Local, Why);
-		FFrame Out = RefFrame(R);
+		SunsetMoves::FFrame Out = RefFrame(R);
 		Out.First[Chest] = Unit(Fw - Upv * 0.6);
 		Out.Second[Chest] = Unit(Upv + Fw * 0.6);
 		Out.First[UpperArmR] = Upv;          // (not for a flinch)
@@ -445,7 +445,7 @@ static void Posing()
 	{
 		FRig R;
 		R.Build(B.Names, B.Parents, B.Ref(37), Why);
-		FFrame Out = RefFrame(R);
+		SunsetMoves::FFrame Out = RefFrame(R);
 		Out.First[UpperArmR] = Unit(Fw * 0.3 - Upv); Out.Second[UpperArmR] = Fw;
 		Out.First[LowerArmR] = Fw;
 		Out.First[HandR] = Fw; Out.Second[HandR] = Upv;
@@ -512,7 +512,7 @@ static void Falling()
 	Check("standing, the soles are the lowest", std::fabs(LowestOf(R, Stood)) < 1e-6 && std::fabs(LowestOf(R, Stood, true)) < 1e-6, std::to_string(LowestOf(R, Stood)));
 
 	// flat on the back, the head behind
-	FFrame Back;
+	SunsetMoves::FFrame Back;
 	const FVec Behind = Fw * -1.0;
 	for (int P : { Pelvis, Chest, Head }) { Back.First[P] = Upv; Back.Second[P] = Behind; }
 	for (int P : { UpperArmL, LowerArmL, HandL, UpperArmR, LowerArmR, HandR }) { Back.First[P] = Fw; Back.Second[P] = Upv; }
@@ -522,7 +522,7 @@ static void Falling()
 	double Belly = 0.0;
 	const FVec Lies = LiesTo(Back, Belly);
 	Check("on their back, the head behind them", Belly > 0.99 && Degrees(Lies, Behind) < 1e-3, std::to_string(Belly) + " " + Str(Lies));
-	FFrame Face = Back;
+	SunsetMoves::FFrame Face = Back;
 	for (int P : { Pelvis, Chest, Head }) { Face.First[P] = Upv * -1.0; Face.Second[P] = Fw; }
 	const FVec Down = LiesTo(Face, Belly);
 	Check("on their face, the head in front", Belly < -0.99 && Degrees(Down, Fw) < 1e-3);

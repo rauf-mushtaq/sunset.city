@@ -257,7 +257,7 @@ const job = (cmd, args, timeout) => new Promise(done => {
 if (cxx) {
   const cpp = f => path.join(ROOT, 'unreal/Tests/cpp', f), inc = ['-I', cpp('stub'), '-I', path.join(src, 'Private'), '-I', path.join(src, 'Public')];
   const movesDir = path.join(ROOT, 'unreal/Plugins/SunsetCityGame/Moves'), moves = fs.readdirSync(movesDir).filter(f => f.endsWith('.txt')).sort();
-  const strict = ['-std=c++17', '-O1', '-Wall', '-Wextra', '-Wshadow', '-Wconversion', '-Werror'], loose = ['-std=c++17', '-O2', '-Wall', '-Wextra', '-Wshadow', '-Werror'];
+  const strict = ['-std=c++17', '-O1', '-Wall', '-Wextra', '-Wshadow', '-Wconversion', '-Werror', '-include', cpp('engine_names.h')], loose = ['-std=c++17', '-O2', '-Wall', '-Wextra', '-Wshadow', '-Werror'];
   const programs = [
     ['radio_test', [...loose, '-I', cpp('stub'), '-I', path.join(src, 'Public'), cpp('radio_test.cpp'), path.join(src, 'Private/SunsetCityRadio.cpp')], []],
     ['pad_test', [...loose, ...inc, cpp('pad_test.cpp'), path.join(src, 'Private/SunsetCityPadHid.cpp')], []],

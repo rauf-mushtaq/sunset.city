@@ -45,8 +45,8 @@ namespace SunsetJump
 		FFeet Out;
 		if (M.Frames.empty()) return Out;
 		const double Step = 1.0 / std::fmax(1.0, M.Fps), T0 = std::fmax(0.0, std::fmin(Time, M.Length() - Step)), T1 = T0 + Step;
-		const FFrame Now = Sample(M, Time), A = Sample(M, T0), B = Sample(M, T1);
-		const auto Foot = [](const FFrame& F, int K) { return F.First[K ? ThighR : ThighL] * 0.5 + F.First[K ? CalfR : CalfL] * 0.5; };
+		const SunsetMoves::FFrame Now = Sample(M, Time), A = Sample(M, T0), B = Sample(M, T1);
+		const auto Foot = [](const SunsetMoves::FFrame& F, int K) { return F.First[K ? ThighR : ThighL] * 0.5 + F.First[K ? CalfR : CalfL] * 0.5; };
 		for (int K = 0; K < 2; ++K)
 		{
 			Out.At[K] = Foot(Now, K);

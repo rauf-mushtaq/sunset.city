@@ -14,14 +14,13 @@ static void Check(const char* What, bool bOk, const std::string& Detail = std::s
 static std::string Num(double V) { char B[40]; std::snprintf(B, sizeof(B), "%.3f", V); return B; }
 
 using namespace SunsetJump;
-using SunsetMoves::FFrame;
 using SunsetMoves::FMove;
 using SunsetMoves::Make;
 
 // Legs that swing: the right one ahead at Phase 0, the left one half a round later.
-static FFrame Legs(double Phase)
+static SunsetMoves::FFrame Legs(double Phase)
 {
-	FFrame F;
+	SunsetMoves::FFrame F;
 	const double A = 0.6 * std::cos(Phase * 6.283185307), B = -A;
 	F.First[SunsetMoves::ThighR] = F.First[SunsetMoves::CalfR] = Make(std::sin(A), 0.0, -std::cos(A));
 	F.First[SunsetMoves::ThighL] = F.First[SunsetMoves::CalfL] = Make(std::sin(B), 0.0, -std::cos(B));

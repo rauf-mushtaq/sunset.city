@@ -444,7 +444,7 @@ namespace SunsetGait
 		{
 			if (!bAny) return F;
 			using namespace SunsetMoves;
-			FFrame O = F;
+			SunsetMoves::FFrame O = F;
 			const double* V = Off;
 			for (int P = 0; P < NumParts; ++P, V += 6)
 			{
@@ -684,11 +684,10 @@ namespace SunsetGait
 		void To(int NewClip, double NewTime)
 		{
 			const double Dt = 1.0 / 60.0;
-			using SunsetMoves::FFrame;
-			const FFrame Now = Drift.On(Of->FrameAt(Clip, Time));
+			const SunsetMoves::FFrame Now = Drift.On(Of->FrameAt(Clip, Time));
 			FDrift Was = Drift;          // (how it was a moment ago: what was still dying away then, too)
 			Was.Fade(-Dt, 0.095);
-			const FFrame Before = Was.On(Of->FrameAt(Clip, Of->Loops(Clip) ? Time - Dt : std::fmax(0.0, Time - Dt)));
+			const SunsetMoves::FFrame Before = Was.On(Of->FrameAt(Clip, Of->Loops(Clip) ? Time - Dt : std::fmax(0.0, Time - Dt)));
 			Drift.Over(Now, Before, Of->FrameAt(NewClip, NewTime), Of->FrameAt(NewClip, NewTime + Dt), Dt);
 			Clip = NewClip;
 			Time = NewTime;
