@@ -17,8 +17,11 @@ class UNiagaraComponent;
 class UNiagaraSystem;
 class UPointLightComponent;
 class USceneComponent;
+class UStaticMesh;
+class UStaticMeshComponent;
 class USoundAttenuation;
 class USoundBase;
+class UTexture2D;
 class UWorld;
 
 // A car that has been hit by an explosion: alight until its tank goes, then a wreck.
@@ -33,6 +36,8 @@ struct FSunsetWreck
 	FVector Last = FVector::ZeroVector;          // where it was a moment ago
 	TArray<FPaint> Paints;                       // what it looked like (City Sample may use the same car again)
 	TArray<TWeakObjectPtr<UMaterialInstanceDynamic>> Hot;          // its burnt paint, cooling
+	TArray<TWeakObjectPtr<UMeshComponent>> Away;                   // its glass and what else is not there any more (put back with the paint)
+	float PaintIn = 0.f;                                           // (it comes apart as it lands: its new parts are burnt too)
 };
 
 struct FSunsetBlasts : public TSharedFromThis<FSunsetBlasts>
@@ -73,6 +78,9 @@ struct FSunsetBlasts : public TSharedFromThis<FSunsetBlasts>
 	// ... that goes on by itself: put out after Secs. bBurns: hurts whoever stands in it. With: what it goes about with (a car), if anything. (Never
 	// hung on it: Epic's fire takes what it hangs on for the shape it burns on.)
 	UNiagaraComponent* Keep(UWorld* W, EFx Which, const FVector& At, const FRotator& Way, float Size, float Secs, bool bBurns = false, const AActor* With = nullptr);
+	// A ball of fire that rolls up from a place and turns to thick black smoke (Size 1: a rocket's, about 8 m across). False: its pictures are not
+	// there.
+	bool Fireball(const FVector& At, float Size);
 	// Whatever burns or smokes on something goes out.
 	void PutOut(const AActor* With);
 	// A flash and the glow after it, lighting the street round it (candelas; seconds; how far it reaches, cm).
@@ -100,6 +108,7 @@ private:
 	void Arrived(int32 Kind, int32 Which, UObject* Got);
 	void Brighten(UWorld* W);
 	void Blacken(UNiagaraSystem* S);
+	void RollBalls(UWorld* W);
 	USoundAttenuation* Attenuation(EReach Reach);
 
 	struct FFlash { TWeakObjectPtr<UPointLightComponent> Light; float Age = 0.f, Secs = 0.f, Peak = 0.f, Glow = 0.f; };
@@ -113,6 +122,13 @@ private:
 		bool bBurns = false, bWith = false;
 		EFx Which = Fire;
 	};
+	struct FBall          // (a picture of fire that faces the camera; a fireball is a few of them)
+	{
+		TWeakObjectPtr<UStaticMeshComponent> Sheet;
+		TWeakObjectPtr<UMaterialInstanceDynamic> Look;
+		FVector At = FVector::ZeroVector;
+		float In = 0.f, Age = 1000.f, Cm = 0.f, Rise = 0.f, Rate = 1.f, Lean = 0.f;
+	};
 	struct FLater { ESound Which = BoomPunch; FVector At = FVector::ZeroVector; float Loud = 1.f, Pitch = 1.f, In = 0.f; EReach Reach = NearHeard; };
 
 	TStrongObjectPtr<UNiagaraSystem> Systems[NumFx];
@@ -120,7 +136,10 @@ private:
 	int32 LastOne[NumSounds] = {};
 	TStrongObjectPtr<UMaterialParameterCollection> Knobs;          // (the effects' brightness)
 	TStrongObjectPtr<USoundAttenuation> Reaches[NumReaches];
-	TStrongObjectPtr<UMaterialInterface> BurntPaint, NoPaint;
+	TStrongObjectPtr<UMaterialInterface> BurntPaint, NoPaint, BallPaint;
+	TStrongObjectPtr<UTexture2D> BallSheets[3];
+	TStrongObjectPtr<UStaticMesh> Flat;
+	TArray<FBall> Balls;
 	TArray<TStrongObjectPtr<UMaterialInterface>> Smokes;          // (the effects' smoke, as black as burning petrol's and tyres')
 	TArray<FFlash> Flashes;
 	TArray<FKept> Kept;

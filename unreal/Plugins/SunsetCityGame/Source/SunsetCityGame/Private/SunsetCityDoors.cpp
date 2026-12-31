@@ -147,7 +147,7 @@ void ASunsetCityDirector::LoadDoors()
 	{
 		TArray<FString> P;
 		Line.ParseIntoArray(P, TEXT("|"), true);
-		if (P.Num() != 7 || P[0] != Here) continue;
+		if (P.Num() < 7 || P[0] != Here) continue;
 		FSunsetFront D;
 		D.At = FVector(FCString::Atod(*P[1]), FCString::Atod(*P[2]), FCString::Atod(*P[3]));
 		D.Yaw = FCString::Atof(*P[4]);
@@ -156,6 +156,8 @@ void ASunsetCityDirector::LoadDoors()
 		for (int32 k = 0; k < SunsetRooms::NumPlaces; ++k) if (P[6] == SunsetRooms::Str(SunsetRooms::KindOf(k))) D.Place = k;
 		D.Seed = SunsetDoorPath::SeedOf(D.At.X, D.At.Y);
 		if (D.Place < 0 || !FrontReady.IsValidIndex(D.Front) || !FrontReady[D.Front]) continue;
+		// (found before a door had to have a whole wall behind it: looked for again, but for your own)
+		if (P.Num() == 7 && !(bOwnHome && FVector::Dist2D(HomeDoor, D.StandAt()) < 450.0) && !(bOwnGarage && FVector::Dist2D(GarageDoor, D.StandAt()) < 450.0)) continue;
 		Doors.Add(D);
 	}
 	UE_LOG(LogTemp, Log, TEXT("Sunset City doors: %d of %d fronts ready, %d doors known in %s, the view through a door %s"), Ready, SunsetDoors::NumFronts, Doors.Num(), *Here,
@@ -170,7 +172,7 @@ void ASunsetCityDirector::SaveDoors() const
 	FFileHelper::LoadFileToStringArray(Old, *SunsetDoors::BookFile());
 	for (const FString& Line : Old) if (!Line.IsEmpty() && !Line.StartsWith(Here + TEXT("|"))) New.Add(Line);          // (another city's)
 	for (const FSunsetFront& D : Doors)
-		New.Add(FString::Printf(TEXT("%s|%.0f|%.0f|%.1f|%.2f|%s|%s"), *Here, D.At.X, D.At.Y, D.At.Z, D.Yaw,
+		New.Add(FString::Printf(TEXT("%s|%.0f|%.0f|%.1f|%.2f|%s|%s|2"), *Here, D.At.X, D.At.Y, D.At.Z, D.Yaw,
 			*SunsetRooms::Str(SunsetInteriorData::Fronts[D.Front].Kind), *SunsetRooms::Str(SunsetRooms::KindOf(D.Place))));
 	FFileHelper::SaveStringArrayToFile(New, *SunsetDoors::BookFile());
 }
@@ -239,9 +241,9 @@ bool ASunsetCityDirector::FitDoor(const FVector& Wall, const FVector& Normal, fl
 	}
 	if (Rays - Missed < 3) return false;
 	if (bForce) { if (Most > 110.f) return false; }
-	else if (Missed * 12 > Rays || Most - Least > 46.f || Most > 60.f) return false;
+	else if (Missed > 0 || Most - Least > 46.f || Most > 60.f) return false;
 
-	// a building goes on up (a kiosk, a bus or a hoarding does not)
+	// a building goes straight on up (a kiosk, a bus, a hoarding or a flower bed with trees in it does not)
 	if (!bForce)
 	{
 		int32 High = 0;
@@ -249,7 +251,7 @@ bool ASunsetCityDirector::FitDoor(const FVector& Wall, const FVector& Normal, fl
 		{
 			FHitResult H;
 			const FVector From = Foot + Side * Along + Out * 320.0 + FVector(0, 0, Up);
-			if (W->LineTraceSingleByObjectType(H, From, From - Out * 620.0, Solid, Q)) ++High;
+			if (W->LineTraceSingleByObjectType(H, From, From - Out * 620.0, Solid, Q) && FMath::Abs(FVector::DotProduct(H.ImpactPoint - Foot, Out) - Most) < 130.0) ++High;
 		}
 		if (High < 3) return false;
 	}
@@ -293,7 +295,8 @@ int32 ASunsetCityDirector::MakeDoor(const FHitResult& Wall, bool bForce)
 	auto Ready = [this](int32 Place) { const int32 R = SunsetRooms::RoomOf(Place); return R >= 0 && RoomReady.IsValidIndex(R) && RoomReady[R]; };
 	auto FrontFor = [&](int32 Place)
 	{
-		const int32 F = SunsetDoors::FrontOf(SunsetRooms::KindOf(Place));
+		// (a clapboard house front belongs in the small towns: in the city people live behind plain doors)
+		const int32 F = Place == SunsetRooms::House && InArea < 0 ? Narrow : SunsetDoors::FrontOf(SunsetRooms::KindOf(Place));
 		return F >= 0 && FrontReady[F] && SunsetInteriorData::Fronts[F].SizeY <= Room + 1.f ? F : Narrow;
 	};
 	FSunsetFront D;

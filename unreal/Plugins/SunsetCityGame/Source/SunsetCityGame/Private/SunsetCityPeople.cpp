@@ -693,8 +693,11 @@ void ASunsetCityDirector::TintClothes(ACharacter* Who, const FLinearColor& Colou
 				if ((N.Contains(TEXT("color")) || N.Contains(TEXT("colour")) || N.Contains(TEXT("tint")) || N.Contains(TEXT("albedo"))) && !N.Contains(TEXT("skin"))) Colours.Add(Info.Name);
 			}
 			if (Colours.Num() == 0) continue;
-			UMaterialInstanceDynamic* Dyn = UMaterialInstanceDynamic::Create(Was, P);
+			// (made in the game already, as a kept look's are: from what that was made from, with its values. One made from another has no paint at all.)
+			UMaterialInstanceDynamic* Old = Cast<UMaterialInstanceDynamic>(Was);
+			UMaterialInstanceDynamic* Dyn = UMaterialInstanceDynamic::Create(Old ? Old->Parent.Get() : Was, P);
 			if (!Dyn) continue;
+			if (Old) Dyn->CopyParameterOverrides(Old);
 			for (const FName& N : Colours) Dyn->SetVectorParameterValue(N, Colour);
 			P->SetMaterial(s, Dyn);
 		}

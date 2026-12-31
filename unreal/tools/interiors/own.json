@@ -1,6 +1,9 @@
 {
- "base": "https://raw.githubusercontent.com/rauf-mushtaq/sunset.city/d3d4e26971efaedff4f81f664b97d088b0084887/",
+ "base": "https://raw.githubusercontent.com/rauf-mushtaq/sunset.city/596325bf74b93e4ee5bb61244f146fdd228162bc/",
  "files": {
+  "fire/sc_fire_ball.png": [7858164, "be65dc2ea09240ac49221a992e0a1913"],
+  "fire/sc_fire_burst.png": [7947332, "9be4221090bfa6cacd96d1157c90af9e"],
+  "fire/sc_fire_roll.png": [6057519, "b2e32ff5068662b2de0486ac11d23237"],
   "marks/sc_chalk.png": [448803, "31f001f7e5d55d02dad619c29ad70d61"],
   "marks/sc_grime_corner.png": [184670, "106870e6f0b9fa31945ae2aed3c6ded7"],
   "marks/sc_grime_low.png": [151143, "2f02ff003815a3133814f99ff9b25b34"],

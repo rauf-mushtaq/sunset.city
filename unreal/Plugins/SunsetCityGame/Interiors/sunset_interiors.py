@@ -1673,7 +1673,8 @@ def import_file(unreal, path, dest, orders=None, name=None):
 
 
 def bring_picture(unreal, folder, path, use, led):
-    """A picture into the project, once however many things wear it, set up for what it is used for ("color", "normal" or "surface")."""
+    """A picture into the project, once however many things wear it, set up for what it is used for ("color", "normal", "surface", or
+    "sheet": moments of a moving picture side by side, every one of them sharp from the start)."""
     eal = unreal.EditorAssetLibrary
     name = picture_name(path)
     here = eal.does_asset_exist(folder + "/" + name)
@@ -1687,8 +1688,8 @@ def bring_picture(unreal, folder, path, use, led):
         led.lose("picture " + name)
         raise RuntimeError(os.path.basename(path) + " was not imported")
     kinds = unreal.TextureCompressionSettings
-    want = {"srgb": use == "color", "compression_settings": {"color": kinds.TC_DEFAULT, "normal": kinds.TC_NORMALMAP, "surface": kinds.TC_MASKS}[use],
-            "virtual_texture_streaming": False, "flip_green_channel": use == "normal" and "_nor_gl" in os.path.basename(path)}
+    want = {"srgb": use == "color", "compression_settings": {"color": kinds.TC_DEFAULT, "normal": kinds.TC_NORMALMAP, "surface": kinds.TC_MASKS, "sheet": kinds.TC_BC7}[use],
+            "never_stream": use == "sheet", "virtual_texture_streaming": False, "flip_green_channel": use == "normal" and "_nor_gl" in os.path.basename(path)}
     if any(t.get_editor_property(k) != v for k, v in want.items()):
         t.set_editor_properties(want)
         eal.save_loaded_asset(t)
@@ -1985,6 +1986,12 @@ def paint_everything(unreal, base, spec, src_root, work, meshes, log, warn, led)
     for what, r in led.gone("paint"):
         if eal.does_asset_exist(folder + "/MI_" + what.split(" ", 1)[1]):
             eal.delete_asset(folder + "/MI_" + what.split(" ", 1)[1])
+    # pictures the game itself asks for by name
+    for name, rel in sorted(spec.get("pictures", {}).items()):
+        try:
+            bring_picture(unreal, base + "/Pictures", os.path.join(src_root, rel), "sheet", led)
+        except Exception as e:
+            warn("the picture " + name + " is not there: " + str(e))
     # what is painted, stained or scuffed on them
     try:
         how = stamp_of(prints, inspect.getsource(make_mark), inspect.getsource(Graph))

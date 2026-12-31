@@ -12,7 +12,7 @@
 import fs from 'fs';
 import path from 'path';
 import { fileURLToPath } from 'url';
-import { ALWAYS, MODELS, SURFACES, MARKS, surfaceMaps, surfaceTone, PLUGIN, catalogJson } from './catalog.mjs';
+import { ALWAYS, PICTURES, MODELS, SURFACES, MARKS, surfaceMaps, surfaceTone, PLUGIN, catalogJson } from './catalog.mjs';
 import { commonRoot, fileUrl } from './preview.mjs';
 import { designMore, designFronts } from './rooms2.mjs';
 
@@ -979,7 +979,7 @@ export function interiorsJson(rooms) {
   }
   const marks = {};
   for (const k of [...new Set(rooms.flatMap(R => (R.marks || []).map(m => m.key)))].sort()) marks[k] = MARKS[k];
-  const out = { models, surfaces, marks, rooms: {} };
+  const out = { models, surfaces, marks, pictures: { ...PICTURES }, rooms: {} };
   for (const R of rooms) {
     out.rooms[R.name] = { pieces: R.pieces };
     if (R.sea !== undefined) { const g = R.grounds[0]; (out.seas ||= {})[R.kind] = { z: R.sea, ground: { x0: g.x0, y0: g.y0, d: g.d, nx: g.nx, h: g.h } }; }          // (what the sea's paint is made from)
@@ -989,7 +989,7 @@ export function interiorsJson(rooms) {
 
 // The file: a line for each shape (a number to a line would make the towns' ground half a million of them).
 export function interiorsText(j) {
-  const L = ['{', ' "models": ' + JSON.stringify(j.models, null, 1).replace(/\n/g, '\n ') + ',', ' "surfaces": {', Object.entries(j.surfaces).map(([k, v]) => `  ${c(k)}: ${JSON.stringify(v)}`).join(',\n'), ' },', ' "marks": ' + JSON.stringify(j.marks || {}) + ','];
+  const L = ['{', ' "models": ' + JSON.stringify(j.models, null, 1).replace(/\n/g, '\n ') + ',', ' "surfaces": {', Object.entries(j.surfaces).map(([k, v]) => `  ${c(k)}: ${JSON.stringify(v)}`).join(',\n'), ' },', ' "marks": ' + JSON.stringify(j.marks || {}) + ',', ' "pictures": ' + JSON.stringify(j.pictures || {}) + ','];
   if (j.seas) L.push(` "seas": ${JSON.stringify(j.seas)},`);
   L.push(' "rooms": {', Object.entries(j.rooms).map(([k, v]) => `  ${c(k)}: { "pieces": {\n` + Object.entries(v.pieces).map(([p, shapes]) => `   ${c(p)}: [\n${shapes.map(q => '    ' + JSON.stringify(q)).join(',\n')}\n   ]`).join(',\n') + '\n  } }').join(',\n'), ' }', '}');
   return L.join('\n') + '\n';

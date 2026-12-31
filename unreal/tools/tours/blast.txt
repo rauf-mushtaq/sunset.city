@@ -1,0 +1,122 @@
+# The explosions: a rocket's ball of fire in the open street in slow motion, a grenade's, one in a row of parked cars, a car's tank going and the
+# wreck afterwards, one in a room, and the start plaza as it looks when you start.
+ready
+wait 4
+hud 0
+
+# the start plaza, as you see it
+go -29899 -101 165 46
+wait 5
+hud 1
+shot pl_1 ui
+hud 0
+go -29899 -101 165 -90
+wait 4
+shot pl_2
+
+# a rocket in the open street, seen from fifteen metres, slowly
+go -29900 -900 165 0
+wait 4
+camp -100 0 150 -3 0 75
+sheet ball_a 4 640
+exec slomo 0.12
+boom 1500 260 0 150 1
+wait 0.2
+shot ba_1
+wait 0.2
+shot ba_2
+wait 0.6
+shot ba_3
+wait 0.8
+shot ba_4
+wait 1.3
+shot ba_5
+wait 1.8
+shot ba_6
+wait 2.6
+shot ba_7
+wait 3.2
+shot ba_8
+wait 4
+shot ba_9
+wait 5
+shot ba_10
+wait 6
+shot ba_11
+wait 8
+shot ba_12
+sheetend
+exec slomo 1
+wait 14
+
+# a grenade
+sheet ball_b 4 640
+exec slomo 0.12
+boom 900 160 0 150 0
+wait 0.3
+shot bb_1
+wait 1
+shot bb_2
+wait 2
+shot bb_3
+wait 4
+shot bb_4
+wait 6
+shot bb_5
+exec slomo 1
+wait 1
+shot bb_6
+wait 3
+shot bb_7
+wait 4
+shot bb_8
+sheetend
+
+# a rocket among parked cars, at its own speed
+wait 6
+sheet ball_c 4 640
+boom 1400 0 0 650 1
+wait 0.05
+shot bc_1
+shot bc_2
+wait 0.3
+shot bc_3
+wait 0.6
+shot bc_4
+wait 1
+shot bc_5
+wait 2
+shot bc_6
+wait 5
+shot bc_7
+wait 10
+shot bc_8
+sheetend
+
+# one car's tank, and the wreck as it burns out
+go -29900 -900 165 180
+wait 6
+sheet ball_d 4 640
+car 1
+camcar 620 520 120 60
+wait 0.15
+shot bd_1
+wait 0.6
+shot bd_2
+wait 2
+shot bd_3
+camcar 420 380 70 55
+wait 4
+shot bd_4
+wait 12
+shot bd_5
+camcar -400 380 60 55
+wait 1
+shot bd_6
+wait 26
+shot bd_7
+camcar 120 420 40 45
+wait 1
+shot bd_8
+sheetend
+fps blast 6

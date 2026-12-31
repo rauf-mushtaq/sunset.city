@@ -1,6 +1,6 @@
 # Credits for the Unreal version's models and pictures
 
-The city itself is Epic Games' City Sample; the way people handle a gun, walk with it, stagger and fall is motion capture from Epic's Lyra; the explosions, fire and smoke are Epic's Niagara Examples Pack. All three come from Epic with your own account and are not part of this repository. The guns, and what the rooms are furnished with, the one-click script downloads from Poly Haven and from this repository's branch `unreal-assets` (`unreal/tools/interiors/own.json` lists its files).
+The city itself is Epic Games' City Sample; the way people handle a gun, walk with it, stagger and fall is motion capture from Epic's Lyra; the sparks, dust, flames and smoke are Epic's Niagara Examples Pack; the gunshots and explosions are Lyra's recordings. All of these come from Epic with your own account and are not part of this repository. The balls of fire (`fire/`) are Unity Labs' "Free VFX image sequences & flipbooks" by Thomas Iché (CC0, https://unity.com/blog/engine-platform/free-vfx-image-sequences-flipbooks), re-packed. The guns, and what the rooms are furnished with, the one-click script downloads from Poly Haven and from this repository's branch `unreal-assets` (`unreal/tools/interiors/own.json` lists its files).
 
 - **Poly Haven** (polyhaven.com): most furniture and most walls and floors. CC0. The list is `unreal/Plugins/SunsetCityGame/Interiors/downloads.txt`.
 - **ambientCG** (ambientcg.com): `surfaces/sc_*`, the fingerprints, scratches and dust (`surfaces/sc_marks`) and the leaks on the walls. CC0.

@@ -31,6 +31,9 @@ const OWN = JSON.parse(fs.readFileSync(path.join(here, 'own.json'), 'utf8'));   
 export const ALWAYS = Object.freeze(['g_pistol_body', 'g_pistol_slide', 'g_pistol_mag', 'g_smg_body', 'g_smg_mag', 'g_smg_bolt', 'g_smg_handle', 'g_shotgun_body',
   'g_shotgun_pump', 'g_shell_shell', 'g_case_case', 'g_rocket_body', 'g_rocket_rocket', 'g_knife_body', 'g_grenade_body', 'g_grenade_pin']);
 
+// ... and pictures: a ball of fire as it rolls up and turns to smoke, 64 moments to a sheet (SunsetCityBlast.cpp reads them)
+export const PICTURES = Object.freeze({ fire_ball: 'fire/sc_fire_ball.png', fire_roll: 'fire/sc_fire_roll.png', fire_burst: 'fire/sc_fire_burst.png' });
+
 export const MODELS = {
   // the weapons, in the parts that move (SunsetCityGunParts.h says where each goes); a spent case, a shell
   g_pistol_body: own('g_pistol_body'), g_pistol_slide: own('g_pistol_slide'), g_pistol_mag: own('g_pistol_mag'), g_smg_body: own('g_smg_body'), g_smg_mag: own('g_smg_mag'), g_smg_bolt: own('g_smg_bolt'),
@@ -483,6 +486,7 @@ export async function fileList() {
   for (const sf of Object.values(SURFACES)) if (sf.tex && sf.tex.startsWith('sc_')) for (const rel of Object.values(surfaceMaps(sf))) ours(rel);
   for (const mk of Object.values(MARKS)) ours(mk.pic);
   ours('surfaces/sc_marks/sc_marks_1k.jpg');
+  for (const pic of Object.values(PICTURES)) ours(pic);
   for (const md of Object.values(MODELS)) {
     if (md.id.startsWith('sc_')) continue;
     const have = models.get(md.id);
@@ -511,7 +515,7 @@ export async function fileList() {
 
 // Whether what rooms.mjs made (interiors.json) needs a file.
 export function usedFiles(json) {
-  const all = new Set(['surfaces/sc_marks/sc_marks_1k.jpg', ...Object.values(json.surfaces).flatMap(s => Object.values(s.maps)), ...Object.values(json.marks).map(m => m.pic)]);
+  const all = new Set(['surfaces/sc_marks/sc_marks_1k.jpg', ...Object.values(json.surfaces).flatMap(s => Object.values(s.maps)), ...Object.values(json.marks).map(m => m.pic), ...Object.values(json.pictures || {})]);
   const ids = new Set(Object.values(json.models).map(m => m.id));
   return rel => all.has(rel) || (rel.startsWith('models/') && ids.has(rel.split('/')[1]));
 }
