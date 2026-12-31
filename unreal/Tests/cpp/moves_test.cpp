@@ -193,13 +193,13 @@ static void Reading()
 	std::string Hold = MoveText(2, "aim 0.4\nready arms\nlefthand 23 -1.5 3 0 2 0 1 0 0\n");
 	Hold.replace(Hold.find("mode upper"), 10, "mode hold");
 	Check("a hold is read with how far it aims, what its ready frame moves and where the left hand holds the gun",
-	      ParseMove(Hold, M, Why) && M.Mode == EMode::Hold && M.Aim == 0.4 && M.Ready == EReady::Arms && M.bLeftHand && M.LeftSpot.X == 23.0 &&
-	      M.LeftSpot.Y == -1.5 && std::fabs(M.LeftKnuckles.Y - 1.0) < 1e-12 && std::fabs(M.LeftSide.X - 1.0) < 1e-12, Why);
+	      ParseMove(Hold, M, Why) && M.Mode == EMode::Hold && M.Aim == 0.4 && M.Ready == EReady::Arms && M.Left.bAny && M.Left.Spot.X == 23.0 &&
+	      M.Left.Spot.Y == -1.5 && std::fabs(M.Left.Knuckles.Y - 1.0) < 1e-12 && std::fabs(M.Left.Side.X - 1.0) < 1e-12, Why);
 	std::string Plain = MoveText(1);
 	Plain.replace(Plain.find("mode upper"), 10, "mode hold");
 	Check("a hold that says no more aims all the way, its one frame turned down when ready, with no left hand",
-	      ParseMove(Plain, M, Why) && M.Aim == 1.0 && M.Ready == EReady::Turned && !M.bLeftHand, Why);
-	Check("any other move does not aim unless it says so", ParseMove(MoveText(1), M, Why) && M.Aim == 0.0 && !M.bLeftHand, Why);
+	      ParseMove(Plain, M, Why) && M.Aim == 1.0 && M.Ready == EReady::Turned && !M.Left.bAny, Why);
+	Check("any other move does not aim unless it says so", ParseMove(MoveText(1), M, Why) && M.Aim == 0.0 && !M.Left.bAny, Why);
 	std::string Flinch = MoveText(1);
 	Flinch.replace(Flinch.find("mode upper"), 10, "mode torso");
 	Check("a flinch (the spine and the head only) is read", ParseMove(Flinch, M, Why) && M.Mode == EMode::Torso, Why);
@@ -388,9 +388,10 @@ static void Posing()
 		      Length(P.At(Index(B, "upperarm_r")) - R.At(Index(B, "upperarm_r"))) < 1e-6);
 		std::vector<char> Mask;
 		Changes(R, EMode::Hold, Mask, How);
-		Check("the right arm alone changes the right arm and what is on it, nothing else",
+		Check("the right arm alone changes the right arm, its shoulder and what is on it, nothing else",
 		      Mask[size_t(Index(B, "upperarm_r"))] && Mask[size_t(Index(B, "index_01_r"))] && Mask[size_t(Index(B, "upperarm_twist_01_r"))] &&
-		      !Mask[size_t(Index(B, "clavicle_r"))] && !Mask[size_t(Index(B, "hand_l"))] && !Mask[size_t(Index(B, "spine_05"))]);
+		      Mask[size_t(Index(B, "clavicle_r"))] && !Mask[size_t(Index(B, "clavicle_l"))] && !Mask[size_t(Index(B, "hand_l"))] &&
+		      !Mask[size_t(Index(B, "spine_05"))]);
 	}
 	// both arms, held ready: the spine and the head stay as they are
 	{
@@ -412,9 +413,9 @@ static void Posing()
 		      Length(P.At(Index(B, "head")) - R.At(Index(B, "head"))) < 1e-6 && Length(P.At(Index(B, "foot_l")) - R.At(Index(B, "foot_l"))) < 1e-6);
 		std::vector<char> Mask;
 		Changes(R, EMode::Hold, Mask, How);
-		Check("both arms alone change both arms and what is on them, not the collarbones or the spine",
+		Check("both arms alone change both arms, their shoulders and what is on them, not the spine",
 		      Mask[size_t(Index(B, "upperarm_l"))] && Mask[size_t(Index(B, "index_01_l"))] && Mask[size_t(Index(B, "hand_r"))] &&
-		      Mask[size_t(Index(B, "upperarm_twist_01_r"))] && !Mask[size_t(Index(B, "clavicle_l"))] && !Mask[size_t(Index(B, "spine_05"))] &&
+		      Mask[size_t(Index(B, "upperarm_twist_01_r"))] && Mask[size_t(Index(B, "clavicle_l"))] && !Mask[size_t(Index(B, "spine_05"))] &&
 		      !Mask[size_t(Index(B, "head"))]);
 	}
 	// a flinch: the spine and the head bend, the arms go with the chest as they are
@@ -599,7 +600,7 @@ static void Shipped(const std::string& Dir, const std::vector<std::string>& File
 			      std::to_string(Slide) + " cm in a frame, " + std::to_string(Planted) + " times on the floor");
 		}
 		// a hold with the left hand on the gun: it reaches it, aimed (and ready, if both hands hold it then)
-		if (M.Mode == EMode::Hold && M.bLeftHand)
+		if (M.Mode == EMode::Hold && M.Left.bAny)
 		{
 			double Miss = 0.0;
 			for (size_t K = 0; K < M.Frames.size() && K < (M.Ready == EReady::Arms ? 2u : 1u); ++K)
@@ -607,11 +608,11 @@ static void Shipped(const std::string& Dir, const std::vector<std::string>& File
 				FPose P;
 				P.From(Rig, Local);
 				Apply(Rig, P, M.Frames[K], M.Mode);
-				ReachLeftHand(Rig, P, M.LeftSpot, M.LeftKnuckles, M.LeftSide);
+				ReachLeftHand(Rig, P, M.Left.Spot, M.Left.Knuckles, M.Left.Side);
 				FVec O, X, Y, Z;
 				GunNow(Rig, P, O, X, Y, Z);
 				const FVec Hand = P.At(Rig.Bone[HandL]), Knuckles = (P.At(Rig.IndexBone[0]) + P.At(Rig.PinkyBone[0])) * 0.5;
-				Miss = std::fmax(Miss, Length(Hand + (Knuckles - Hand) * 0.55 - (O + X * M.LeftSpot.X + Y * M.LeftSpot.Y + Z * M.LeftSpot.Z)));
+				Miss = std::fmax(Miss, Length(Hand + (Knuckles - Hand) * 0.55 - (O + X * M.Left.Spot.X + Y * M.Left.Spot.Y + Z * M.Left.Spot.Z)));
 			}
 			Check((F + ": the left hand reaches where it holds the gun").c_str(), Miss < 1.0, std::to_string(Miss) + " cm");
 		}
@@ -635,7 +636,7 @@ static int Preview(const char* MovePath, const char* OutPath)
 	std::ofstream Out(OutPath);
 	Out << "frame";
 	for (const std::string& N : B.Names) Out << ',' << N << "_f," << N << "_r," << N << "_u";
-	if (M.bLeftHand) Out << ",support_f,support_r,support_u";
+	if (M.Left.bAny) Out << ",support_f,support_r,support_u";
 	Out << '\n';
 	const int Frames = int(M.Frames.size());
 	for (int K = 0; K < Frames; ++K)
@@ -644,19 +645,19 @@ static int Preview(const char* MovePath, const char* OutPath)
 		P.From(Rig, Local);
 		Apply(Rig, P, M.Frames[size_t(K)], M.Mode);
 		// (the left hand on the gun as the game keeps it: aimed, and ready if both hands hold it then)
-		const bool bSupport = M.bLeftHand && (K == 0 || M.Ready == EReady::Arms);
-		if (bSupport) ReachLeftHand(Rig, P, M.LeftSpot, M.LeftKnuckles, M.LeftSide);
+		const bool bSupport = M.Left.bAny && (K == 0 || M.Ready == EReady::Arms);
+		if (bSupport) ReachLeftHand(Rig, P, M.Left.Spot, M.Left.Knuckles, M.Left.Side);
 		Out << K;
 		for (int I = 0; I < Rig.Num(); ++I)
 		{
 			const FVec V = P.At(I);
 			Out << ',' << Dot(V, Rig.Fwd) << ',' << Dot(V, Rig.Right) << ',' << Dot(V, Rig.Up);
 		}
-		if (M.bLeftHand)
+		if (M.Left.bAny)
 		{
 			FVec O, X, Y, Z;
 			GunNow(Rig, P, O, X, Y, Z);
-			const FVec V = O + X * M.LeftSpot.X + Y * M.LeftSpot.Y + Z * M.LeftSpot.Z;
+			const FVec V = O + X * M.Left.Spot.X + Y * M.Left.Spot.Y + Z * M.Left.Spot.Z;
 			Out << ',' << Dot(V, Rig.Fwd) << ',' << Dot(V, Rig.Right) << ',' << Dot(V, Rig.Up);
 		}
 		Out << '\n';

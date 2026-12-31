@@ -215,7 +215,8 @@ namespace SunsetMoves
 		FVec GunBarrel, GunTop, GunAt;    // and the middle of its grip from the wrist, in lengths of the palm (from the wrist to the knuckles)
 		FFingers Fingers[2];              // (holds) the fingers round it (left, right)
 		bool bLoop = false;               // it goes round and round (walking, breathing): the last frame is the first again
-		double Stride = 0.0;              // (walking, running) how far the body goes in one time round, as a share of the leg's length
+		double Stride = 0.0;              // (walking, running) how far the body goes from its first frame to its last, as a share of the leg's length
+		int Rounds = 1;                   // (...) how many times round the legs go in it (a right step and a left one: once round)
 		std::vector<double> Blows;        // (a punch, a kick, the knife) when each blow lands, in seconds, if the file says (else Strikes works it out)
 		std::vector<double> Travel;       // (a roll) how far forward the body has gone at each frame, as a share of the leg's length
 		std::vector<FFrame> Frames;
@@ -280,6 +281,7 @@ namespace SunsetMoves
 			else if (Key == "aim") { Out.Aim = std::fmin(1.0, std::fmax(0.0, std::atof(Rest.c_str()))); bAimSaid = true; }
 			else if (Key == "loop") Out.bLoop = std::atoi(Rest.c_str()) != 0;
 			else if (Key == "stride") Out.Stride = std::fmax(0.0, std::atof(Rest.c_str()));
+			else if (Key == "rounds") Out.Rounds = std::max(1, std::atoi(Rest.c_str()));
 			else if (Key == "travel" || Key == "blows")
 			{
 				std::vector<double>& Into = Key == "blows" ? Out.Blows : Out.Travel;
