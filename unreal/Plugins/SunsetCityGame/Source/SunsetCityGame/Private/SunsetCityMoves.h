@@ -893,6 +893,35 @@ namespace SunsetMoves
 		}
 	}
 
+	// Where a move's blows land when this body does it: when (seconds into it), and how far ahead and to the right of where the hips began the fist or
+	// the foot is then, and how high over the floor (cm).
+	struct FStrike { double At = 0.0, Ahead = 0.0, Across = 0.0, High = 0.0; int Side = 1; };
+	inline std::vector<FStrike> StrikesOf(const FRig& Rig, const FMove& M, bool bFeet)
+	{
+		std::vector<FStrike> Out;
+		if (M.Frames.empty()) return Out;
+		for (const double At : Strikes(M, bFeet))
+		{
+			FPose Pose;
+			Pose.From(Rig, Rig.RefLocal);
+			Apply(Rig, Pose, Sample(M, At), M.Mode);
+			const FVec Gone = PathAt(M, At) * Rig.LegLength;
+			FStrike S;
+			S.At = At;
+			S.Ahead = -1e30;
+			for (int K = 0; K < 2; ++K)
+			{
+				const int Knuckle = Rig.IndexBone[K] >= 0 ? Rig.IndexBone[K] : Rig.Bone[K ? HandR : HandL];
+				const int Ball = Rig.BallBone[K] >= 0 ? Rig.BallBone[K] : Rig.Bone[K ? FootR : FootL];
+				const FVec P = Pose.At(bFeet ? Ball : Knuckle);
+				const double Ahead = Dot(P, Rig.Fwd) + Gone.X;
+				if (Ahead > S.Ahead) { S.Ahead = Ahead; S.Across = Dot(P, Rig.Right) + Gone.Y; S.High = Dot(P, Rig.Up); S.Side = K; }
+			}
+			Out.push_back(S);
+		}
+		return Out;
+	}
+
 	// One pose giving way to another without a jump. When what plays changes, how far each bone is just then from where the new one has it is kept,
 	// and let go over a short while: so what plays is always the whole of it, from wherever the body was (walking, half way through a punch, limp on
 	// the road). The lowest of the body goes from the height it had to the one it gets, so that nobody sinks in or floats on the way.

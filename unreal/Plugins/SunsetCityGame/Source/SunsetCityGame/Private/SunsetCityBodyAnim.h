@@ -83,6 +83,8 @@ struct FSunsetWhole
 
 	void Do(const TSharedPtr<const SunsetMoves::FMove>& Move, float Over = 0.2f, float At = 0.f, float Rate = 1.f, bool bStay = false, float Back = 0.25f, bool bArms = true);
 	void Undo(float Over = 0.25f);
+	// Nothing new to do, only somewhere else to start from: from From (each bone in the mesh's space) back to their own standing and walking.
+	void Take(TArray<FTransform>&& From, float Over) { ComeFrom = MoveTemp(From); DoingOver = Over; ++Asked; }
 	bool Does() const { return Doing.IsValid(); }
 	bool Does(const TCHAR* Group) const;                   // (a move of that kind: Fall, Rise, Guard...)
 	float DoingLeft() const { return Doing.IsValid() ? FMath::Max(0.f, float(Doing->Length()) - DoingAt) / FMath::Max(0.05f, DoingRate) : 0.f; }

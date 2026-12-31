@@ -59,6 +59,8 @@ struct FSunsetBlasts : public TSharedFromThis<FSunsetBlasts>
 		ShotgunNear, ShotgunWorks, ShotgunWeight, ShotgunStreet, ShotgunStreetFar, ShotgunRoom,
 		// handling them
 		PistolOut, PistolIn, PistolSlide, PistolDry, RifleOut, RifleIn, RifleBolt, RifleDry, ShellIn, ShellOut, ShotgunHand, ShotgunDry,
+		// a fist or a foot through the air, one that lands, and someone coming down on the ground
+		Swish, Thump, Landed,
 		NumSounds
 	};
 	enum EReach { FarHeard, ShotHeard, NearHeard, NumReaches };          // how far off a sound is still heard

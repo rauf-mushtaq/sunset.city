@@ -148,6 +148,9 @@ namespace SunsetBlast
 		{ TEXT("Weapons/Shotgun/Weapons_Shotgun_ClipOut"), 1 },
 		{ TEXT("Weapons/Shotgun/Weapons_Shotgun_HandHit"), 1 },
 		{ TEXT("Weapons/Shotgun/Weapons_Shotgun_DryFire"), 1 },
+		{ TEXT("SFX/Lyra_MeleeWhoosh"), 4 },
+		{ TEXT("SFX/Lyra_MeleeImpact"), 3 },
+		{ TEXT("Footsteps/Lyra_Plyr_Land_Generic"), 4 },
 	};
 	static const TCHAR* const SoundsIn = TEXT("/Game/Audio/Sounds/");
 	static const TCHAR* const KnobsAt = TEXT("/Game/NiagaraExamples/MPC_NiagaraExamples");

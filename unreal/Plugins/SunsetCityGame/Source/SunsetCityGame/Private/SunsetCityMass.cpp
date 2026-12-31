@@ -42,4 +42,13 @@ namespace SunsetMass
 			if (Who.IsValid()) *Who.GetMemory() = 255;
 		});
 	}
+
+	bool LetGo(UWorld* World, const AActor* Person)
+	{
+		FMassEntityManager* All = nullptr;
+		FMassEntityHandle Entry;
+		if (!EntryOf(World, Person, All, Entry)) return false;
+		All->Defer().DestroyEntity(Entry);
+		return true;
+	}
 }

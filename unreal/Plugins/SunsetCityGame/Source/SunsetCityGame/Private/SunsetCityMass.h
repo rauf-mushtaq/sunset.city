@@ -11,4 +11,8 @@ namespace SunsetMass
 {
 	// Nobody sits at the wheel of this car any more (City Sample draws whoever drives it as a mesh of its own, whatever has become of the car).
 	void NoDriver(UWorld* World, const AActor* Car);
+
+	// Someone of the crowd is the crowd's no longer (someone else stands where they stood: SunsetCityHurt.cpp): their entry goes, and City Sample takes
+	// the actor back to use for another. False: they were not the crowd's.
+	bool LetGo(UWorld* World, const AActor* Person);
 }
