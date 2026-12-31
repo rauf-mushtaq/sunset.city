@@ -876,9 +876,7 @@ FString ASunsetCityDirector::LookAtDoor()
 		NearDoorFor = 0.f;
 		// (far from the one built last: its room is not needed any more)
 		if (BuiltFor >= 0 && (!Doors.IsValidIndex(BuiltFor) || FVector::Dist2D(Doors[BuiltFor].At, PlayerLoc) > 3000.0)) ClearRoom();
-		FHitResult H;
-		if (bLooking && InArea < 0 && PlayerVel.Size2D() < 200.f && Weapon == 0 && Wanted == 0 && DoorAhead(H)) return Controls.Label(ESunsetAct::HoldUp) + TEXT("   go in");
-		return FString();
+		return FString();          // (nothing said at a wall, a lamp post or a tree: only where there is a door to be seen)
 	}
 	const FSunsetFront& D = Doors[Door];
 	const int32 Room = SunsetRooms::RoomOf(D.Place);
