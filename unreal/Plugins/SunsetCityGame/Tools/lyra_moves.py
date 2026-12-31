@@ -5,11 +5,12 @@ Lyra, and what is made from them stays in this project: Saved/SunsetCity/Moves).
 an animation cannot simply be played on them; a move file says which way each part of the body points, frame by frame, which any body can
 follow (Private/SunsetCityMoves.h). The hands' own files say how the gun lies in the hand and how the fingers close round it.
 
-    UnrealEditor-Cmd CitySample.uproject -run=pythonscript -script="lyra_moves.py [out=<folder>] [rig=<file>]" -nullrhi
+    UnrealEditor-Cmd CitySample.uproject -run=pythonscript -script="lyra_moves.py" -nullrhi [-sunset_out="<folder>"]
+        [-sunset_rig="<file>|<animation>"] [-sunset_hands="<file>|<animation>|<animation>..."]
 """
 import math
 import os
-import sys
+import re
 import unreal
 
 VERSION = 1
@@ -305,16 +306,35 @@ def rig(path, animation):
     unreal.log('Sunset City moves: %d bones of %s in %s' % (len(names), animation, path))
 
 
-def main(argv):
-    given = dict(a.split('=', 1) for a in argv if '=' in a)
+def hands(path, animations):
+    """(for trying things out away from the game) how the fingers lie in some animations"""
+    with open(path, 'w', newline='\n') as f:
+        for a in animations:
+            seq = unreal.EditorAssetLibrary.load_asset(a)
+            if not isinstance(seq, unreal.AnimSequence):
+                f.write('# not there: %s\n' % a)
+                continue
+            pose = LIB.get_anim_pose_at_time(seq, 0.0, options())
+            body = Body(pose)
+            fr = body.frame(pose)
+            for side in 'rl':
+                fg = body.fingers(fr, side)
+                f.write('%s fingers_%s %s\n' % (a.split('/')[-1], side, numbers(fg) if fg else '-'))
+
+
+def main():
+    given = dict((k, v) for k, v in re.findall(r'-sunset_(\w+)="?([^"]+)"?', unreal.SystemLibrary.get_command_line()))
     folder = given.get('out') or os.path.join(unreal.Paths.convert_relative_path_to_full(unreal.Paths.project_saved_dir()), 'SunsetCity', 'Moves')
     os.makedirs(folder, exist_ok=True)
     if given.get('rig'):
         where, animation = given['rig'].split('|', 1)
         rig(where, animation)
+    if given.get('hands'):
+        where = given['hands'].split('|')
+        hands(where[0], where[1:])
     n = make(folder)
     with open(os.path.join(folder, 'made.txt'), 'w', newline='\n') as f:
         f.write('version %d\nmoves %d\n' % (VERSION, n))
 
 
-main(sys.argv[1:])
+main()
