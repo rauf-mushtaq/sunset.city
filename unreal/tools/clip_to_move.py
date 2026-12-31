@@ -1,12 +1,15 @@
 #!/usr/bin/env python3
-"""Turns an animation clip (a .glb: a rigged figure with one animation, as Higgsfield's rigging gives with a clip of its library) into a Sunset
-City move file (Plugins/SunsetCityGame/Moves/<Name>.txt), the same kind video_to_move.py makes from a video and make_moves.py from key poses.
+"""Turns an animation clip (a .glb: a rigged figure with one animation, as Higgsfield's rigging gives with a clip of its library; or a .bvh: a motion
+capture recording, as Carnegie Mellon's, its first frame a T-pose facing us) into a Sunset City move file (Plugins/SunsetCityGame/Moves/<Name>.txt),
+the same kind video_to_move.py makes from a video and make_moves.py from key poses.
 
     python3 -I unreal/tools/clip_to_move.py CLIP.glb                                     what is in it: its bones and how long it is
     python3 -I unreal/tools/clip_to_move.py CLIP.glb Punch_Hook --from 0.3 --to 1.2      that part of it, as a move
         --mode full|upper|torso   the whole body; the hips up, over the legs as they go; the spine and head only
         --aim 0.8                 how far it turns to where the camera looks (0..1)
         --turn 20                 degrees to the right to turn it first (a clip that does not face straight ahead)
+        --ahead 4.6               turned so that at this time of the clip the figure faces straight ahead (its hips and chest)
+        --toward hand_r 35.36     turned so that at this time that hand or foot is straight ahead (someone who stands sideways on and hits)
         --speed 1.2               that many times as fast
         --loop                    it goes round (a run): the last frame leads into the first, it starts as the right foot comes down (so that
                                   a walk, a run and a sprint can be mixed), and the stride is worked out
@@ -16,6 +19,10 @@ City move file (Plugins/SunsetCityGame/Moves/<Name>.txt), the same kind video_to
         --hop 0.5 1.1             the game itself takes the body up between these times of the clip (a real jump): the clip's own rise is taken
                                   out, and only how high the feet are drawn up is kept
         --travel                  the game moves the body along as the clip did (a roll): keep how far forward it has gone at each frame
+        --path                    ... and every way it did (a fall, getting up, a step with a punch); all of the body is kept off the floor, not only
+                                  the feet, so it can lie, kneel and lean on its hands
+        --mat 2.9 3.4             (--path) they came down on a thick mat: from the floor at the first time of the clip to the mat at the second
+        --close 8                 the last frames ease into the first, over that many: something that went on and on goes round (with --loop, --path)
         --blows 0.2 0.6           when each blow lands, in seconds of the move (else the game works it out from how far the fist or foot reaches)
         --blend 4                 the first and last frames ease in from and out to a standing pose, over that many frames
         --note "..."              a few words for the file's first line
@@ -200,6 +207,90 @@ class Clip:
         return {k: world(i)[:2] for k, i in self.bone.items()}
 
 
+class Recording:
+    """A motion capture recording (.bvh): a skeleton, then where it is and how each joint is turned at every moment."""
+    NAMES = {'hips': 'Hips', 'chest': 'Spine1', 'head': 'Head'}
+    for _s, _side in (('l', 'Left'), ('r', 'Right')):
+        NAMES.update({'arm_' + _s: _side + 'Arm', 'fore_' + _s: _side + 'ForeArm', 'hand_' + _s: _side + 'Hand', 'thigh_' + _s: _side + 'UpLeg',
+                      'calf_' + _s: _side + 'Leg', 'foot_' + _s: _side + 'Foot', 'toe_' + _s: _side + 'ToeBase'})
+
+    def __init__(self, path):
+        with open(path) as f:
+            lines = f.read().split('\n')
+        self.name = os.path.splitext(os.path.basename(path))[0]
+        self.names, self.parent, self.offset, self.turns = [], [], [], []
+        stack, k, last, order = [], 0, -1, 0
+        while not lines[k].startswith('MOTION'):
+            w = lines[k].split()
+            if w and w[0] in ('ROOT', 'JOINT'):
+                self.names.append(w[1])
+                self.parent.append(stack[-1] if stack else -1)
+                self.offset.append((0.0, 0.0, 0.0))
+                self.turns.append((0, []))
+                last = len(self.names) - 1
+            elif w and w[0] == 'End':
+                last = -1
+            elif w and w[0] == '{':
+                stack.append(last)
+            elif w and w[0] == '}':
+                stack.pop()
+            elif w and w[0] == 'OFFSET' and stack[-1] >= 0:
+                self.offset[stack[-1]] = tuple(float(x) for x in w[1:4])
+            elif w and w[0] == 'CHANNELS':
+                self.turns[stack[-1]] = (order, w[2:])
+                order += int(w[1])
+            k += 1
+        n, self.step = int(lines[k + 1].split(':')[1]), float(lines[k + 2].split(':')[1])
+        self.rows = [[float(x) for x in l.split()] for l in lines[k + 3:k + 3 + n] if l.strip()]
+        self.start, self.end = self.step, self.step * (len(self.rows) - 1)
+        self.bone = {b: self.names.index(x) for b, x in self.NAMES.items()}
+        self.rest = dict(enumerate(self.stand(self.rows[0])))
+        r = {b: self.rest[i][1] for b, i in self.bone.items()}
+        self.leg = sum(length(sub(r['calf_' + s], r['thigh_' + s])) + length(sub(r['foot_' + s], r['calf_' + s])) for s in 'lr') / 2
+        self.unit = None
+        # (its first frame does not stand on the floor: where each foot is lowest in the whole recording, that is the floor under it)
+        some = [self.stand(row) for row in self.rows[1::6]]
+        for s in 'lr':
+            foot, toe = self.bone['foot_' + s], self.bone['toe_' + s]
+            over = sorted(min(w[foot][1][1] - self.rest[foot][1][1], w[toe][1][1] - self.rest[toe][1][1]) for w in some)
+            for i in (foot, toe):
+                q, at = self.rest[i]
+                self.rest[i] = (q, add(at, (0.0, over[len(over) // 40], 0.0)))
+
+    def stand(self, row):
+        """every joint's turn and place in one row of the recording"""
+        out = []
+        for i in range(len(self.names)):
+            at, what = self.turns[i]
+            q, p, moved = (0.0, 0.0, 0.0, 1.0), self.offset[i], [0.0, 0.0, 0.0]
+            for j, name in enumerate(what):
+                axis = 'XYZ'.index(name[0])
+                if name.endswith('position'):
+                    moved[axis] = row[at + j]
+                    continue
+                half, a = math.radians(row[at + j]) / 2, [0.0, 0.0, 0.0]
+                a[axis] = math.sin(half)
+                q = qmul(q, (a[0], a[1], a[2], math.cos(half)))
+            p = add(p, tuple(moved))
+            if self.parent[i] >= 0:
+                pq, pp = out[self.parent[i]]
+                q, p = qunit(qmul(pq, q)), add(pp, qturn(pq, p))
+            out.append((q, p))
+        return out
+
+    def pose(self, t):
+        """every bone's turn and place at a time (the mean of a few rows round it: a recording trembles a little)"""
+        at = min(len(self.rows) - 1.0, max(1.0, t / self.step))
+        some = [min(len(self.rows) - 1, max(1, int(round(at)) + j)) for j in (-2, -1, 0, 1, 2)]
+        poses = [self.stand(self.rows[k]) for k in some]
+        out = {}
+        for b, i in self.bone.items():
+            turns = [p[i][0] for p in poses]
+            turns = [q if sum(x * y for x, y in zip(q, turns[2])) >= 0 else tuple(-x for x in q) for q in turns]
+            out[b] = (qunit(tuple(sum(q[j] for q in turns) for j in range(4))), mul(tuple(sum(p[i][1][j] for p in poses) for j in range(3)), 0.2))
+        return out
+
+
 def ours(v):
     """glTF's (x to the figure's left, y up, z the way it faces) to a move's (x forward, y right, z up)"""
     return (v[2], -v[0], v[1])
@@ -240,6 +331,12 @@ def measure(clip, t):
     # how far the ankles and the toes are off the floor, against how they were when the figure stood on it
     out['low'] = min(min(at['foot_' + s][1] * clip.unit - was['foot_' + s][1], at['toe_' + s][1] * clip.unit - was['toe_' + s][1]) for s in 'lr') / clip.leg
     out['at'] = {k: mul(v, clip.unit / clip.leg) for k, v in at.items()}
+    # and the lowest of the whole body, each part as thick as it is (as SunsetCityMoves.h, LowestOf)
+    p, hip, trunk, face, crown = out['at'], out['pelvis'][0], out['chest'][0], out['head'][0], out['head'][1]
+    round_ = [(add(p['chest'], mul(trunk, 0.05)), 0.125), (add(add(p['head'], mul(crown, 0.10)), mul(face, 0.02)), 0.11)]
+    for s in 'lr':
+        round_ += [(sub(p['thigh_' + s], mul(hip, 0.02)), 0.115), (p['calf_' + s], 0.062), (p['arm_' + s], 0.07), (p['fore_' + s], 0.045), (p['hand_' + s], 0.035)]
+    out['lowest'] = min([out['low']] + [v[1] - thick for v, thick in round_])
     return out
 
 
@@ -281,18 +378,23 @@ def main():
     ap.add_argument('--mode', choices=['full', 'upper', 'torso'], default='full')
     ap.add_argument('--aim', type=float)
     ap.add_argument('--turn', type=float, default=0.0)
+    ap.add_argument('--ahead', type=float)
+    ap.add_argument('--toward', nargs=2)
     ap.add_argument('--speed', type=float, default=1.0)
     ap.add_argument('--loop', action='store_true')
     ap.add_argument('--even', action='store_true')
     ap.add_argument('--air', action='store_true')
     ap.add_argument('--hop', type=float, nargs=2)
     ap.add_argument('--travel', action='store_true')
+    ap.add_argument('--path', action='store_true')
+    ap.add_argument('--mat', type=float, nargs=2)
+    ap.add_argument('--close', type=int, default=0)
     ap.add_argument('--blows', type=float, nargs='+')
     ap.add_argument('--blend', type=int, default=0)
     ap.add_argument('--note', default='')
     ap.add_argument('--out', default=OUT)
     a = ap.parse_args()
-    clip = Clip(a.clip)
+    clip = Recording(a.clip) if a.clip.lower().endswith('.bvh') else Clip(a.clip)
     # the clip's own unit against the rig's: a bone's length is the same in both
     p = clip.pose(clip.start)
     now = sum(length(sub(p['calf_' + s][1], p['thigh_' + s][1])) + length(sub(p['foot_' + s][1], p['calf_' + s][1])) for s in 'lr') / 2
@@ -312,10 +414,18 @@ def main():
         return 0
     t0, t1 = clip.start + a.start, clip.start + (a.end if a.end > 0 else long)
     n = max(1, int(round((t1 - t0) / a.speed * FPS)))
+    if a.ahead is not None:
+        m = measure(clip, clip.start + a.ahead)
+        f = add(ours(m['pelvis'][0]), ours(m['chest'][0]))
+        a.turn -= math.degrees(math.atan2(f[1], f[0]))
+    if a.toward:
+        m = measure(clip, clip.start + float(a.toward[1]))
+        f = ours(sub(m['at'][a.toward[0]], mul(add(m['at']['thigh_l'], m['at']['thigh_r']), 0.5)))
+        a.turn -= math.degrees(math.atan2(f[1], f[0]))
     times, paced = even(clip, t0, t1, n) if a.loop and a.even else ([t0 + (t1 - t0) * k / n for k in range(n if a.loop else n + 1)], 0.0)
     frames = [measure(clip, t) for t in times]
     stride = 1.0
-    if a.loop:
+    if a.loop and not a.path:
         # when each foot is on the floor: near its own lowest (a clip put on another body floats a little, or sinks, so its floor is not ours)
         down = {}
         for q in 'lr':
@@ -348,8 +458,28 @@ def main():
         x, y, z = ours(v)
         return (x * c - y * s, x * s + y * c, z)
     rows = [[(put(m[q][0]), put(m[q][1]) if m[q][1] else None) for q in PARTS] for m in frames]
+    if a.close:
+        # the last frames ease into what came just before the first (what went on for a while goes round)
+        early = [measure(clip, max(clip.start, t0 - (a.close - k) * a.speed / FPS)) for k in range(a.close)]
+        early = [[(put(m[q][0]), put(m[q][1]) if m[q][1] else None) for q in PARTS] for m in early]
+        for k in range(a.close):
+            w = (k + 1.0) / a.close
+            w = w * w * (3 - 2 * w)
+            row, to = rows[len(rows) - a.close + k], early[k] if k + 1 < a.close else rows[0]
+            for q in range(len(PARTS)):
+                one = unit(add(mul(row[q][0], 1 - w), mul(to[q][0], w)))
+                row[q] = (one, unit(flat(add(mul(row[q][1], 1 - w), mul(to[q][1], w)), one)) if row[q][1] else None)
     floor = 0.0 if a.loop else sorted(m['low'] for m in frames)[len(frames) // 10]          # (a jump: the floor is where the feet are lowest, but for a frame or two)
     lifts = [m['low'] - floor if m['low'] - floor > (0.0 if a.loop else 0.04) and (a.air or a.loop) else 0.0 for m in frames]
+    if a.path:
+        # it touches the floor with something all the time, but when it is thrown or jumps
+        off = [m['lowest'] for m in frames]
+        if a.mat:
+            at = [clip.start + t for t in a.mat]
+            thick = sorted(o for o, t in zip(off, times) if t >= at[1])
+            thick = thick[len(thick) // 4] if thick else 0.0
+            off = [o - thick * min(1.0, max(0.0, (t - at[0]) / (at[1] - at[0]))) for o, t in zip(off, times)]
+        lifts = [max(0.0, o - 0.05) for o in off]
     if a.hop:
         # the game itself takes the body up and down between these two times (the clip's own): the hips' rise over the line from the one to the
         # other is taken out, and what is left is how high the feet are drawn up
@@ -372,19 +502,24 @@ def main():
                     one = unit(add(mul(unit(stand[q][0]), 1 - w), mul(row[q][0], w)))
                     two = unit(flat(add(mul(unit(stand[q][1]), 1 - w), mul(row[q][1], w)), one)) if row[q][1] else None
                     row[q] = (one, two)
-    lines = ['# Sunset City move %s%s. Made from an animation clip by unreal/tools/clip_to_move.py: only which way each part of the' % (a.name, ': ' + a.note if a.note else ''),
+    lines = ['# Sunset City move %s%s. Made from %s by unreal/tools/clip_to_move.py: only which way each part of the'
+             % (a.name, ': ' + a.note if a.note else '', 'a motion capture recording (Carnegie Mellon University, mocap.cs.cmu.edu)' if a.clip.lower().endswith('.bvh') else 'an animation clip'),
              '# body points (x forward, y right, z up, as the figure faced), nothing of the figure.',
              'move ' + a.name, 'fps %d' % FPS, 'mode ' + a.mode]
     if a.aim is not None:
         lines.append('aim %.2f' % a.aim)
     if a.loop:
         lines.append('loop 1')
-        lines.append('stride %.4f' % stride)
+        if not a.path:
+            lines.append('stride %.4f' % stride)
     if a.blows:
         lines.append('blows ' + ' '.join('%.2f' % t for t in a.blows))
     if a.travel:
         gone = [put(m['at']['hips'])[0] for m in frames]
         lines.append('travel ' + ' '.join('%.3f' % (x - gone[0]) for x in gone))
+    if a.path:
+        middle = [put(mul(add(m['at']['thigh_l'], m['at']['thigh_r']), 0.5)) for m in frames]
+        lines.append('path ' + ' '.join('%.3f %.3f' % (p[0] - middle[0][0], p[1] - middle[0][1]) for p in middle))
     lines.append('frames %d' % len(rows))
     lines.append('parts ' + ' '.join(PARTS))
     for up, row in zip(lifts, rows):
@@ -395,7 +530,7 @@ def main():
     path = os.path.join(a.out, a.name + '.txt')
     with open(path, 'w', newline='\n') as f:
         f.write('\n'.join(lines) + '\n')
-    print('%s: %d frames, %.2f s%s' % (path, len(rows), len(rows) / FPS, ', ' + lines[6] if a.loop else ''))
+    print('%s: %d frames, %.2f s%s' % (path, len(rows), len(rows) / FPS, ', ' + lines[6] if a.loop and not a.path else ''))
     return 0
 
 

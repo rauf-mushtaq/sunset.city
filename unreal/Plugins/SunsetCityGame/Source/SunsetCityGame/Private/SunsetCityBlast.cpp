@@ -7,6 +7,7 @@
 #include "SunsetCityBlast.h"
 #include "SunsetCityDirector.h"
 #include "SunsetCityGunModel.h"
+#include "SunsetCityMass.h"
 #include "SunsetCitySynth.h"
 
 #include "Camera/PlayerCameraManager.h"
@@ -61,6 +62,7 @@
 #include "Materials/MaterialExpressionTextureSample.h"
 #include "Materials/MaterialExpressionTransform.h"
 #include "Materials/MaterialExpressionTransformPosition.h"
+#include "Materials/MaterialExpressionVectorParameter.h"
 #include "Materials/MaterialExpressionVertexNormalWS.h"
 #include "Materials/MaterialExpressionWorldPosition.h"
 #endif
@@ -342,13 +344,13 @@ namespace SunsetBlast
 		UMaterialExpression* Gone0 = Both(Mat, Within(Mat, Sum(Mat, Scaled(Mat, Wide, 1.0f, 0.5f), Scaled(Mat, Fine, 0.5f))), Scaled(Mat, Heat, -0.85f, 1.f));
 		UMaterialExpression* Steel = From(Mat, Dull, Brown, Within(Mat, Both(Mat, Scaled(Mat, Gone0, 0.8f), Share01(TEXT("Rust")))));
 		// ash: thin, in patches, on what faces up
-		UMaterialExpression* Ash = Both(Mat, Colour(Mat, 0.125f, 0.120f, 0.112f), Scaled(Mat, Scuff, 0.9f, 0.55f));
+		UMaterialExpression* Ash = Both(Mat, Colour(Mat, 0.082f, 0.079f, 0.074f), Scaled(Mat, Scuff, 0.9f, 0.55f));
 		UMaterialExpression* Up = Within(Mat, Of(Mat, Faces, false, false, true));
 		UMaterialExpression* Lies = Within(Mat, Sum(Mat, Sum(Mat, Scaled(Mat, Fine, 0.8f), Scaled(Mat, Scuff, 0.8f, -0.40f)), Sum(Mat, Scaled(Mat, Wide, 0.6f), Scaled(Mat, Up, 1.25f, -0.62f))));
 		UMaterialExpression* Base = From(Mat, Steel, Ash, Within(Mat, Both(Mat, Both(Mat, Scaled(Mat, Lies, 0.62f), Scaled(Mat, Heat, -0.8f, 1.f)), Share01(TEXT("Ash")))));
 		// soot: in big soft clouds, black towards the road, and all over it at first
 		UMaterialExpression* Low = Within(Mat, Scaled(Mat, Of(Mat, Where, false, false, true), -1.f / 45.f, 1.25f));
-		UMaterialExpression* Black = Within(Mat, Sum(Mat, Sum(Mat, Scaled(Mat, Wide, 1.3f, 0.34f), Low), Scaled(Mat, Heat, 0.8f)));
+		UMaterialExpression* Black = Within(Mat, Sum(Mat, Sum(Mat, Scaled(Mat, Wide, 1.3f, 0.46f), Low), Scaled(Mat, Heat, 0.8f)));
 		Base = From(Mat, Base, Colour(Mat, 0.0095f, 0.009f, 0.0085f), Within(Mat, Both(Mat, Scaled(Mat, Black, 0.86f), Share01(TEXT("Soot")))));
 		Mat->GetEditorOnlyData()->BaseColor.Connect(0, Base);
 		Mat->GetEditorOnlyData()->Roughness.Connect(0, Within(Mat, Scaled(Mat, Fine, 0.10f, 0.86f)));
@@ -356,8 +358,8 @@ namespace SunsetBlast
 		Metal->R = 0.12f;
 		Mat->GetEditorOnlyData()->Metallic.Connect(0, Metal);
 
-		UMaterialExpression* Spots = Within(Mat, Scaled(Mat, Both(Mat, Within(Mat, Scaled(Mat, Fine, 5.f, -2.1f)), Within(Mat, Scaled(Mat, Wide, 3.f, -0.4f))), 1.f));
-		UMaterialExpression* Glow = Both(Mat, Both(Mat, Spots, Heat), Colour(Mat, 46.f, 9.f, 1.2f));
+		UMaterialExpression* Spots = Within(Mat, Scaled(Mat, Both(Mat, Within(Mat, Scaled(Mat, Fine, 2.6f, -1.2f)), Within(Mat, Scaled(Mat, Wide, 2.4f, -0.5f))), 1.f));
+		UMaterialExpression* Glow = Both(Mat, Both(Mat, Spots, Heat), Colour(Mat, 30.f, 3.8f, 0.4f));
 		Mat->GetEditorOnlyData()->EmissiveColor.Connect(0, Glow);
 		Mat->PostEditChange();
 		return Mat;
@@ -403,8 +405,12 @@ namespace SunsetBlast
 	static const TCHAR* const BallLook =
 		TEXT("float K = clamp(Moment, 0, 62.99), I = floor(K), A = K - I;\n")
 		TEXT("float2 P = saturate(At.xy / 100 + 0.5);\n")
+		TEXT("float High = dot(At.xy / 100, Ground.xy) + Ground.z;\n")          // (over the road, in widths of the picture)
 		TEXT("if (Flip > 0.5) P.x = 1 - P.x;\n")
 		TEXT("P = P * 0.99 + 0.005;\n")
+		TEXT("float2 Cell = float2(I - 8 * floor(I / 8), floor(I / 8));\n")
+		TEXT("float4 Row = Texture2DSampleLevel(Pictures, PicturesSampler, (Cell + float2(P.x, 0.42)) / 8, 4);\n")
+		TEXT("float Rough = saturate(1.2 * (0.6 * Row.g + 0.4 * Row.r));\n")          // (how far up it is torn there: more where it burns)
 		TEXT("float4 Out = 0;\n")
 		TEXT("[unroll] for (int n = 0; n < 2; n++)\n")
 		TEXT("{\n")
@@ -417,7 +423,7 @@ namespace SunsetBlast
 		TEXT("  float3 Of = float3(1, 0.23 + 0.42 * G, 0.03 + 0.26 * G * G);\n")
 		TEXT("  Out += float4((S * Smoke * float3(1, 0.96, 0.92) + F * Fire * Of) * T.a, T.a) * (n == 0 ? 1 - A : A);\n")
 		TEXT("}\n")
-		TEXT("return Out;\n");
+		TEXT("return Out * smoothstep(0, 1, saturate(High / (0.025 + 0.13 * Rough)));\n");
 
 	// The paint of a ball of fire: as bright on screen whatever the light (no camera is set for a fire), soft where it meets the road and the walls.
 	UMaterialInterface* MakeBall(UTexture2D* Sheet)
@@ -461,6 +467,10 @@ namespace SunsetBlast
 		Give(TEXT("Flip"), Number(TEXT("Flip"), 0.f));
 		Give(TEXT("Smoke"), Number(TEXT("Smoke"), 2.4f));
 		Give(TEXT("Fire"), Number(TEXT("Fire"), 1.7f));
+		UMaterialExpressionVectorParameter* Ground = Node<UMaterialExpressionVectorParameter>(Mat);
+		Ground->ParameterName = TEXT("Ground");
+		Ground->DefaultValue = FLinearColor(0.f, 0.f, 10.f, 0.f);
+		Give(TEXT("Ground"), Ground);
 		UMaterialExpressionDepthFade* Soft = NodeCalled<UMaterialExpressionDepthFade>(Mat, TEXT("MaterialExpressionDepthFade"));
 		if (!Soft) return nullptr;
 		Soft->FadeDistance.Connect(0, Number(TEXT("Soft"), 90.f));
@@ -510,16 +520,20 @@ namespace SunsetBlast
 		if (!Car || !Burnt) return;
 		if (Wreck.Hot.Num() == 0)
 		{
-			if (UMaterialInstanceDynamic* Made = UMaterialInstanceDynamic::Create(Burnt, Outer))
+			for (const bool bRubber : { false, true })          // (its steel; and what is left of the tyres, which is black)
 			{
+				UMaterialInstanceDynamic* Made = UMaterialInstanceDynamic::Create(Burnt, Outer);
+				if (!Made) continue;
 				Made->SetScalarParameterValue(TEXT("Heat"), 1.f);
-				Made->SetScalarParameterValue(TEXT("Rust"), CVarScWreckRust.GetValueOnGameThread());
-				Made->SetScalarParameterValue(TEXT("Ash"), CVarScWreckAsh.GetValueOnGameThread());
-				Made->SetScalarParameterValue(TEXT("Soot"), CVarScWreckSoot.GetValueOnGameThread());
+				Made->SetScalarParameterValue(TEXT("Rust"), CVarScWreckRust.GetValueOnGameThread() * (bRubber ? 0.3f : 1.f));
+				Made->SetScalarParameterValue(TEXT("Ash"), CVarScWreckAsh.GetValueOnGameThread() * (bRubber ? 0.35f : 1.f));
+				Made->SetScalarParameterValue(TEXT("Soot"), CVarScWreckSoot.GetValueOnGameThread() * (bRubber ? 1.2f : 1.f));
 				Wreck.Hot.Add(Made);
 			}
 		}
-		UMaterialInterface* Hot = Wreck.Hot.Num() > 0 && Wreck.Hot[0].IsValid() ? static_cast<UMaterialInterface*>(Wreck.Hot[0].Get()) : Burnt;
+		const auto PaintOf = [&Wreck, Burnt](int32 n) { return Wreck.Hot.IsValidIndex(n) && Wreck.Hot[n].IsValid() ? static_cast<UMaterialInterface*>(Wreck.Hot[n].Get()) : Burnt; };
+		UMaterialInterface* Steel = PaintOf(0);
+		UMaterialInterface* Rubber = PaintOf(1);
 		TArray<UMeshComponent*> Meshes;
 		Car->GetComponents<UMeshComponent>(Meshes);
 		for (UMeshComponent* M : Meshes)
@@ -537,10 +551,11 @@ namespace SunsetBlast
 				Wreck.Away.AddUnique(M);
 				continue;
 			}
+			UMaterialInterface* Hot = Says(Called, TEXT("wheel_")) && !Says(Called, TEXT("steering")) ? Rubber : Steel;
 			for (int32 s = 0; s < Slots; ++s)
 			{
 				UMaterialInterface* Was = M->GetMaterial(s);
-				if (Was == Hot || (Gone && Was == Gone)) continue;
+				if (Was == Steel || Was == Rubber || (Gone && Was == Gone)) continue;
 				const bool bKnown = Wreck.Paints.ContainsByPredicate([M, s](const FSunsetWreck::FPaint& P) { return P.Mesh.Get() == M && P.Slot == s; });
 				if (!bKnown)
 				{
@@ -756,7 +771,7 @@ UNiagaraComponent* FSunsetBlasts::Keep(UWorld* W, EFx Which, const FVector& At, 
 	return Made;
 }
 
-bool FSunsetBlasts::Fireball(const FVector& At, float Size)
+bool FSunsetBlasts::Fireball(const FVector& At, float Size, bool bOnRoad)
 {
 	AActor* Holder = Home.Get();
 	if (!Holder || !BallPaint.IsValid() || CVarScBlasts.GetValueOnGameThread() == 0) return false;
@@ -811,6 +826,7 @@ bool FSunsetBlasts::Fireball(const FVector& At, float Size)
 		if (!Look) continue;
 		Turn += 140.f + FMath::FRand() * 50.f;
 		B->At = At + (FRotator(0.f, Turn, 0.f).Vector() * P.Out + FVector(0.0, 0.0, P.Up)) * Size;
+		B->Road = bOnRoad ? At.Z : -1.e9;
 		B->In = P.In;
 		B->Age = 0.f;
 		B->Cm = P.Cm * Size * FMath::FRandRange(0.94f, 1.08f);
@@ -852,11 +868,15 @@ void FSunsetBlasts::RollBalls(UWorld* W)
 		if (Up.SizeSquared() < 0.02) Up = Over - Front * FVector::DotProduct(Over, Front);          // (from right above it)
 		Up = Up.GetSafeNormal(UE_SMALL_NUMBER, FVector::RightVector).RotateAngleAxis(B.Lean, Front);
 		const FVector Right = FVector::CrossProduct(Front, Up);
-		// (a little towards you: what stands inside the fire is swallowed by it)
-		const double Near = FMath::Min(0.13 * double(Wide), 0.4 * FVector::Dist(Eye, Here));
+		// (towards you, by about how deep it is, and as big to the eye as before: what stands inside the fire is swallowed by it, and it
+		// comes down on the road in front of its middle, as a ball does)
+		const double Away = FMath::Max(1.0, FVector::Dist(Eye, Here)), Near = FMath::Min(0.24 * double(Wide), 0.4 * Away);
 		Here += Front * Near;
+		const double Now = double(Wide) * (Away - Near) / Away;
 		C->SetWorldLocationAndRotation(Here, FRotationMatrix::MakeFromXY(Right, -Up).Rotator());
-		C->SetWorldScale3D(FVector(Wide / 100.0, Wide / 100.0, 1.0));
+		C->SetWorldScale3D(FVector(Now / 100.0, Now / 100.0, 1.0));
+		// (its lowest edge is torn, not cut along the road)
+		Look->SetVectorParameterValue(TEXT("Ground"), B.Road > -1.e8 ? FLinearColor(float(Right.Z), float(-Up.Z), float((Here.Z - B.Road) / Now), 0.f) : FLinearColor(0.f, 0.f, 10.f, 0.f));
 		Look->SetScalarParameterValue(TEXT("Moment"), SunsetBlast::MomentOf(B.Age));
 		Look->SetScalarParameterValue(TEXT("Fade"), FMath::Clamp((SunsetBlast::BallLasts - B.Age) / 2.2f, 0.f, 1.f));
 		C->SetVisibility(true);
@@ -1133,7 +1153,7 @@ void ASunsetCityDirector::ShowBlast(const FVector& At, float Radius, int32 Kind)
 	const FSunsetBlasts::EFx Fx = Effects->Has(First) ? First : FSunsetBlasts::Blast;
 	// the ball of fire; Epic's effect round it: stones, sparks, dust and the flare (and its own small puff of fire where the pictures are missing)
 	const float Size = (Kind == 0 ? 0.52f : Kind == 1 ? 1.f : 1.2f) * (bInside ? 0.5f : 1.f);
-	const bool bBall = Effects->Fireball(bFloor ? Base : At - FVector(0, 0, 170.0 * Size), Size);
+	const bool bBall = Effects->Fireball(bFloor ? Base : At - FVector(0, 0, 170.0 * Size), Size, bFloor);
 	UNiagaraComponent* Round = Effects->Show(W, Fx, Base + FVector(0, 0, 4), FRotator(0.f, FMath::FRand() * 360.f, 0.f), (Kind == 0 ? 1.f : Kind == 1 ? 1.45f : 1.7f) * (bInside ? 0.7f : 1.f));
 	if (Round && bBall) Round->SetEmitterEnable(TEXT("NE_Explosion"), false);
 	if (!Round && !bBall) PlainBlast(At, Radius);
@@ -1366,6 +1386,7 @@ void ASunsetCityDirector::BlowCar(int32 Index)
 	const FVector Middle = Body.IsValid ? Body.GetCenter() : Car->GetActorLocation() + FVector(0, 0, 70);
 
 	SunsetBlast::PaintWreck(*Effects, Effects->Wrecks[Index], this);
+	SunsetMass::NoDriver(W, Car);
 	Effects->PutOut(Car);
 	Effects->Show(W, FSunsetBlasts::Shards, Middle + FVector(0, 0, 40), FRotator::ZeroRotator, 1.5f);
 	Effects->Show(W, FSunsetBlasts::Burst, Middle, FRotator::ZeroRotator, 2.f);
@@ -1421,6 +1442,7 @@ void ASunsetCityDirector::UpdateWrecks(float Real)
 		{
 			Wreck.PaintIn = Wreck.Since < 4.f ? 0.15f : 1.f;
 			SunsetBlast::PaintWreck(*Effects, Wreck, this);
+			SunsetMass::NoDriver(GetWorld(), Car);
 		}
 		const float Heat = FMath::Clamp(1.f - Wreck.Since / 40.f, 0.f, 1.f);
 		for (const TWeakObjectPtr<UMaterialInstanceDynamic>& H : Wreck.Hot) if (UMaterialInstanceDynamic* D = H.Get()) D->SetScalarParameterValue(TEXT("Heat"), Heat * Heat);

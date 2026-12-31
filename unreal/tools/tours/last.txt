@@ -1,0 +1,65 @@
+# The last look before a version goes out: the start plaza as you see it, a rocket's ball of fire in the open street and its lower edge, cars
+# blown up at the crossing (nobody left at the wheel) and their wrecks hot and cold, and two police officers close to.
+ready
+wait 4
+go -29899 -101 165 46
+wait 6
+hud 1
+shot la_1 ui
+hud 0
+
+go -29900 -900 165 0
+wait 5
+camp -100 0 150 -3 0 75
+sheet fire_a 4 640
+exec slomo 0.12
+boom 1500 260 0 150 1
+wait 0.6
+shot fa_1
+wait 0.9
+shot fa_2
+wait 1.4
+shot fa_3
+wait 1.8
+shot fa_4
+wait 2.4
+shot fa_5
+wait 3.2
+shot fa_6
+wait 4.5
+shot fa_7
+wait 7
+shot fa_8
+sheetend
+exec slomo 1
+wait 12
+
+go -29900 -900 165 180
+wait 8
+sheet burnt_a 2 1280
+boom 2350 -420 0 650 1
+wait 1.1
+shot bu_1
+wait 8
+camcar 480 430 130 55
+shot bu_2
+wait 34
+camcar 480 430 130 55
+shot bu_3
+camcar -430 380 150 60
+shot bu_4
+sheetend
+
+go -29900 -900 165 0
+wait 4
+officer 330 -55 165
+officer 340 65 195
+wait 7
+camp 40 0 150 -3 0 52
+sheet police_a 2 1280
+shot of_1
+camp 170 -30 158 -2 -8 40
+shot of_2
+sheetend
+fps street 6
+near 6

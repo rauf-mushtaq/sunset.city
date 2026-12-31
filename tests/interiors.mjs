@@ -63,11 +63,13 @@ const noMap = Object.entries(json.surfaces).flatMap(([k, s]) => Object.values(s.
 check('and every texture of the walls and floors', !noMap.length, noMap.slice(0, 5).join(' '));
 const marks = Object.values(json.marks).map(m => m.pic), noMark = marks.filter(m => !paths.has(m));
 check('and every mark on them', !noMark.length, noMark.join(' '));
+const noPicture = Object.values(json.pictures || {}).filter(p => !paths.has(p));
+check('and the pictures the game asks for itself', !noPicture.length, noPicture.join(' '));
 const WEAR = 'surfaces/sc_marks/sc_marks_1k.jpg';          // (the hands, scratches and dust that every paint has on it: sunset_interiors.py)
 check('and the wear every one of them has', paths.has(WEAR) && fs.readFileSync(path.join(PLUGIN, 'Interiors/sunset_interiors.py'), 'utf8').includes(`"${WEAR}"`));
-const used = new Set([...Object.values(json.models).map(m => `models/${m.id}/`), ...Object.values(json.surfaces).flatMap(s => Object.values(s.maps)), ...marks, WEAR]);
+const used = new Set([...Object.values(json.models).map(m => `models/${m.id}/`), ...Object.values(json.surfaces).flatMap(s => Object.values(s.maps)), ...marks, ...Object.values(json.pictures || {}), WEAR]);          // (the pictures: what the game itself asks for by name, the fireballs')
 const extra = [...paths].filter(p => ![...used].some(u => p === u || (u.endsWith('/') && p.startsWith(u))));
-check('and nothing the rooms do not use', !extra.length, extra.slice(0, 5).join(' '));
+check('and nothing nobody uses', !extra.length, extra.slice(0, 5).join(' '));
 
 console.log('the rooms');
 // where a wall, a strip or a pipe is: its lowest corner and its highest

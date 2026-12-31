@@ -142,6 +142,11 @@ namespace
 		S.AutoExposureBias = FSunsetCityGraphics::StreetBias(V->GetWorld());
 		S.bOverride_AutoExposureMaxBrightness = true;
 		S.AutoExposureMaxBrightness = FSunsetCityGraphics::StreetMost(V->GetWorld());
+		// (the eye gets used to the light quickly and to the dark slowly: black smoke in front of you must not turn the street behind it white)
+		S.bOverride_AutoExposureSpeedUp = true;
+		S.AutoExposureSpeedUp = 5.f;
+		S.bOverride_AutoExposureSpeedDown = true;
+		S.AutoExposureSpeedDown = 0.9f;
 		FSunsetCityGraphics::Grade(S, TEXT("LocalExposureShadowContrastScale"), FMath::Clamp(Shade, 0.3f, 1.f));
 		FSunsetCityGraphics::Grade(S, TEXT("LocalExposureHighlightContrastScale"), 0.75);          // (the sky and the sunlit fronts kept in hand as the rest goes up)
 		FSunsetCityGraphics::Grade(S, TEXT("LocalExposureDetailStrength"), 1.0);

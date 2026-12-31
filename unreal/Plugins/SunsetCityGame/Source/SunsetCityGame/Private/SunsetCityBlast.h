@@ -80,7 +80,7 @@ struct FSunsetBlasts : public TSharedFromThis<FSunsetBlasts>
 	UNiagaraComponent* Keep(UWorld* W, EFx Which, const FVector& At, const FRotator& Way, float Size, float Secs, bool bBurns = false, const AActor* With = nullptr);
 	// A ball of fire that rolls up from a place and turns to thick black smoke (Size 1: a rocket's, about 8 m across). False: its pictures are not
 	// there.
-	bool Fireball(const FVector& At, float Size);
+	bool Fireball(const FVector& At, float Size, bool bOnRoad);
 	// Whatever burns or smokes on something goes out.
 	void PutOut(const AActor* With);
 	// A flash and the glow after it, lighting the street round it (candelas; seconds; how far it reaches, cm).
@@ -127,6 +127,7 @@ private:
 		TWeakObjectPtr<UStaticMeshComponent> Sheet;
 		TWeakObjectPtr<UMaterialInstanceDynamic> Look;
 		FVector At = FVector::ZeroVector;
+		double Road = -1.e9;          // (how high the road under it is, if it is on one)
 		float In = 0.f, Age = 1000.f, Cm = 0.f, Rise = 0.f, Rate = 1.f, Lean = 0.f;
 	};
 	struct FLater { ESound Which = BoomPunch; FVector At = FVector::ZeroVector; float Loud = 1.f, Pitch = 1.f, In = 0.f; EReach Reach = NearHeard; };

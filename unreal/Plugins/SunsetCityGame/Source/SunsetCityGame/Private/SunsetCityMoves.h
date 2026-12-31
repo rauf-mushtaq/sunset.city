@@ -202,6 +202,7 @@ namespace SunsetMoves
 		FVec Collar[2];
 		FFingers Fingers[2];        // (left, right)
 		FLeft Left;                 // (a reload) where the left hand is on the gun just now
+		bool bLow = false;          // it lies, kneels or leans on its hands: Lift is how high the lowest of the whole body is, not of the feet
 	};
 
 	struct FMove
@@ -220,6 +221,8 @@ namespace SunsetMoves
 		int Rounds = 1;                   // (...) how many times round the legs go in it (a right step and a left one: once round)
 		std::vector<double> Blows;        // (a punch, a kick, the knife) when each blow lands, in seconds, if the file says (else Strikes works it out)
 		std::vector<double> Travel;       // (a roll) how far forward the body has gone at each frame, as a share of the leg's length
+		std::vector<double> Path;         // (a fall, getting up, a step with a punch) where the hips have gone since the first frame: forward, right, forward,
+		                                  // right..., as shares of the leg's length. The game takes the whole person along; its frames are bLow
 		std::vector<FFrame> Frames;
 		double Length() const { return Frames.size() > 1 ? double(Frames.size() - 1) / Fps : 0.0; }
 	};
@@ -283,9 +286,9 @@ namespace SunsetMoves
 			else if (Key == "loop") Out.bLoop = std::atoi(Rest.c_str()) != 0;
 			else if (Key == "stride") Out.Stride = std::fmax(0.0, std::atof(Rest.c_str()));
 			else if (Key == "rounds") Out.Rounds = std::max(1, std::atoi(Rest.c_str()));
-			else if (Key == "travel" || Key == "blows")
+			else if (Key == "travel" || Key == "blows" || Key == "path")
 			{
-				std::vector<double>& Into = Key == "blows" ? Out.Blows : Out.Travel;
+				std::vector<double>& Into = Key == "blows" ? Out.Blows : Key == "path" ? Out.Path : Out.Travel;
 				const char* C = Rest.c_str();
 				for (char* Next = nullptr; ; C = Next)
 				{
@@ -356,6 +359,15 @@ namespace SunsetMoves
 			Why = "its travel has " + std::to_string(Out.Travel.size()) + " numbers for " + std::to_string(Out.Frames.size()) + " frames";
 			return false;
 		}
+		if (!Out.Path.empty())
+		{
+			if (Out.Path.size() != Out.Frames.size() * 2)
+			{
+				Why = "its path has " + std::to_string(Out.Path.size()) + " numbers for " + std::to_string(Out.Frames.size()) + " frames";
+				return false;
+			}
+			for (FFrame& F : Out.Frames) F.bLow = true;
+		}
 		if (!bAimSaid) Out.Aim = Out.Mode == EMode::Hold ? 1.0 : 0.0;          // (a hold aims, unless it says otherwise)
 		return true;
 	}
@@ -397,6 +409,7 @@ namespace SunsetMoves
 			O.Fingers[Side] = Mix(F0.Fingers[Side], F1.Fingers[Side], A);
 		}
 		O.Left = Mix(F0.Left, F1.Left, A);
+		O.bLow = F0.bLow || F1.bLow;
 		return O;
 	}
 
@@ -424,6 +437,26 @@ namespace SunsetMoves
 		const size_t K = size_t(Time * M.Fps);
 		if (K + 1 >= M.Travel.size()) return 0.0;
 		return std::fmax(0.0, (M.Travel[K + 1] - M.Travel[K]) * M.Fps);
+	}
+
+	// Where the hips have gone at Time in a move with a path (X forward, Y right, in leg lengths; nowhere for any other move).
+	inline FVec PathAt(const FMove& M, double Time)
+	{
+		const size_t N = M.Path.size() / 2;
+		if (N < 2 || Time <= 0.0) return FVec();
+		const double At = std::fmin(Time * M.Fps, double(N - 1));
+		const size_t K = std::min(size_t(At), N - 2);
+		const double A = At - double(K);
+		return Make(M.Path[K * 2] + (M.Path[K * 2 + 2] - M.Path[K * 2]) * A, M.Path[K * 2 + 1] + (M.Path[K * 2 + 3] - M.Path[K * 2 + 1]) * A, 0.0);
+	}
+
+	// Which way someone lies at Time (towards their head, on the floor: X forward, Y right of how they face; short if they stand), and how far their
+	// belly points up (1: on their back, -1: on their face).
+	inline FVec LiesTo(const FFrame& F, double& BellyUp)
+	{
+		BellyUp = (F.First[Pelvis].Z + F.First[Chest].Z) * 0.5;
+		const FVec Up = F.Second[Pelvis] + F.Second[Chest];
+		return Make(Up.X * 0.5, Up.Y * 0.5, 0.0);
 	}
 
 	// When a blow lands (seconds into the move): each time a fist (or a foot or a knee, bFeet) is nearly as far forward as it gets, having
@@ -667,6 +700,38 @@ namespace SunsetMoves
 		return FromAxes(First, Second) * Inverse(PartNow(Rig, Pose, Which));
 	}
 
+	// How high the lowest of the body is over the floor: the soles, the knees, the seat, the back and the chest, the shoulders, the elbows, the hands and
+	// the head, each as thick as it is on a person whose legs are as long.
+	inline double LowestOf(const FRig& Rig, const FPose& Pose, bool bFeetOnly = false)
+	{
+		double Low = 1e30;
+		for (int K = 0; K < 2; ++K)
+		{
+			for (int B : { Rig.Bone[K ? FootR : FootL], Rig.BallBone[K] })
+			{
+				if (B >= 0) Low = std::fmin(Low, Dot(Pose.At(B), Rig.Up) - Dot(Rig.At(B), Rig.Up));
+			}
+		}
+		if (bFeetOnly) return Low;
+		const double Leg = Rig.LegLength;
+		const auto Round = [&](const FVec& At, double Thick) { Low = std::fmin(Low, Dot(At, Rig.Up) - Thick * Leg); };
+		const FRot Hips = PartNow(Rig, Pose, Pelvis), Trunk = PartNow(Rig, Pose, Chest), Skull = PartNow(Rig, Pose, Head);
+		const FVec HipFwd = Turn(Hips, Make(1, 0, 0)), TrunkFwd = Turn(Trunk, Make(1, 0, 0)), Face = Turn(Skull, Make(1, 0, 0)), Crown = Turn(Skull, Make(0, 1, 0));
+		Round(Pose.At(Rig.Bone[Chest]) + TrunkFwd * (0.05 * Leg), 0.125);
+		Round(Pose.At(Rig.Bone[Head]) + Crown * (0.10 * Leg) + Face * (0.02 * Leg), 0.11);
+		for (int K = 0; K < 2; ++K)
+		{
+			Round(Pose.At(Rig.Bone[K ? ThighR : ThighL]) - HipFwd * (0.02 * Leg), 0.115);
+			Round(Pose.At(Rig.Bone[K ? CalfR : CalfL]), 0.062);
+			Round(Pose.At(Rig.Bone[K ? UpperArmR : UpperArmL]), 0.07);
+			Round(Pose.At(Rig.Bone[K ? LowerArmR : LowerArmL]), 0.045);
+			Round(Pose.At(Rig.Bone[K ? HandR : HandL]), 0.035);
+			if (Rig.IndexBone[K] >= 0) Round(Pose.At(Rig.IndexBone[K]), 0.022);
+			if (Rig.PinkyBone[K] >= 0) Round(Pose.At(Rig.PinkyBone[K]), 0.022);
+		}
+		return Low;
+	}
+
 	// The move's directions (x forward, y right, z up) in the character's space.
 	inline FVec InBody(const FRig& Rig, const FVec& V) { return Rig.Fwd * V.X + Rig.Right * V.Y + Rig.Up * V.Z; }
 
@@ -750,16 +815,8 @@ namespace SunsetMoves
 		Limb(ThighL, CalfL, FootL);
 		Limb(ThighR, CalfR, FootR);
 
-		// feet on the floor: the lowest of the ankles and balls of the feet, against where they are in the reference pose
-		double Lowest = 1e30;
-		for (int K = 0; K < 2; ++K)
-		{
-			for (int B : { Rig.Bone[K ? FootR : FootL], Rig.BallBone[K] })
-			{
-				if (B < 0) continue;
-				Lowest = std::fmin(Lowest, Dot(Pose.At(B), Rig.Up) - Dot(Rig.At(B), Rig.Up));
-			}
-		}
+		// on the floor with it: the feet (the lowest of the ankles and balls of the feet, against where they are in the reference pose), or whatever it lies on
+		const double Lowest = LowestOf(Rig, Pose, !F.bLow);
 		const double Want = F.Lift * Rig.LegLength;
 		Pose.MoveBone(Rig, Rig.Bone[Pelvis], Rig.Up * (Want - Lowest));
 	}

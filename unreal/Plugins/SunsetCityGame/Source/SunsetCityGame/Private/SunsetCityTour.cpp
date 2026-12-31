@@ -24,6 +24,7 @@
 //   boom 900 0 0 650 1              an explosion there, from the player (ahead, right, up), this far reaching: 0 a grenade's, 1 a rocket's, 2 a car's
 //   fx 0 300 0 0 0 0 1              one of the effects (SunsetCityBlast.h) there, its pitch and yaw from the way the player faces, its size
 //   car 1                           the nearest car blown up (0.2: set alight; nothing: which cars there are); camcar 500 500 120 60: a camera by it
+//   officer 300 0 180               a police officer there (ahead, right), turned this far from the way the player faces
 //   fps name 5                      how fast it runs over the next seconds, in the log
 //   show /Game/a/Mesh.Mesh 0 0 1    a mesh on its own, up over the city, front on (its turn, how high from, how near); show: away again
 //   find text / near metres / where what is in the world, in the log
@@ -295,6 +296,18 @@ bool ASunsetCityDirector::TourLine(APlayerController* PC, const FString& Line)
 			HitCar(Near, Num(A, 0, 1.f), L + FVector(120.f, 60.f, -40.f));
 			UE_LOG(LogSunsetTour, Display, TEXT("hit %s at %s"), *Near->GetName(), *L.ToCompactString());
 		}
+		return true;
+	}
+	if (Is(TEXT("officer")))
+	{
+		// (nobody they came with, and nobody they are after: one to look at)
+		const FRotator Facing(0.f, P ? P->GetActorRotation().Yaw : 0.f, 0.f);
+		const FVector At = Here + Facing.RotateVector(FVector(Num(A, 0, 300.f), Num(A, 1), 0.f));
+		FVector Ground, Muzzle;
+		USceneComponent* Gun = nullptr;
+		TSharedPtr<FSunsetGunModel> Pistol;
+		const bool bMade = GroundAt(At, Ground) && SpawnOfficer(Ground, Facing.Yaw + Num(A, 2, 180.f), Gun, Muzzle, Pistol) != nullptr;
+		UE_LOG(LogSunsetTour, Display, TEXT("officer: %s"), !bMade ? TEXT("no") : Pistol.IsValid() ? TEXT("with a pistol") : TEXT("without a pistol"));
 		return true;
 	}
 	if (Is(TEXT("camcar")))

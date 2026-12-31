@@ -120,6 +120,8 @@ Source/SunsetCityGame/Private/SunsetCityLyra.cpp
 Source/SunsetCityGame/Private/SunsetCityMap.cpp
 Source/SunsetCityGame/Private/SunsetCityMap.h
 Source/SunsetCityGame/Private/SunsetCityMapLogic.h
+Source/SunsetCityGame/Private/SunsetCityMass.cpp
+Source/SunsetCityGame/Private/SunsetCityMass.h
 Source/SunsetCityGame/Private/SunsetCityMoves.h
 Source/SunsetCityGame/Private/SunsetCityOfficers.cpp
 Source/SunsetCityGame/Private/SunsetCityPad.cpp
