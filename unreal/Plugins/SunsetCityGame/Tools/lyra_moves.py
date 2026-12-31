@@ -1,0 +1,320 @@
+"""Epic's own motion capture for guns, from the free Lyra Starter Game, as Sunset City's move files.
+
+Run in the editor of the City Sample project, after the one-click script has copied Lyra's animations in (they come from your own copy of
+Lyra, and what is made from them stays in this project: Saved/SunsetCity/Moves). Lyra's people have another skeleton than City Sample's, so
+an animation cannot simply be played on them; a move file says which way each part of the body points, frame by frame, which any body can
+follow (Private/SunsetCityMoves.h). The hands' own files say how the gun lies in the hand and how the fingers close round it.
+
+    UnrealEditor-Cmd CitySample.uproject -run=pythonscript -script="lyra_moves.py [out=<folder>] [rig=<file>]" -nullrhi
+"""
+import math
+import os
+import sys
+import unreal
+
+VERSION = 1
+HOME = '/Game/Characters/Heroes/Mannequin/Animations/'
+PARTS = ['pelvis', 'chest', 'head', 'upperarm_l', 'lowerarm_l', 'hand_l', 'upperarm_r', 'lowerarm_r', 'hand_r',
+         'thigh_l', 'calf_l', 'foot_l', 'thigh_r', 'calf_r', 'foot_r']
+FINGERS = ['thumb', 'index', 'middle', 'ring', 'pinky']
+FPS = 30.0
+
+# name, mode, the animation(s) it is made from (a hold: aimed, then ready), more lines
+WANTS = [
+    ('Hold_Pistol', 'hold', ['Locomotion/Pistol/MM_Pistol_Idle_ADS', 'Locomotion/Pistol/MM_Pistol_Idle_Hipfire'], {'ready': 'arms'}),
+    ('Hold_SMG', 'hold', ['Locomotion/Rifle/MM_Rifle_Idle_ADS', 'Locomotion/Rifle/MM_Rifle_Idle_Hipfire'], {'ready': 'arms'}),
+    ('Hold_Shotgun', 'hold', ['Locomotion/Shotgun/MM_Shotgun_Idle_ADS', 'Locomotion/Shotgun/MM_Shotgun_Idle_Hipfire'], {'ready': 'arms'}),
+    ('ReloadPistol_Lyra', 'upper', ['Actions/MM_Pistol_Reload'], {}),
+    ('ReloadRifle_Lyra', 'upper', ['Actions/MM_Rifle_Reload'], {}),
+    ('ReloadShotgun_Lyra', 'upper', ['Actions/MM_Shotgun_Reload'], {}),
+    ('EquipPistol_Lyra', 'upper', ['Actions/MM_Pistol_Equip'], {}),
+    ('EquipRifle_Lyra', 'upper', ['Actions/MM_Rifle_Equip'], {}),
+    ('FirePistol_Lyra', 'upper', ['Actions/MM_Pistol_Fire'], {}),
+    ('FireRifle_Lyra', 'upper', ['Actions/MM_Rifle_Fire'], {}),
+    ('FireShotgun_Lyra', 'upper', ['Actions/MM_Shotgun_Fire'], {}),
+    ('ButtPistol_Lyra', 'upper', ['Actions/MM_Pistol_Melee'], {}),
+    ('ButtRifle_Lyra', 'upper', ['Actions/MM_Rifle_Melee'], {}),
+    ('ButtShotgun_Lyra', 'upper', ['Actions/MM_Shotgun_Melee'], {}),
+    ('Throw_Lyra', 'upper', ['Actions/MM_Rifle_GrenadeToss'], {}),
+]
+for w in ('Back_Lgt_01', 'Back_Med_01', 'Front_Hvy_01', 'Front_Lgt_01', 'Front_Lgt_02', 'Front_Lgt_03', 'Front_Lgt_04', 'Front_Med_01',
+          'Front_Med_02', 'Left_Lgt_01', 'Left_Med_01', 'Right_Lgt_01', 'Right_Med_01'):
+    WANTS.append(('React%s' % w.replace('_', '', 1).replace('_01', '_A').replace('_02', '_B').replace('_03', '_C').replace('_04', '_D'), 'upper',
+                  ['Actions/MM_HitReact_' + w], {}))
+for w, n in (('Back_01', 'Back_A'), ('Front_01', 'Front_A'), ('Front_02', 'Front_B'), ('Front_03', 'Front_C'), ('Left_01', 'Left_A'), ('Right_01', 'Right_A')):
+    WANTS.append(('Die' + n, 'full', ['Actions/MM_Death_' + w], {}))
+for gun, short in (('Pistol', 'Pistol'), ('Rifle', 'Rifle'), ('Unarmed', 'Free')):
+    pre = 'MF' if gun == 'Unarmed' else 'MM'
+    for go in ('Jog', 'Walk'):
+        for way in ('Fwd', 'Bwd', 'Left', 'Right'):
+            WANTS.append(('%s%s_%s' % (go, way, short), 'full', ['Locomotion/%s/%s_%s_%s_%s' % (gun, pre, gun, go, way)], {'loop': 1}))
+    WANTS.append(('IdleLook_' + short, 'full', ['Locomotion/%s/%s' % (gun, {'Pistol': 'MM_Pistol_IdleBreak_Scan', 'Rifle': 'MM_Rifle_IdleBreak_Scan',
+                                                                              'Unarmed': 'MF_Unarmed_Idle_Break'}[gun])], {}))
+WANTS.append(('IdleFidget_Rifle', 'full', ['Locomotion/Rifle/MM_Rifle_IdleBreak_Fidget'], {}))
+for gun in ('Pistol', 'Rifle'):
+    WANTS.append(('CrouchIdle_' + gun, 'full', ['Locomotion/%s/MM_%s_Crouch_Idle' % (gun, gun)], {'loop': 1}))
+    for way in ('Fwd', 'Bwd', 'Left', 'Right'):
+        WANTS.append(('Crouch%s_%s' % (way, gun), 'full', ['Locomotion/%s/MM_%s_Crouch_Walk_%s' % (gun, gun, way)], {'loop': 1}))
+
+
+# ------------------------------------------------------------------------------------------------------------ vectors (x, y, z), turns (x, y, z, w)
+
+def add(a, b): return (a[0] + b[0], a[1] + b[1], a[2] + b[2])
+def sub(a, b): return (a[0] - b[0], a[1] - b[1], a[2] - b[2])
+def mul(a, k): return (a[0] * k, a[1] * k, a[2] * k)
+def dot(a, b): return a[0] * b[0] + a[1] * b[1] + a[2] * b[2]
+def cross(a, b): return (a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0])
+def size(a): return math.sqrt(dot(a, a))
+
+
+def unit(a, other=(0.0, 0.0, 0.0)):
+    n = size(a)
+    return mul(a, 1.0 / n) if n > 1e-9 else other
+
+
+def flat(a, axis): return sub(a, mul(axis, dot(a, axis)))
+def back(q): return (-q[0], -q[1], -q[2], q[3])
+
+
+def times(a, b):
+    return (a[3] * b[0] + a[0] * b[3] + a[1] * b[2] - a[2] * b[1], a[3] * b[1] - a[0] * b[2] + a[1] * b[3] + a[2] * b[0],
+            a[3] * b[2] + a[0] * b[1] - a[1] * b[0] + a[2] * b[3], a[3] * b[3] - a[0] * b[0] - a[1] * b[1] - a[2] * b[2])
+
+
+def turn(q, v):
+    u = q[:3]
+    t = mul(cross(u, v), 2.0)
+    return add(add(v, mul(t, q[3])), cross(u, t))
+
+
+# ------------------------------------------------------------------------------------------------------------ poses
+
+LIB = unreal.AnimPoseExtensions
+WORLD = unreal.AnimPoseSpaces.WORLD
+
+
+def place(t):
+    p, q = t.translation, t.rotation
+    return (p.x, p.y, p.z), (q.x, q.y, q.z, q.w)
+
+
+class Body:
+    """the body in its reference pose: which way it faces, and each part's own directions (as FRig::Build works them out)"""
+
+    def __init__(self, pose):
+        self.names = set(str(n) for n in LIB.get_bone_names(pose))
+        self.ref = {}
+        r = self.r
+        up = (0.0, 0.0, 1.0)
+        for b in ('pelvis', 'head', 'thigh_l', 'thigh_r'):
+            self.look(pose, b)
+        left = unit(flat(sub(r('thigh_l'), r('thigh_r')), up))
+        self.up, self.fwd = up, unit(cross(up, left))
+        self.right = unit(cross(up, self.fwd))
+        spine = [s for s in ('spine_01', 'spine_02', 'spine_03', 'spine_04', 'spine_05') if s in self.names]
+        self.bone = dict((p, p) for p in PARTS)
+        self.bone['chest'] = spine[-1]
+        self.need = set(self.bone.values())
+        for s in 'lr':
+            self.need |= {'clavicle_' + s, 'ball_' + s, 'weapon_' + s}
+            for f in FINGERS:
+                for n in (1, 2, 3):
+                    self.need.add('%s_0%d_%s' % (f, n, s))
+        self.need.add('root')
+        self.need &= self.names
+        for b in self.need:
+            self.look(pose, b)
+        self.leg = size(sub(r('calf_l'), r('thigh_l'))) + size(sub(r('foot_l'), r('calf_l')))
+        self.second = {}
+        for s in 'lr':
+            self.second['upperarm_' + s] = unit(flat(self.fwd, unit(sub(r('lowerarm_' + s), r('upperarm_' + s)))))
+            self.second['thigh_' + s] = unit(flat(mul(self.fwd, -1.0), unit(sub(r('calf_' + s), r('thigh_' + s)))))
+            self.second['foot_' + s] = unit(flat(sub(r('ball_' + s), r('foot_' + s)), up), self.fwd)
+        self.hand = {}
+        for s in 'lr':
+            k = unit(sub(mul(add(r('index_01_' + s), r('pinky_01_' + s)), 0.5), r('hand_' + s)))
+            i = unit(flat(sub(r('index_01_' + s), r('pinky_01_' + s)), k))
+            self.hand[s] = (k, i, cross(k, i) if s == 'r' else cross(i, k))
+        self.tip = {}
+        for s in 'lr':
+            for f in FINGERS:
+                a, b, c = ['%s_0%d_%s' % (f, n, s) for n in (1, 2, 3)]
+                if c not in self.need:
+                    continue
+                way = unit(sub(r(c), r(b)))
+                mine = turn(back(self.ref[b][1]), way)
+                self.tip[(s, f)] = (turn(back(self.ref[a][1]), unit(sub(r(b), r(a)))), mine, mine)
+
+    def look(self, pose, b):
+        self.ref[b] = place(LIB.get_ref_bone_pose(pose, b, WORLD))
+
+    def r(self, b): return self.ref[b][0]
+
+    def out(self, v): return (dot(v, self.fwd), dot(v, self.right), dot(v, self.up))
+
+    def frame(self, pose):
+        now = dict((b, place(LIB.get_bone_pose(pose, b, WORLD))) for b in self.need)
+        at = lambda b: now[b][0]
+        since = lambda b: times(now[b][1], back(self.ref[b][1]))
+        ways = {}
+        for p in ('pelvis', 'chest', 'head'):
+            q = since(self.bone[p])
+            ways[p] = (turn(q, self.fwd), turn(q, self.up))
+        for s in 'lr':
+            for top, mid, end in (('upperarm_', 'lowerarm_', 'hand_'), ('thigh_', 'calf_', 'foot_')):
+                a, b, c = top + s, mid + s, end + s
+                first, low = unit(sub(at(b), at(a))), unit(sub(at(c), at(b)))
+                bend = flat(low, first)
+                carried = unit(flat(turn(since(a), self.second[a]), first))
+                much = min(1.0, max(0.0, (size(bend) - 0.12) / 0.3))          # (the way the joint bends; nearly straight: as the bone itself is turned)
+                ways[a] = (first, unit(add(mul(unit(bend), much), mul(carried, 1.0 - much)), carried))
+                ways[b] = (low, (0.0, 0.0, 0.0))
+            k = unit(sub(mul(add(at('index_01_' + s), at('pinky_01_' + s)), 0.5), at('hand_' + s)))
+            ways['hand_' + s] = (k, unit(flat(sub(at('index_01_' + s), at('pinky_01_' + s)), k)))
+            q = since('foot_' + s)
+            ways['foot_' + s] = (turn(q, self.second['foot_' + s]), turn(q, self.up))
+        low = min(dot(sub(at(b), self.r(b)), self.up) for b in ('foot_l', 'foot_r', 'ball_l', 'ball_r') if b in now)
+        # the shoulders: how far each collar bone points from where it does at rest, in the chest's own frame
+        chest = since(self.bone['chest'])
+        collar = []
+        for s in 'lr':
+            if 'clavicle_' + s in now:
+                w = turn(back(chest), unit(sub(at('upperarm_' + s), at('clavicle_' + s))))
+                collar += list(self.out(sub(w, unit(sub(self.r('upperarm_' + s), self.r('clavicle_' + s))))))
+            else:
+                collar += [0.0, 0.0, 0.0]
+        return {'now': now, 'ways': ways, 'lift': low / self.leg, 'collar': collar, 'root': at('root') if 'root' in now else (0.0, 0.0, 0.0)}
+
+    def axes(self, fr, s):
+        """a hand's own directions now: its knuckles' way, its index finger's side, its palm's side"""
+        k, i = fr['ways']['hand_' + s]
+        return k, i, (cross(k, i) if s == 'r' else cross(i, k))
+
+    def fingers(self, fr, s):
+        ax = self.axes(fr, s)
+        out = []
+        for f in FINGERS:
+            if (s, f) not in self.tip:
+                return None
+            for n, mine in enumerate(self.tip[(s, f)]):
+                b = '%s_0%d_%s' % (f, n + 1, s)
+                w = turn(fr['now'][b][1], mine)
+                out += [dot(w, ax[0]), dot(w, ax[1]), dot(w, ax[2])]
+        return out
+
+    def gun(self, fr):
+        """how the gun lies in the right hand while it is aimed (its barrel then points straight ahead, its top up), and where: in the hand's directions"""
+        ax = self.axes(fr, 'r')
+        o = sub(fr['now']['weapon_r'][0], fr['now']['hand_r'][0]) if 'weapon_r' in fr['now'] else (0.0, 0.0, 0.0)
+        return [dot(self.fwd, a) for a in ax] + [dot(self.up, a) for a in ax] + [dot(o, a) for a in ax]
+
+
+def options():
+    o = unreal.AnimPoseEvaluationOptions()
+    for k, v in (('evaluation_type', unreal.AnimDataEvalType.RAW), ('should_retarget', False), ('extract_root_motion', False), ('incorporate_root_motion_into_pose', True)):
+        try:
+            o.set_editor_property(k, v)
+        except Exception as why:
+            unreal.log_warning('Sunset City moves: %s: %s' % (k, why))
+    return o
+
+
+def load(path):
+    a = unreal.EditorAssetLibrary.load_asset(HOME + path + '.' + path.split('/')[-1]) if unreal.EditorAssetLibrary.does_asset_exist(HOME + path) else None
+    return a if isinstance(a, unreal.AnimSequence) else None
+
+
+def length(seq):
+    try:
+        return float(seq.get_play_length())
+    except Exception:
+        return float(unreal.AnimationLibrary.get_sequence_length(seq))
+
+
+def numbers(v): return ' '.join(('%.3f' % x) if abs(x) >= 0.0005 else '0' for x in v)
+
+
+def write(folder, name, mode, frames, body, more, fps, notes):
+    lines = ['# made from Epic\'s Lyra Starter Game by lyra_moves.py: kept in this project only', 'move ' + name, 'mode ' + mode, 'fps %g' % fps]
+    for k, v in more.items():
+        lines.append('%s %s' % (k, v))
+    lines += notes
+    lines += ['frames %d' % len(frames), 'parts ' + ' '.join(PARTS)]
+    for fr in frames:
+        v = [fr['lift']]
+        for p in PARTS:
+            for w in fr['ways'][p]:
+                v += list(body.out(w))
+        lines.append('f ' + numbers(v))
+        lines.append('c ' + numbers(fr['collar']))
+    with open(os.path.join(folder, name + '.txt'), 'w', newline='\n') as f:
+        f.write('\n'.join(lines) + '\n')
+
+
+def make(folder):
+    opt = options()
+    body = None
+    done, missing = [], []
+    for name, mode, sources, more in WANTS:
+        seqs = [load(s) for s in sources]
+        if None in seqs:
+            missing.append(name + ' (' + ', '.join(s.split('/')[-1] for s, q in zip(sources, seqs) if q is None) + ')')
+            continue
+        frames, notes = [], []
+        if mode == 'hold':
+            poses = [LIB.get_anim_pose_at_time(q, 0.0, opt) for q in seqs]
+        else:
+            n = max(2, int(round(length(seqs[0]) * FPS)) + 1)
+            step = length(seqs[0]) / (n - 1)
+            poses = [LIB.get_anim_pose_at_time(seqs[0], min(length(seqs[0]) - 1e-4, i * step), opt) for i in range(n)]
+        if body is None:
+            body = Body(poses[0])
+        frames = [body.frame(p) for p in poses]
+        more = dict(more)
+        fps = FPS if mode == 'hold' else (len(frames) - 1) / max(1e-3, length(seqs[0]))
+        gone = sub(frames[-1]['root'], frames[0]['root'])
+        if more.get('loop'):
+            more['stride'] = '%.4f' % (size(flat(gone, body.up)) / body.leg)
+        for i, side in enumerate('rl'):
+            fg = body.fingers(frames[0], side)
+            if fg:
+                notes.append('fingers_%s %s' % (side, numbers(fg)))
+        if mode == 'hold':
+            notes.append('gun ' + numbers(body.gun(frames[0])))
+        write(folder, name, mode, frames, body, more, fps, notes)
+        done.append(name)
+        if mode == 'hold':
+            ax = [unit(turn(frames[0]['now']['weapon_r'][1], v)) for v in ((1, 0, 0), (0, 1, 0), (0, 0, 1))] if 'weapon_r' in frames[0]['now'] else []
+            unreal.log('Sunset City moves: %s: the weapon bone\'s axes %s' % (name, ' | '.join(numbers(body.out(a)) for a in ax)))
+    unreal.log('Sunset City moves: %d made in %s' % (len(done), folder))
+    if missing:
+        unreal.log_warning('Sunset City moves: left out, not there: ' + '; '.join(missing))
+    return len(done)
+
+
+def rig(path, animation):
+    """(for trying things out away from the game) a skeleton's bones: name, parent, and its place in its parent's space"""
+    a = unreal.EditorAssetLibrary.load_asset(animation)
+    pose = LIB.get_anim_pose_at_time(a, 0.0, options())
+    names = [str(n) for n in LIB.get_bone_names(pose)]
+    with open(path, 'w', newline='\n') as f:
+        for n in names:
+            up = [str(x) for x in unreal.AnimationLibrary.find_bone_path_to_root(a, n)]
+            p, q = place(LIB.get_ref_bone_pose(pose, n, unreal.AnimPoseSpaces.LOCAL))
+            f.write('%s %s %s\n' % (n, up[1] if len(up) > 1 else '-', ' '.join('%.5f' % x for x in p + q)))
+    unreal.log('Sunset City moves: %d bones of %s in %s' % (len(names), animation, path))
+
+
+def main(argv):
+    given = dict(a.split('=', 1) for a in argv if '=' in a)
+    folder = given.get('out') or os.path.join(unreal.Paths.convert_relative_path_to_full(unreal.Paths.project_saved_dir()), 'SunsetCity', 'Moves')
+    os.makedirs(folder, exist_ok=True)
+    if given.get('rig'):
+        where, animation = given['rig'].split('|', 1)
+        rig(where, animation)
+    n = make(folder)
+    with open(os.path.join(folder, 'made.txt'), 'w', newline='\n') as f:
+        f.write('version %d\nmoves %d\n' % (VERSION, n))
+
+
+main(sys.argv[1:])
