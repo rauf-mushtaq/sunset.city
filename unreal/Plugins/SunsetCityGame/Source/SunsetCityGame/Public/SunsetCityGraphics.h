@@ -3,7 +3,8 @@
 //              brought up to full size by TSR.
 //   PS5:       (the default) about what a PS5 does with a game like this, aimed at a steady 30 frames a second or more: the same ray-traced light,
 //              Nanite at full detail, High where Epic is hardly seen, a resolution that goes up and down with the load (720 to 1440 lines), V-sync,
-//              less loaded in one frame, and detail taken off a step at a time when the game stays under 30 (SunsetCitySteady.h).
+//              less loaded in one frame, and detail taken off a step at a time when the game stays under 30 (SunsetCitySteady.h): how far things
+//              are drawn when the processor is what is slow, how finely when it is the graphics card.
 //   Ultra:     hardware ray-traced Lumen with hit lighting (real reflections in glass, wet streets and car paint), virtual shadow maps, a longer
 //              view distance.
 //   Cinematic: Ultra from 1440 lines and Cinematic settings, MegaLights (ray-traced shadows from every street lamp) where the engine has it.
@@ -13,6 +14,7 @@
 
 #include "CoreMinimal.h"
 
+class APostProcessVolume;
 class UWorld;
 struct FPostProcessSettings;
 
@@ -37,6 +39,8 @@ struct SUNSETCITYGAME_API FSunsetCityGraphics
 	static void ApplySavedPreset(UWorld* World) { Apply(World, Saved()); }
 	static const TCHAR* Name(int32 Preset);
 	static void SpawnLook(UWorld* World);
+	static const APostProcessVolume* CityVolume(const UWorld* World);          // City Sample's own volume that sets its camera's exposure, or none
+	static float StreetBias(const UWorld* World);             // how much brighter than middle grey the street is drawn, in stops (sc.Bright)
 	static int32 Now();                                       // the preset in force
 	static bool SoftLamps();                                  // every lamp casts a soft shadow of its own (MegaLights): all but Fast
 	static void Indoors(FPostProcessSettings& S, float WhiteKelvin);             // the camera's settings in a room: its light, its glass, its colours

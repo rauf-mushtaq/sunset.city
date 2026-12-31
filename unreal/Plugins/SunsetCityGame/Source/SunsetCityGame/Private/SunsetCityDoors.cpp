@@ -795,20 +795,15 @@ UMaterialInstanceDynamic* ASunsetCityDirector::StreetPane(UObject* Outer, const 
 // The camera's exposure in the street, as the city's own settings have it, reached this fast.
 void ASunsetCityDirector::StreetExposure(FPostProcessSettings& S, float Speed) const
 {
-	const APostProcessVolume* City = nullptr;
-	for (TActorIterator<APostProcessVolume> It(GetWorld()); It; ++It)
-	{
-		const APostProcessVolume* V = *It;
-		if (V->bEnabled && V->bUnbound && (V->Settings.bOverride_AutoExposureMinBrightness || V->Settings.bOverride_AutoExposureMaxBrightness)
-			&& (!City || V->Priority >= City->Priority)) City = V;
-	}
+	const APostProcessVolume* City = FSunsetCityGraphics::CityVolume(GetWorld());
 	const IConsoleVariable* Ext = IConsoleManager::Get().FindConsoleVariable(TEXT("r.DefaultFeature.AutoExposure.ExtendDefaultLuminanceRange"));
 	const bool bEv = !Ext || Ext->GetInt() != 0;
 	S.bOverride_AutoExposureMinBrightness = true;
 	S.AutoExposureMinBrightness = City && City->Settings.bOverride_AutoExposureMinBrightness ? City->Settings.AutoExposureMinBrightness : bEv ? -10.f : 0.03f;
 	S.bOverride_AutoExposureMaxBrightness = true;
 	S.AutoExposureMaxBrightness = City && City->Settings.bOverride_AutoExposureMaxBrightness ? City->Settings.AutoExposureMaxBrightness : bEv ? 20.f : 8.f;
-	if (City && City->Settings.bOverride_AutoExposureBias) { S.bOverride_AutoExposureBias = true; S.AutoExposureBias = City->Settings.AutoExposureBias; }
+	S.bOverride_AutoExposureBias = true;
+	S.AutoExposureBias = FSunsetCityGraphics::StreetBias(GetWorld());
 	S.bOverride_AutoExposureSpeedUp = true;
 	S.AutoExposureSpeedUp = Speed;
 	S.bOverride_AutoExposureSpeedDown = true;

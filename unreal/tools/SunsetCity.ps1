@@ -252,7 +252,24 @@ function Set-ProjectRendering([string]$ProjectDir) {
         'r.AntiAliasingMethod' = '4'
     }
     foreach ($k in $want.Keys) { if (Set-IniValue $ini $r $k $want[$k]) { $changed += $k } }
+    # Without this Windows takes the game for an old program: with its scaling at 150% it gives it a 1707x960 screen and stretches that over
+    # 2560x1440, and the whole picture is soft.
+    if (Set-IniValue $ini '/Script/Engine.UserInterfaceSettings' 'bAllowHighDPIInGameMode' 'True') { $changed += 'bAllowHighDPIInGameMode' }
     return $changed
+}
+
+function Get-ScreenSize {
+    # The screen's real size in pixels, as the graphics card drives it (what Windows tells a program that does not know of its scaling is smaller).
+    # $null if it cannot be told.
+    try {
+        $best = $null
+        foreach ($v in @(Get-CimInstance Win32_VideoController -ErrorAction Stop)) {
+            $w = [int]$v.CurrentHorizontalResolution; $h = [int]$v.CurrentVerticalResolution
+            if ($w -ge 1024 -and $h -ge 700 -and (-not $best -or $w * $h -gt $best[0] * $best[1])) { $best = @($w, $h) }
+        }
+        if ($best) { return ,$best }
+    } catch { }
+    return $null
 }
 
 function Add-PluginToProject([string]$UProject, [string]$Name = '') {
@@ -1590,6 +1607,8 @@ function Invoke-Main {
         # The first few starts the engine prepares City Sample's shaders (it can be an hour) and a full-screen game window stays black all that
         # time, which looks like a crash: so until the city has been seen, it opens in a window with the engine's log beside it, showing progress.
         $mode = ' -fullscreen'
+        $size = Get-ScreenSize
+        if ($size) { $mode += ' -ResX=' + $size[0] + ' -ResY=' + $size[1] }
         # (the game writes SunsetCitySeen.txt once the city has been seen; Seen is the project it was seen in, so a new City Sample starts in a window too)
         if (Test-Path -LiteralPath (Join-Path (Split-Path -Parent $up) 'Saved\SunsetCitySeen.txt')) { $State['Seen'] = $up; Save-State $ScHome $State }
         if ($State['Seen'] -ne $up) {

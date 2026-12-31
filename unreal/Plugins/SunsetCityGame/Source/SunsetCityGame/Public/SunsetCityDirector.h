@@ -687,6 +687,7 @@ private:
 	void LoadProgress();
 	bool Keeps() const;
 	void SaveProgress();
+	void QuietCitySample(APlayerController* PC);
 	float ProgressTimer = 0.f;
 	int32 SavedSig = 0;
 	bool bDucking = false;
@@ -729,6 +730,7 @@ private:
 	float SearchRetry = 0.f;
 	bool bSearched = false;
 	float Reapplied = 0.f;
+	float QuietIn = 0.f;                      // City Sample's own list of keys is put away again in this long (QuietCitySample)
 	float SlowMo = 0.f;
 	// after BUSTED or WASTED (and the slow-motion moment): the custody or hospital screen, then out on the street where the game began
 	int32 CustodyKind = 0;                       // 0 none, 1 the cells, 2 hospital

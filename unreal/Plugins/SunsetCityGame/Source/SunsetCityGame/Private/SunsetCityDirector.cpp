@@ -247,6 +247,8 @@ void ASunsetCityDirector::Tick(float Dt)
 		Reapplied += Real;
 		if (Reapplied > 3.f) { FSunsetCityGraphics::ApplySavedPreset(W); Reapplied = -1.f; }
 	}
+	QuietIn -= Real;
+	if (QuietIn <= 0.f) { QuietIn = 0.5f; QuietCitySample(PC); }
 
 	ReadPlayer(PC);
 	if (!bHaveCity && bOnFoot && PlayerPawn && InArea < 0)
@@ -813,6 +815,24 @@ void ASunsetCityDirector::LoadProgress()
 bool ASunsetCityDirector::Keeps() const
 {
 	return GConfig && !Tour.IsValid();
+}
+
+// City Sample's own list of keys, over the left of the screen from the start and again with every car, put away: this game has its own (F1 or H), and
+// two lists that do not agree are worse than none. (By name: this plugin does not link to City Sample's code.)
+void ASunsetCityDirector::QuietCitySample(APlayerController* PC)
+{
+	if (!PC) return;
+	for (UActorComponent* C : PC->GetComponents())
+	{
+		if (!C) continue;
+		UFunction* Shown = C->FindFunction(TEXT("IsControlsOverlayActive"));
+		UFunction* Away = Shown ? C->FindFunction(TEXT("RemoveControlsOverlay")) : nullptr;
+		const FBoolProperty* Says = Shown ? CastField<FBoolProperty>(Shown->GetReturnProperty()) : nullptr;
+		alignas(16) uint8 Room[64] = {};
+		if (!Away || !Says || Shown->ParmsSize > int32(sizeof(Room)) || Away->ParmsSize > 0) continue;
+		C->ProcessEvent(Shown, Room);
+		if (Says->GetPropertyValue_InContainer(Room)) C->ProcessEvent(Away, nullptr);
+	}
 }
 
 void ASunsetCityDirector::SaveProgress()

@@ -10,6 +10,10 @@
 #include "DynamicRHI.h"
 #include "UObject/EnumProperty.h"
 #include "UObject/UnrealType.h"
+#include "EngineUtils.h"
+#include "HAL/PlatformTime.h"
+#include "RenderTimer.h"
+#include "RHI.h"
 
 namespace
 {
@@ -26,9 +30,14 @@ namespace
 
 	void Set(const TCHAR* Name, float Value) { Set(Name, *FString::Printf(TEXT("%g"), Value)); }
 
+	// City Sample's sun is low and most of its streets lie in the shade of their buildings, which its camera leaves dark.
+	TAutoConsoleVariable<float> CVarScBright(TEXT("sc.Bright"), 0.8f, TEXT("How much brighter the street is drawn than City Sample has it, in stops (0: as it comes)."), ECVF_Default);
+	TAutoConsoleVariable<float> CVarScShade(TEXT("sc.Shade"), 0.66f, TEXT("How dark the street's shade stays against the rest of the picture: 1 as it comes, less lifts it."), ECVF_Default);
+	float LitBright = -100.f, LitShade = -100.f;           // (what the look has of them now)
+
 	int32 NowPreset = -1;                                  // (the one applied last)
 	TWeakObjectPtr<APostProcessVolume> LookVolume;         // the city's look, over the whole map
-	SunsetSteady::FSteady Steady;
+	SunsetSteady::FSteady Steady, CardSteady;                    // how long the frames take, and how long the graphics card takes of them
 
 	// Lumen's own quality: how many rays, and how finely the city is lit for them. (Each costs as much as it says: 2 is twice 1.)
 	void FitLook()
@@ -44,6 +53,22 @@ namespace
 		S.bOverride_LumenSceneDetail = true;           S.LumenSceneDetail = Q;
 	}
 
+	// The street's light in the camera: City Sample's own exposure, brighter (sc.Bright), with what lies in the shade lifted (sc.Shade).
+	void FitLight(bool bAgain)
+	{
+		APostProcessVolume* V = LookVolume.Get();
+		const float Bright = CVarScBright.GetValueOnGameThread(), Shade = CVarScShade.GetValueOnGameThread();
+		if (!V || (!bAgain && Bright == LitBright && Shade == LitShade)) return;
+		LitBright = Bright;
+		LitShade = Shade;
+		FPostProcessSettings& S = V->Settings;
+		S.bOverride_AutoExposureBias = true;
+		S.AutoExposureBias = FSunsetCityGraphics::StreetBias(V->GetWorld());
+		FSunsetCityGraphics::Grade(S, TEXT("LocalExposureShadowContrastScale"), FMath::Clamp(Shade, 0.3f, 1.f));
+		FSunsetCityGraphics::Grade(S, TEXT("LocalExposureHighlightContrastScale"), 0.75);          // (the sky and the sunlit fronts kept in hand as the rest goes up)
+		FSunsetCityGraphics::Grade(S, TEXT("LocalExposureDetailStrength"), 1.0);
+	}
+
 	// The screen's height in lines.
 	int32 ScreenLines()
 	{
@@ -52,21 +77,23 @@ namespace
 		return ViewSize.Y >= 360.0 ? int32(ViewSize.Y) : 1080;          // (no window yet: as for a 1080p screen)
 	}
 
-	// The PS5 graphics with Trim steps off (SunsetCitySteady.h says when): first what is missed least. All of these can change as the game runs.
-	void TrimTo(int32 Trim)
+	// The PS5 graphics with some steps off (SunsetCitySteady.h says when): Trim, of what the processor has to go through (how far things are
+	// drawn); CardTrim, of what the graphics card draws finely (only when it is the card that is slow: less detail does nothing for a busy
+	// processor but make the picture worse). First what is missed least. All of these can change as the game runs.
+	void TrimTo(int32 Trim, int32 CardTrim)
 	{
-		const int32 T = FMath::Clamp(Trim, 0, SunsetSteady::MaxTrim);
+		const int32 T = FMath::Clamp(Trim, 0, SunsetSteady::MaxTrim), C = FMath::Clamp(CardTrim, 0, SunsetSteady::MaxTrim);
 		const bool bLow = FSunsetCityGraphics::LowMemory();
-		static const float Shadows[4] = { 0.f, 0.5f, 1.f, 1.5f }, Far[4] = { 1.f, 0.85f, 0.7f, 0.6f }, Edge[4] = { 1.f, 1.25f, 1.5f, 2.f }, Rough[4] = { 0.4f, 0.4f, 0.3f, 0.2f };
+		static const float Shadows[4] = { 0.f, 0.5f, 1.f, 1.25f }, Far[4] = { 1.f, 0.85f, 0.7f, 0.6f }, Edge[4] = { 1.f, 1.15f, 1.3f, 1.6f }, Rough[4] = { 0.4f, 0.4f, 0.3f, 0.2f };
 		static const float Fronts[4] = { 28.f, 24.f, 18.f, 12.f };
-		Set(TEXT("r.Shadow.Virtual.ResolutionLodBiasDirectional"), Shadows[T] + (FSunsetCityGraphics::SmallCard() ? 0.25f : 0.f));
 		Set(TEXT("r.ViewDistanceScale"), Far[T] * (bLow ? 0.8f : 1.f));
 		Set(TEXT("foliage.LODDistanceScale"), Far[T]);
-		Set(TEXT("r.Nanite.MaxPixelsPerEdge"), Edge[T]);
-		Set(TEXT("r.Lumen.Reflections.MaxRoughnessToTrace"), Rough[T]);
-		Set(TEXT("r.Lumen.ScreenProbeGather.DownsampleFactor"), T >= 2 ? 32.f : 16.f);
-		Set(TEXT("r.SkeletalMeshLODBias"), T >= 2 || bLow ? 1.f : 0.f);
 		Set(TEXT("sc.Fronts"), Fronts[T]);
+		Set(TEXT("r.Shadow.Virtual.ResolutionLodBiasDirectional"), Shadows[C] + (FSunsetCityGraphics::SmallCard() ? 0.25f : 0.f));
+		Set(TEXT("r.Nanite.MaxPixelsPerEdge"), Edge[C]);
+		Set(TEXT("r.Lumen.Reflections.MaxRoughnessToTrace"), Rough[C]);
+		Set(TEXT("r.Lumen.ScreenProbeGather.DownsampleFactor"), C >= 3 ? 32.f : 16.f);
+		Set(TEXT("r.SkeletalMeshLODBias"), C >= 3 || bLow ? 1.f : 0.f);          // (people look worse for it: the last thing to go)
 	}
 
 	// The graphics card's own memory in MB (0 if the engine cannot tell).
@@ -133,9 +160,37 @@ const TCHAR* FSunsetCityGraphics::Name(int32 Preset)
 // there is room again.
 void FSunsetCityGraphics::Hold(float Seconds)
 {
-	if (NowPreset != PS5 || !Steady.Frame(Seconds)) return;
-	TrimTo(Steady.Trim);
-	UE_LOG(LogTemp, Log, TEXT("Sunset City: %.0f frames a second, so the PS5 graphics are now %d of %d steps down."), 1000.f / FMath::Max(1.f, Steady.Mean), Steady.Trim, SunsetSteady::MaxTrim);
+	FitLight(false);
+	if (NowPreset != PS5) return;
+	const float CardSeconds = 0.001f * FPlatformTime::ToMilliseconds(RHIGetGPUFrameCycles());
+	const bool bFrames = Steady.Frame(Seconds), bCard = CardSteady.Frame(CardSeconds);
+	if (!bFrames && !bCard) return;
+	TrimTo(Steady.Trim, CardSteady.Trim);
+	UE_LOG(LogTemp, Log, TEXT("Sunset City: %.0f frames a second, the graphics card takes %.0f ms, so the PS5 graphics are now %d (how far) and %d (how fine) of %d steps down."),
+		1000.f / FMath::Max(1.f, Steady.Mean), CardSteady.Mean, Steady.Trim, CardSteady.Trim, SunsetSteady::MaxTrim);
+}
+
+// City Sample's own volume over the whole map that says how its camera takes the light (not this game's look over it), or none.
+const APostProcessVolume* FSunsetCityGraphics::CityVolume(const UWorld* World)
+{
+	const APostProcessVolume* City = nullptr;
+	if (World)
+	{
+		for (TActorIterator<APostProcessVolume> It(World); It; ++It)
+		{
+			const APostProcessVolume* V = *It;
+			if (V != LookVolume.Get() && V->bEnabled && V->bUnbound && (V->Settings.bOverride_AutoExposureMinBrightness || V->Settings.bOverride_AutoExposureMaxBrightness || V->Settings.bOverride_AutoExposureBias)
+				&& (!City || V->Priority >= City->Priority)) City = V;
+		}
+	}
+	return City;
+}
+
+// How much brighter than its middle grey the street is drawn, in stops: as City Sample has it, and sc.Bright more.
+float FSunsetCityGraphics::StreetBias(const UWorld* World)
+{
+	const APostProcessVolume* City = CityVolume(World);
+	return (City && City->Settings.bOverride_AutoExposureBias ? City->Settings.AutoExposureBias : FPostProcessSettings().AutoExposureBias) + CVarScBright.GetValueOnGameThread();
 }
 
 void FSunsetCityGraphics::Apply(UWorld* World, int32 Preset)
@@ -250,13 +305,15 @@ void FSunsetCityGraphics::Apply(UWorld* World, int32 Preset)
 	Set(TEXT("r.AntiAliasingMethod"), TEXT("4"));
 	Set(TEXT("r.ScreenPercentage"), *FString::FromInt(Percent));
 	Set(TEXT("r.TSR.History.ScreenPercentage"), Preset == Cinematic && !bSmall ? TEXT("200") : TEXT("100"));
-	Set(TEXT("r.Tonemapper.Sharpen"), TEXT("0.3"));          // (a touch, to give back what TSR takes: more than this and every edge looks drawn)
+	Set(TEXT("r.Tonemapper.Sharpen"), OutHeight > 1200 ? TEXT("0.45") : TEXT("0.3"));          // (a touch, to give back what TSR takes: more than this and every edge looks drawn)
 	// No motion blur and no depth of field: both smear the picture (turning the camera blurred the whole street).
 	Set(TEXT("r.MotionBlurQuality"), TEXT("0"));
 	Set(TEXT("r.DepthOfFieldQuality"), TEXT("0"));
 	FitLook();
-	if (bPS5) TrimTo(Steady.Trim);
+	FitLight(true);
+	if (bPS5) TrimTo(Steady.Trim, CardSteady.Trim);
 	Steady.Forget();
+	CardSteady.Forget();
 	if (GConfig)
 	{
 		GConfig->SetInt(Section, TEXT("GraphicsPreset"), Preset, GGameUserSettingsIni);
@@ -353,17 +410,18 @@ void FSunsetCityGraphics::SpawnLook(UWorld* World)
 	V->Priority = SunsetCityLook::City;
 	V->BlendWeight = 1.f;
 	FPostProcessSettings& S = V->Settings;
-	// A little bloom round bright lights, slightly darker corners and a warm, rich grade. Nothing that softens the picture: no lens fringe
+	// A little bloom round bright lights, the least darker corners and a warm, rich grade. Nothing that softens the picture: no lens fringe
 	// (it smears the edges of the screen), no film grain, no motion blur, and no depth of field (over whatever City Sample's own camera has).
 	S.bOverride_BloomIntensity = true;        S.BloomIntensity = 0.6f;
-	S.bOverride_VignetteIntensity = true;     S.VignetteIntensity = 0.32f;
+	S.bOverride_VignetteIntensity = true;     S.VignetteIntensity = 0.16f;
 	S.bOverride_SceneFringeIntensity = true;  S.SceneFringeIntensity = 0.f;
 	S.bOverride_FilmGrainIntensity = true;    S.FilmGrainIntensity = 0.f;
 	S.bOverride_ColorSaturation = true;       S.ColorSaturation = FVector4(1.06, 1.04, 1.0, 1.08);
-	S.bOverride_ColorContrast = true;         S.ColorContrast = FVector4(1.0, 1.0, 1.0, 1.06);
+	S.bOverride_ColorContrast = true;         S.ColorContrast = FVector4(1.0, 1.0, 1.0, 1.01);
 	S.bOverride_ColorGain = true;             S.ColorGain = FVector4(1.03, 1.0, 0.96, 1.0);
 	S.bOverride_MotionBlurAmount = true;      S.MotionBlurAmount = 0.f;
 	S.bOverride_DepthOfFieldFocalDistance = true;  S.DepthOfFieldFocalDistance = 0.f;          // (0: depth of field off)
 	LookVolume = V;
 	FitLook();
+	FitLight(true);
 }

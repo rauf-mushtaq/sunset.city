@@ -25,6 +25,7 @@
 //   fx 0 300 0 0 0 0 1              one of the effects (SunsetCityBlast.h) there, its pitch and yaw from the way the player faces, its size
 //   car 1                           the nearest car blown up (0.2: set alight; nothing: which cars there are); camcar 500 500 120 60: a camera by it
 //   fps name 5                      how fast it runs over the next seconds, in the log
+//   show /Game/a/Mesh.Mesh 0 0 1    a mesh on its own, up over the city, front on (its turn, how high from, how near); show: away again
 //   find text / near metres / where what is in the world, in the log
 //   list text                       the actors with this in their class or name, and their parts
 //   props who filter                what a thing (Actor, Actor.Part, or an object's path) is set to, the settings with the filter in their names
@@ -307,6 +308,35 @@ bool ASunsetCityDirector::TourLine(APlayerController* PC, const FString& Line)
 				return true;
 			}
 		UE_LOG(LogSunsetTour, Warning, TEXT("no car was hit"));
+		return true;
+	}
+	if (Is(TEXT("show")))
+	{
+		// a mesh on its own, over the city, its front (its +X) turned a little off the sun: show <path> <turn> <up> <near>; nothing: away again
+		if (AActor* Old = T.Shown.Get()) Old->Destroy();
+		T.Shown = nullptr;
+		if (A.Num() == 0) return true;
+		UStaticMesh* M = LoadObject<UStaticMesh>(nullptr, *A[0]);
+		if (!M) { UE_LOG(LogSunsetTour, Warning, TEXT("no mesh %s"), *A[0]); return true; }
+		FActorSpawnParameters SP;
+		SP.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
+		const FTransform At(FRotator(0.f, 60.f + Num(A, 1), 0.f), Here + FVector(0.0, 0.0, 30000.0));
+		AActor* Holder = GetWorld()->SpawnActor<AActor>(AActor::StaticClass(), At, SP);
+		if (!Holder) return true;
+		UStaticMeshComponent* C = NewObject<UStaticMeshComponent>(Holder);
+		C->SetMobility(EComponentMobility::Movable);
+		C->SetStaticMesh(M);
+		C->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+		Holder->SetRootComponent(C);
+		C->SetWorldTransform(At);
+		C->RegisterComponent();
+		T.Shown = Holder;
+		const FBox Box = M->GetBoundingBox();
+		const FVector Mid = At.TransformPosition(Box.GetCenter()), Size = Box.GetSize();
+		const float Far = FMath::Max(1.05f * float(FMath::Max(Size.Y / 1.7, Size.Z)), 60.f) * Num(A, 3, 1.f) / FMath::Tan(FMath::DegreesToRadians(20.f)) * 0.62f + 0.5f * float(Size.X);
+		const FVector From = Mid + At.GetRotation().RotateVector(FVector(Far, -0.22f * Far, (0.04f + 0.01f * Num(A, 2)) * Far));
+		TourCamera(PC, From, Toward(From, Mid), 40.f);
+		UE_LOG(LogSunsetTour, Display, TEXT("shows %s: %.0f x %.0f x %.0f cm"), *M->GetName(), Size.X, Size.Y, Size.Z);
 		return true;
 	}
 	if (Is(TEXT("cam"))) { TourCamera(PC, FVector(Num(A, 0), Num(A, 1), Num(A, 2)), FRotator(Num(A, 3), Num(A, 4), 0.f), Num(A, 5)); return true; }
