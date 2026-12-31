@@ -117,6 +117,7 @@ void ASunsetCityDirector::BeginPlay()
 	Sphere = LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/BasicShapes/Sphere.Sphere"));
 	LoadLyra();
 	LoadMoves();
+	PreloadPlayer();
 	Controls.Load();
 	Glow = MakeGlow(false);
 	GlowAdd = MakeGlow(true);

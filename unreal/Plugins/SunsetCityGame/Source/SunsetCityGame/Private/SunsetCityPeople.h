@@ -7,7 +7,9 @@
 #include "SunsetCityPeople.generated.h"
 
 class AActor;
+class UMeshComponent;
 class USceneComponent;
+class USkeletalMesh;
 class USunsetLook;
 class UMaterialInstanceDynamic;
 
@@ -22,6 +24,8 @@ namespace SunsetPeople
 	void Tell(const AActor* Who, const TCHAR* Whose);
 	// How smartly someone is dressed: a jacket and a tie well over nothing, a hooded top and shorts well under it.
 	float Smart(const USunsetLook* Look);
+	// The clothes among these parts (or the shoes) in a colour, where their materials have one to set.
+	void TintParts(const TArray<UMeshComponent*>& Parts, const FLinearColor& Colour, bool bShoes);
 }
 
 // One person's look: copies of the parts they are made of (their body and what is on it: clothes, shoes, a face, hair), never put in the
@@ -45,4 +49,6 @@ public:
 	FString Key;                     // (all of it but the name: the same person seen twice is kept once)
 	bool bFits = false;              // Sunset City's moves fit its body (it can be an officer or a clerk)
 	bool bLoaded = false;            // (read back from Saved\SunsetCityLook.txt, not seen in the street)
+	UPROPERTY() TObjectPtr<USkeletalMesh> Frame = nullptr;          // City Sample's body of the same build, for the player's own animation to run on (none: the look's own)
+	int32 Member = -1;               // which of the game's own people this is (SunsetCityCast.h; -1: none of them)
 };

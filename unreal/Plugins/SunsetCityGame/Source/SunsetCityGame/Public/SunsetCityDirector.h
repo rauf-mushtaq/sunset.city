@@ -63,6 +63,7 @@ struct FSunsetGunModel;
 struct FSunsetSteps;
 struct FSunsetTour;
 struct FSunsetWhole;
+struct FStreamableHandle;
 namespace SunsetHurt { struct FHit; }
 
 USTRUCT()
@@ -468,6 +469,8 @@ private:
 	USunsetLook* MadePerson(const FString& Name);                              // one of Epic's MetaHumans made for the game (/Game/MetaHumans/<Name>)
 	USunsetLook* FromWardrobe(const FString& Options);                         // someone of City Sample's made up as asked ("Skeleton=A,OutfitIndex=3")
 	USunsetLook* Dressed(USunsetLook* Person, USunsetLook* In);                // the one in the other's clothes
+	bool BeginCast(const FString& Options);                                    // (someone of City Sample's made up in the background: as asked, or at random)
+	int32 CastDone(float Real, USunsetLook*& Out);                             // (1: here is their look, 0: not dressed yet, -1: it did not work)
 	USunsetLook* KeepLook(USunsetLook* Look);
 	USunsetLook* PickLook(const USunsetLook* Avoid = nullptr) const;
 	USunsetLook* PickLookFor(bool bSmart, const TArray<USunsetLook*>& Worn) const;
@@ -475,6 +478,19 @@ private:
 	USunsetPersonAnim* PersonAnim(const AActor* A) const;
 	void TintClothes(ACharacter* Who, const FLinearColor& Colour);
 	bool WearLook(USunsetLook* Look);
+
+	// the game's own people at work (SunsetCityCast.cpp; who they are and what they wear: SunsetCityCast.h)
+	void PreloadPlayer();
+	void FindMade();
+	bool UpdateMade(float Real);
+	USunsetLook* MadeLook(int32 Member, int32 Outfit, bool bUniform, bool bNow);
+	USunsetLook* KeepMade(int32 Key, USunsetLook* Clothes);
+	USunsetLook* PickMade(int32 InJob, uint32 Seed, const TArray<USunsetLook*>& Worn, bool& bComing);
+	int32 WhoIs(const AActor* A) const;
+	bool WearMade(int32 Member, int32 Which);
+	bool LoadMade(const FString& Text, bool bKept);
+	FString MadeText() const;
+	int32 LooksKnown() const { return Looks.Num() + MadeLooks.Num(); }
 	void TakeOffLook();
 	void SaveLook();
 	void LoadLook();
@@ -673,6 +689,16 @@ private:
 	UPROPERTY() TArray<TObjectPtr<USunsetLook>> Looks;                   // the people seen in the street (their looks), the first seen first
 	UPROPERTY() TObjectPtr<USunsetLook> PlayerLook = nullptr;            // the one the player wears (none: their own)
 	UPROPERTY() TMap<FString, TObjectPtr<USunsetLook>> MadePeople;       // (the MetaHumans asked for so far, by their names; null: not there)
+	UPROPERTY() TMap<int32, TObjectPtr<USunsetLook>> MadeLooks;          // ... and each of them dressed for what they do (SunsetCityCast.cpp: KeyOf)
+	UPROPERTY() TObjectPtr<UObject> MadeKept = nullptr;                  // (the one you play, loaded before the game shows)
+	UPROPERTY() TObjectPtr<USkeletalMesh> OwnFrame = nullptr;            // (the player's own mesh, while a look of another build is on)
+	TArray<int32> MadeQueue;                                             // (who is still to be made ready, the next one first)
+	TArray<bool> MadeHere;                                               // (which of them this PC has; empty: not looked yet)
+	TSharedPtr<FStreamableHandle> MadeLoad;                              // (the one being loaded, and for how long)
+	int32 MadeLoading = -1, CastFor = -1, WornWhich = 0;
+	float MadeWaits = 0.f, FolkWaited = 0.f;
+	uint32 FolkSeed = 1;                                                 // (who the customers are this time)
+	TArray<int32> PeopleRows;                                            // (what each line of PEOPLE stands for)
 	TArray<TWeakObjectPtr<USceneComponent>> WornParts;                   // (what wearing it put on the player)
 	TArray<TWeakObjectPtr<USceneComponent>> HiddenOwn;                   // (the player's own parts, hidden under it)
 	TWeakObjectPtr<USkeletalMeshComponent> WornMesh;                     // (the player's mesh the parts follow)

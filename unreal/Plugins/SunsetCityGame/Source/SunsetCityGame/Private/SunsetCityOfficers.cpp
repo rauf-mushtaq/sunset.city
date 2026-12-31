@@ -1,7 +1,8 @@
-// Police on foot. A police car that has stopped near you while you are on foot lets out up to two officers: City Sample's own people (looks
-// copied from the crowd as you pass them: SunsetCityPeople.cpp), their clothes dark blue where their materials have a colour to set, with
-// the same pistol as the player's (SunsetCityGunModel.h) and Sunset City's own animation (USunsetPersonAnim: the moves).
-// Until someone the moves fit has been seen in the street there are no officers on foot, only the cars.
+// Police on foot. A police car that has stopped near you while you are on foot lets out up to two officers: the game's own people in uniform, never two
+// with the same face (SunsetCityCast.cpp), or, on a PC without those, people of City Sample's (looks copied from the crowd as you pass them:
+// SunsetCityPeople.cpp), their clothes dark blue where their materials have a colour to set; with the same pistol as the player's
+// (SunsetCityGunModel.h) and Sunset City's own animation (USunsetPersonAnim: the moves).
+// Until there is anybody the moves fit there are no officers on foot, only the cars.
 //
 // At one star they run at you to arrest you (stand still next to one and you are busted, as next to a car); from two stars they keep their
 // distance, face you and shoot, but only when they can see you: never through a wall. They hold fire while you have a hostage. They follow
@@ -10,6 +11,7 @@
 // their car and get in, and the car drives on.
 #include "SunsetCityDirector.h"
 #include "SunsetCityBodyAnim.h"
+#include "SunsetCityCast.h"
 #include "SunsetCityGunModel.h"
 #include "SunsetCityHurt.h"
 #include "SunsetCityPeople.h"
@@ -34,7 +36,7 @@ namespace SunsetOfficers
 	const float ArrestReach = 260.f;          // (this close, in sight, and standing still: the arrest bar fills)
 	const float SightRange = 6000.f;
 	const float ShootRange = 3500.f;
-	const FLinearColor Uniform(0.025f, 0.035f, 0.09f, 1.f);          // (navy)
+	const FLinearColor Uniform(0.0085f, 0.0110f, 0.0210f, 1.f);          // (navy, nearly black)
 }
 
 int32 ASunsetCityDirector::CrewOut(const APawn* Car) const
@@ -64,9 +66,18 @@ ACharacter* ASunsetCityDirector::SpawnOfficer(const FVector& Ground, float Yaw, 
 	OutPistol.Reset();
 	OutGun = nullptr;
 	OutMuzzle = FVector::ZeroVector;
-	ACharacter* B = SpawnPerson(Ground, Yaw, PickLook(), TEXT("SunsetOfficer"), false);
+	// (nobody who is an officer here already)
+	TArray<USunsetLook*> Worn;
+	for (const FSunsetOfficer& Off : Officers)
+	{
+		const int32 Who = WhoIs(Off.Body);
+		if (Who >= 0) for (const TPair<int32, TObjectPtr<USunsetLook>>& P : MadeLooks) if (P.Value && P.Value->Member == Who) { Worn.Add(P.Value); break; }
+	}
+	bool bComing = false;
+	USunsetLook* Look = PickMade(SunsetCast::Police, uint32(FMath::Rand()), Worn, bComing);
+	ACharacter* B = SpawnPerson(Ground, Yaw, Look ? Look : PickLook(), TEXT("SunsetOfficer"), false);
 	if (!B) return nullptr;
-	TintClothes(B, SunsetOfficers::Uniform);
+	if (!Look) TintClothes(B, SunsetOfficers::Uniform);
 	if (USunsetPersonAnim* Anim = PersonAnim(B)) Anim->StartAt = FMath::FRand();
 	if (UCharacterMovementComponent* CM = B->GetCharacterMovement()) CM->MaxWalkSpeed = 470.f;
 	GivePistol(B, OutGun, OutMuzzle, OutPistol);          // (the same as the player's, and how someone stands, walks and runs with one: SunsetCityFight.cpp)

@@ -20,6 +20,8 @@ namespace SunsetRooms
 	// What DoorPhase is: a fade (going in and out where a building has no door of its own, sleeping, the car taken out), or walking through a door.
 	enum EDoorPhase : int32 { NoDoor = 0, FadeIn = 1, FadeOut = 2, FadeSleep = 3, FadeCar = 4, WalkIn = 5, WalkOut = 6, WalkWait = 7 };
 
+	constexpr float WaitsFor = 12.f;          // (how long a place waits for the one who always works there to be made ready, before anybody will do)
+
 	FString Str(const char* S);
 	bool Is(const char* A, const char* B);
 	FString Cash(int64 N);

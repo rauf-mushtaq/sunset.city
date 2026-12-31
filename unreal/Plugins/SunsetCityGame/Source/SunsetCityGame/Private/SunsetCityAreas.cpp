@@ -18,6 +18,7 @@
 #include "SunsetCityDirector.h"
 #include "SunsetCityAreaData.h"
 #include "SunsetCityBodyAnim.h"
+#include "SunsetCityCast.h"
 #include "SunsetCityDoorPath.h"
 #include "SunsetCityHurt.h"
 #include "SunsetCityRooms.h"
@@ -751,7 +752,16 @@ void ASunsetCityDirector::PutOutTown()
 bool ASunsetCityDirector::AddTowner(bool bUnseen)
 {
 	const SunsetAreaData::FArea& Town = SunsetAreaData::Areas[InArea];
-	USunsetLook* Look = PickLook();
+	// (every other one of the game's own people, whoever of them is not about already)
+	TArray<USunsetLook*> Worn;
+	for (const FSunsetTowner& T : Towners)
+	{
+		const int32 Who = WhoIs(T.Body);
+		if (Who >= 0) for (const TPair<int32, TObjectPtr<USunsetLook>>& P : MadeLooks) if (P.Value && P.Value->Member == Who) { Worn.Add(P.Value); break; }
+	}
+	bool bComing = false;
+	USunsetLook* Look = Towners.Num() % 2 == 0 ? PickMade(SunsetCast::Folk, uint32(FMath::Rand()), Worn, bComing) : nullptr;
+	if (!Look) Look = PickLook();
 	if (!Look || Town.NumWalks == 0) return false;
 	for (int32 Try = 0; Try < 6; ++Try)
 	{

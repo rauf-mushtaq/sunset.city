@@ -122,6 +122,8 @@ Source/SunsetCityGame/Private/SunsetCityBlast.h
 Source/SunsetCityGame/Private/SunsetCityBody.cpp
 Source/SunsetCityGame/Private/SunsetCityBodyAnim.cpp
 Source/SunsetCityGame/Private/SunsetCityBodyAnim.h
+Source/SunsetCityGame/Private/SunsetCityCast.cpp
+Source/SunsetCityGame/Private/SunsetCityCast.h
 Source/SunsetCityGame/Private/SunsetCityCombat.cpp
 Source/SunsetCityGame/Private/SunsetCityDirector.cpp
 Source/SunsetCityGame/Private/SunsetCityDoorPath.h

@@ -26,10 +26,12 @@
 //  12. What a face does (SunsetCityFaceLogic.h: the mouth on what is said, the eyes on who is looked at) compiled and checked (unreal/Tests/cpp/face_test.cpp).
 //  13. What being hurt does to someone and what they do about it (SunsetCityHurtLogic.h: a flinch, a fall, limp; hit back, run, cower; block, dodge) compiled
 //      and checked (unreal/Tests/cpp/hurt_test.cpp).
+//  14. The game's own people (SunsetCityCast.h: who they are, what each can be, what they wear) compiled and checked against the workshop's list of them
+//      (unreal/Tests/cpp/cast_test.cpp).
 import fs from 'node:fs';
 import path from 'node:path';
 import os from 'node:os';
-import { spawnSync } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -239,25 +241,57 @@ function includes() {
   return missing;
 }
 
+// The slow part is compiling: every small program is compiled and run side by side with the others, as many at once as there are processors. The parts
+// below then only look at how it went (went.<program>.cc: the compiling, .run: the program).
+const cxx = ['g++', 'clang++'].find(c => spawnSync(c, ['--version']).status === 0);
+const bin = fs.mkdtempSync(path.join(os.tmpdir(), 'sc-uc-'));
+const went = {};
+const job = (cmd, args, timeout) => new Promise(done => {
+  const p = spawn(cmd, args, { stdio: ['ignore', 'pipe', 'pipe'], timeout }), out = [], err = [];
+  p.stdout.on('data', d => out.push(d));
+  p.stderr.on('data', d => err.push(d));
+  p.on('error', error => done({ status: null, error, stdout: '', stderr: String(error) }));
+  p.on('close', (status, signal) => done({ status, stdout: Buffer.concat(out).toString(), stderr: Buffer.concat(err).toString() + (signal ? `\nstopped (${signal}) after ${timeout / 1000} s` : '') }));
+});
+if (cxx) {
+  const cpp = f => path.join(ROOT, 'unreal/Tests/cpp', f), inc = ['-I', cpp('stub'), '-I', path.join(src, 'Private'), '-I', path.join(src, 'Public')];
+  const movesDir = path.join(ROOT, 'unreal/Plugins/SunsetCityGame/Moves'), moves = fs.readdirSync(movesDir).filter(f => f.endsWith('.txt')).sort();
+  const strict = ['-std=c++17', '-O1', '-Wall', '-Wextra', '-Wshadow', '-Wconversion', '-Werror'], loose = ['-std=c++17', '-O2', '-Wall', '-Wextra', '-Wshadow', '-Werror'];
+  const programs = [
+    ['radio_test', [...loose, '-I', cpp('stub'), '-I', path.join(src, 'Public'), cpp('radio_test.cpp'), path.join(src, 'Private/SunsetCityRadio.cpp')], []],
+    ['pad_test', [...loose, ...inc, cpp('pad_test.cpp'), path.join(src, 'Private/SunsetCityPadHid.cpp')], []],
+    ['moves_test', [...strict, cpp('moves_test.cpp')], ['--moves', movesDir, ...moves]],
+    ['hurt_test', [...strict, cpp('hurt_test.cpp')], moves],
+    ['cast_test', [...strict, cpp('cast_test.cpp')], [path.join(ROOT, 'unreal/tools/workshop/people.txt')]],
+    ...['guns', 'places', 'steady', 'talk', 'life', 'face', 'doors', 'look'].map(n => [n + '_test', [...strict, cpp(n + '_test.cpp')], []]),
+  ];
+  const todo = [
+    ...programs.map(([name, args, given]) => async () => {
+      const exe = path.join(bin, name), cc = await job(cxx, [...args, '-o', exe], 240000);
+      went[name] = { cc, run: cc.status === 0 ? await job(exe, given, 120000) : null };
+    }),
+    // off Windows (a console build), the light bar and triggers go to Unreal's own controller code as device properties: that part, against stand-ins
+    async () => { went.pad_other = { cc: await job(cxx, ['-std=c++20', '-fsyntax-only', '-Wall', '-Wextra', '-Wshadow', '-Werror', '-Wno-unused-parameter', ...inc, path.join(src, 'Private/SunsetCityPad.cpp')], 240000) }; },
+    async () => { went.make_moves = { run: await job('python3', [path.join(ROOT, 'unreal/tools/make_moves.py'), '--check'], 240000) }; },
+  ];
+  const next = async () => { while (todo.length) await todo.shift()(); };
+  await Promise.all(Array.from({ length: Math.max(1, os.cpus().length) }, next));
+}
+fs.rmSync(bin, { recursive: true, force: true });
+
 console.log('includes');
 const missing = includes();
 check('each .cpp includes the header of every Unreal class it uses whole', missing.length === 0, missing.join('\n         '));
 
 console.log('the car radio');
-const cxx = ['g++', 'clang++'].find(c => spawnSync(c, ['--version']).status === 0);
 if (!cxx) console.log('  (skipped: no C++ compiler here)');
 else {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'sc-radio-'));
-  const exe = path.join(dir, 'radio_test');
-  const cc = spawnSync(cxx, ['-std=c++17', '-O2', '-Wall', '-Wextra', '-Wshadow', '-Werror', '-I', path.join(ROOT, 'unreal/Tests/cpp/stub'), '-I', path.join(src, 'Public'),
-    '-o', exe, path.join(ROOT, 'unreal/Tests/cpp/radio_test.cpp'), path.join(src, 'Private/SunsetCityRadio.cpp')], { encoding: 'utf8' });
+  const { cc, run } = went.radio_test;
   check('it compiles with warnings as errors (' + cxx + ')', cc.status === 0, (cc.stderr || '').split('\n').slice(0, 12).join('\n'));
   if (cc.status === 0) {
-    const run = spawnSync(exe, [], { encoding: 'utf8', timeout: 120000 });
     process.stdout.write((run.stdout || '').trimEnd().replace(/^/gm, '         ') + '\n');
     check('the three stations play at a steady level, never clip or go silent, and it is quiet when turned down or off', run.status === 0, run.stderr || '');
   }
-  fs.rmSync(dir, { recursive: true, force: true });
 }
 console.log('the PS controller');
 if (!cxx) console.log('  (skipped: no C++ compiler here)');
@@ -265,16 +299,13 @@ else {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'sc-pad-'));
   const inc = ['-I', path.join(ROOT, 'unreal/Tests/cpp/stub'), '-I', path.join(src, 'Private'), '-I', path.join(src, 'Public')];
   const warn = ['-Wall', '-Wextra', '-Wshadow', '-Werror'];
-  const exe = path.join(dir, 'pad_test');
-  const cc = spawnSync(cxx, ['-std=c++17', '-O2', ...warn, ...inc, '-o', exe, path.join(ROOT, 'unreal/Tests/cpp/pad_test.cpp'), path.join(src, 'Private/SunsetCityPadHid.cpp')], { encoding: 'utf8' });
+  const { cc, run } = went.pad_test;
   check('the report reading compiles with warnings as errors (' + cxx + ')', cc.status === 0, (cc.stderr || '').split('\n').slice(0, 12).join('\n'));
   if (cc.status === 0) {
-    const run = spawnSync(exe, [], { encoding: 'utf8', timeout: 60000 });
     process.stdout.write((run.stdout || '').trimEnd().replace(/^/gm, '       ') + '\n');
     check('PS5 and PS4 reports, by USB and Bluetooth, are read right, and the vibration, light bar and trigger reports made right', run.status === 0, run.stderr || '');
   }
-  // off Windows (a console build), the light bar and triggers go to Unreal's own controller code as device properties: that part, against stand-ins
-  const other = spawnSync(cxx, ['-std=c++20', '-fsyntax-only', ...warn, '-Wno-unused-parameter', ...inc, path.join(src, 'Private/SunsetCityPad.cpp')], { encoding: 'utf8' });
+  const other = went.pad_other.cc;
   check('SunsetCityPad.cpp off Windows (Unreal\'s light-colour and trigger device properties) compiles against stand-ins (' + cxx + ')', other.status === 0, (other.stderr || '').split('\n').slice(0, 12).join('\n'));
   const mingw = 'x86_64-w64-mingw32-g++';
   if (spawnSync(mingw, ['--version']).status !== 0) console.log('  (the Windows part: skipped, no MinGW here; apt install g++-mingw-w64-x86-64 to check it)');
@@ -294,14 +325,11 @@ console.log('the moves (made from videos and from key poses)');
 if (!cxx) console.log('  (skipped: no C++ compiler here)');
 else {
   // SunsetCityMoves.h is plain C++: posing a made-up skeleton (its bones' own axes turned at random) and every move in the plugin's Moves folder
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'sc-moves-'));
-  const exe = path.join(dir, 'moves_test');
-  const cc = spawnSync(cxx, ['-std=c++17', '-O1', '-Wall', '-Wextra', '-Wshadow', '-Wconversion', '-Werror', '-o', exe, path.join(ROOT, 'unreal/Tests/cpp/moves_test.cpp')], { encoding: 'utf8' });
+  const { cc, run } = went.moves_test;
   check('it compiles with warnings as errors (' + cxx + ')', cc.status === 0, (cc.stderr || '').split('\n').slice(0, 12).join('\n'));
   if (cc.status === 0) {
     const movesDir = path.join(ROOT, 'unreal/Plugins/SunsetCityGame/Moves');
     const moves = fs.readdirSync(movesDir).filter(f => f.endsWith('.txt')).sort();
-    const run = spawnSync(exe, ['--moves', movesDir, ...moves], { encoding: 'utf8', timeout: 120000 });
     process.stdout.write((run.stdout || '').trimEnd().replace(/^/gm, '       ') + '\n');
     check('the parts of the body point where the move says on any skeleton, and every move in the Moves folder poses', run.status === 0, run.stderr || '');
     check('there are moves for kicks, punches, the knife and holding a gun', ['Kick_', 'Punch_', 'Stab_', 'PistolAim.txt'].every(p => moves.some(m => m.startsWith(p))), moves.join(' '));
@@ -317,57 +345,44 @@ else {
     const unasked = holds.concat(groups).filter(n => !src.includes('TEXT("' + n + '")') && !src.includes('"' + n + '_'));
     check('and the game asks for each of them', unasked.length === 0, unasked.join(' '));
     // the moves made from key poses are made by unreal/tools/make_moves.py: what it would write now is what is in the folder
-    const made = spawnSync('python3', [path.join(ROOT, 'unreal/tools/make_moves.py'), '--check'], { encoding: 'utf8' });
+    const made = went.make_moves.run;
     if (made.error) console.log('  (the made moves not checked: no python3 here)');
     else check('the moves made from key poses are as make_moves.py makes them', made.status === 0, (made.stdout || '') + (made.stderr || ''));
   }
-  fs.rmSync(dir, { recursive: true, force: true });
 }
 
 console.log('the weapons\' models and skins');
 if (!cxx) console.log('  (skipped: no C++ compiler here)');
 else {
   // SunsetCityGunMesh.h is plain C++: each weapon a closed mesh facing out, held by its grip, shooting from its barrel's end, in a skin of its own
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'sc-guns-'));
-  const exe = path.join(dir, 'guns_test');
-  const cc = spawnSync(cxx, ['-std=c++17', '-O1', '-Wall', '-Wextra', '-Wshadow', '-Wconversion', '-Werror', '-o', exe, path.join(ROOT, 'unreal/Tests/cpp/guns_test.cpp')], { encoding: 'utf8' });
+  const { cc, run } = went.guns_test;
   check('it compiles with warnings as errors (' + cxx + ')', cc.status === 0, (cc.stderr || '').split('\n').slice(0, 12).join('\n'));
   if (cc.status === 0) {
-    const run = spawnSync(exe, [], { encoding: 'utf8', timeout: 60000 });
     process.stdout.write((run.stdout || '').split('\n').filter(l => !l.startsWith('  ok')).join('\n').trimEnd().replace(/^/gm, '     ') + '\n');
     check('every weapon is held by its grip, shoots from its barrel, has its own skin, and the rocket launcher is a tube with a rocket in it', run.status === 0, (run.stdout || '').split('\n').filter(l => l.includes('FAIL')).join('\n') + (run.stderr || ''));
   }
-  fs.rmSync(dir, { recursive: true, force: true });
 }
 
 console.log('what a building is, from its parts\' names');
 if (!cxx) console.log('  (skipped: no C++ compiler here)');
 else {
   // SunsetCityPlaces.h is plain C++: a bank's parts make a bank, names that say nothing leave it to the player, the menu has every kind once
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'sc-places-'));
-  const exe = path.join(dir, 'places_test');
-  const cc = spawnSync(cxx, ['-std=c++17', '-O1', '-Wall', '-Wextra', '-Wshadow', '-Wconversion', '-Werror', '-o', exe, path.join(ROOT, 'unreal/Tests/cpp/places_test.cpp')], { encoding: 'utf8' });
+  const { cc, run } = went.places_test;
   check('it compiles with warnings as errors (' + cxx + ')', cc.status === 0, (cc.stderr || '').split('\n').slice(0, 12).join('\n'));
   if (cc.status === 0) {
-    const run = spawnSync(exe, [], { encoding: 'utf8', timeout: 60000 });
     check('a bank\'s parts make a bank and a garage\'s a garage, names that say nothing ask the player, and the menu has every kind once', run.status === 0, (run.stdout || '').split('\n').filter(l => l.includes('FAIL')).join('\n') + (run.stderr || ''));
   }
-  fs.rmSync(dir, { recursive: true, force: true });
 }
 
 console.log('a steady frame rate');
 if (!cxx) console.log('  (skipped: no C++ compiler here)');
 else {
   // SunsetCitySteady.h is plain C++: detail comes off a slow game a step at a time, no more than it takes, and does not keep going and coming back
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'sc-steady-'));
-  const exe = path.join(dir, 'steady_test');
-  const cc = spawnSync(cxx, ['-std=c++17', '-O1', '-Wall', '-Wextra', '-Wshadow', '-Wconversion', '-Werror', '-o', exe, path.join(ROOT, 'unreal/Tests/cpp/steady_test.cpp')], { encoding: 'utf8' });
+  const { cc, run } = went.steady_test;
   check('it compiles with warnings as errors (' + cxx + ')', cc.status === 0, (cc.stderr || '').split('\n').slice(0, 12).join('\n'));
   if (cc.status === 0) {
-    const run = spawnSync(exe, [], { encoding: 'utf8', timeout: 60000 });
     check('a slow game is trimmed until it is over 30 a second, a quick one is left alone, and the picture does not keep changing', run.status === 0, (run.stdout || '').split('\n').filter(l => l.includes('FAIL')).join('\n') + (run.stderr || ''));
   }
-  fs.rmSync(dir, { recursive: true, force: true });
 }
 
 for (const [what, file, says] of [
@@ -375,48 +390,35 @@ for (const [what, file, says] of [
   ['the bank account, pay checks and what places remember', 'life_test', 'money is never made or lost on its way in and out of the bank, and all of it is kept and read back as it was'],
   ['a face', 'face_test', 'the lips close for a p and round for an o, the mouth runs from sound to sound without a jump, and the eyes are on what they look at'],
   ['being hurt', 'hurt_test', 'the dead stay down and the others get up, there is a move for every jolt and fall, and people hit back, run, cower, block and dodge as they should'],
+  ['the game\'s own people', 'cast_test', 'they are the ones the workshop makes, there is somebody for every job, the same one in the same place, and nobody in two places at once'],
 ]) {
   console.log(what);
   if (!cxx) { console.log('  (skipped: no C++ compiler here)'); continue; }
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'sc-talk-')), exe = path.join(dir, file);
-  const cc = spawnSync(cxx, ['-std=c++17', '-O1', '-Wall', '-Wextra', '-Wshadow', '-Wconversion', '-Werror', '-o', exe, path.join(ROOT, `unreal/Tests/cpp/${file}.cpp`)], { encoding: 'utf8' });
+  const { cc, run } = went[file];
   check('it compiles with warnings as errors (' + cxx + ')', cc.status === 0, (cc.stderr || '').split('\n').slice(0, 12).join('\n'));
-  if (cc.status === 0) {
-    const names = file === 'hurt_test' ? fs.readdirSync(path.join(ROOT, 'unreal/Plugins/SunsetCityGame/Moves')).filter(f => f.endsWith('.txt')) : [];
-    const run = spawnSync(exe, names, { encoding: 'utf8', timeout: 60000 });
-    check(says, run.status === 0, (run.stdout || '').split('\n').filter(l => l.includes('FAIL')).join('\n') + (run.stderr || ''));
-  }
-  fs.rmSync(dir, { recursive: true, force: true });
+  if (cc.status === 0) check(says, run.status === 0, (run.stdout || '').split('\n').filter(l => l.includes('FAIL')).join('\n') + (run.stderr || ''));
 }
 
 console.log('walking through a door');
 if (!cxx) console.log('  (skipped: no C++ compiler here)');
 else {
   // SunsetCityDoorPath.h is plain C++: up to the door, the leaf out of the way before anyone is in its path, through, and the camera after them
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'sc-doors-'));
-  const exe = path.join(dir, 'doors_test');
-  const cc = spawnSync(cxx, ['-std=c++17', '-O1', '-Wall', '-Wextra', '-Wshadow', '-Wconversion', '-Werror', '-o', exe, path.join(ROOT, 'unreal/Tests/cpp/doors_test.cpp')], { encoding: 'utf8' });
+  const { cc, run } = went.doors_test;
   check('it compiles with warnings as errors (' + cxx + ')', cc.status === 0, (cc.stderr || '').split('\n').slice(0, 12).join('\n'));
   if (cc.status === 0) {
-    const run = spawnSync(exe, [], { encoding: 'utf8', timeout: 60000 });
     check('you walk up, open it and walk through, in and out, never through the leaf or the frame, and the camera follows through the doorway', run.status === 0, (run.stdout || '').split('\n').filter(l => l.includes('FAIL')).join('\n') + (run.stderr || ''));
   }
-  fs.rmSync(dir, { recursive: true, force: true });
 }
 
 console.log('a person\'s look, kept as text');
 if (!cxx) console.log('  (skipped: no C++ compiler here)');
 else {
   // SunsetCityLookText.h is plain C++: a look written and read back as it was, what is not one refused, the same person kept once, a few words for it
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'sc-look-'));
-  const exe = path.join(dir, 'look_test');
-  const cc = spawnSync(cxx, ['-std=c++17', '-O1', '-Wall', '-Wextra', '-Wshadow', '-Wconversion', '-Werror', '-o', exe, path.join(ROOT, 'unreal/Tests/cpp/look_test.cpp')], { encoding: 'utf8' });
+  const { cc, run } = went.look_test;
   check('it compiles with warnings as errors (' + cxx + ')', cc.status === 0, (cc.stderr || '').split('\n').slice(0, 12).join('\n'));
   if (cc.status === 0) {
-    const run = spawnSync(exe, [], { encoding: 'utf8', timeout: 60000 });
     check('a look reads back as it was written, what is not one is refused, the same person is kept once, and it has a few words', run.status === 0, (run.stdout || '').split('\n').filter(l => l.includes('FAIL')).join('\n') + (run.stderr || ''));
   }
-  fs.rmSync(dir, { recursive: true, force: true });
 }
 
 console.log(failed ? `\n${failed} FAILED` : '\nall passed');

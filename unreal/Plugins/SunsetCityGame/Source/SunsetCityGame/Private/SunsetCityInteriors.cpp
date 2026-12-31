@@ -28,6 +28,7 @@
 //   Without the interiors (no Saved\SunsetCityInteriors.txt), E at a shop front opens the shop's menu, as before.
 #include "SunsetCityDirector.h"
 #include "SunsetCityBodyAnim.h"
+#include "SunsetCityCast.h"
 #include "SunsetCityDoorPath.h"
 #include "SunsetCityGraphics.h"
 #include "SunsetCityPeople.h"
@@ -1404,6 +1405,8 @@ void ASunsetCityDirector::ClearRoom()
 	FolkScare = 0.f;
 	bClerkCame = false;
 	FolkLooks = -1;
+	FolkWaited = 0.f;
+	FolkSeed = uint32(FMath::Rand());          // (other customers next time)
 	if (IsValid(KeptCar)) KeptCar->Destroy();
 	KeptCar = nullptr;
 	if (IsValid(RoomActor)) RoomActor->Destroy();
@@ -1439,9 +1442,9 @@ ACharacter* ASunsetCityDirector::PutInRoom(const FVector& Feet, float Yaw, USuns
 	return B;
 }
 
-// The clerk (or the bank's teller) behind the counter: someone seen in the street, in their own clothes (at the bank and the jeweller's the
-// best dressed there is), standing at the till with Sunset City's own animation. No one seen yet that the moves fit: no clerk; the counter
-// works the same.
+// The clerk (or the bank's teller) behind the counter: one of the game's own people, the same one in the same place every time (SunsetCityCast.cpp);
+// without them, someone seen in the street, in their own clothes (at the bank and the jeweller's the best dressed there is). They stand at the till with
+// Sunset City's own animation. No one the moves fit: no clerk; the counter works the same.
 void ASunsetCityDirector::SpawnClerk()
 {
 	if (BuiltRoom < 0 || bClerkCame) return;
@@ -1449,7 +1452,13 @@ void ASunsetCityDirector::SpawnClerk()
 	const SunsetInteriorData::FSpot* S = SunsetRooms::FindSpot(Here, "clerk");
 	if (!S) return;
 	const bool bSmart = SunsetRooms::Is(Here.Kind, "bank") || SunsetRooms::Is(Here.Kind, "jeweller");
-	Clerk = PutInRoom(RoomOrigin + FVector(S->X, S->Y, S->Z), S->Yaw, PickLookFor(bSmart, TArray<USunsetLook*>()), TEXT("Idle_Counter"), 0.f);
+	bool bComing = false;
+	TArray<USunsetLook*> Worn;
+	for (USunsetLook* L : RoomLooks) Worn.Add(L);
+	USunsetLook* Look = PickMade(SunsetCast::JobIn(Here.Kind), Doors.IsValidIndex(BuiltFor) ? Doors[BuiltFor].Seed : 7u, Worn, bComing);
+	if (!Look && bComing && FolkWaited < SunsetRooms::WaitsFor) return;          // (in a moment)
+	if (!Look) Look = PickLookFor(bSmart, Worn);
+	Clerk = PutInRoom(RoomOrigin + FVector(S->X, S->Y, S->Z), S->Yaw, Look, TEXT("Idle_Counter"), 0.f);
 	if (!Clerk) return;
 	bClerkCame = true;
 	SunsetPeople::EmptyHands(Clerk, true);
@@ -1464,7 +1473,7 @@ void ASunsetCityDirector::SpawnFolk()
 	if (BuiltRoom < 0 || CVarScFolk.GetValueOnGameThread() == 0) return;
 	const SunsetInteriorData::FRoom& Here = SunsetInteriorData::Rooms[BuiltRoom];
 	const bool bSmart = SunsetRooms::Is(Here.Kind, "bank") || SunsetRooms::Is(Here.Kind, "jeweller") || SunsetRooms::Is(Here.Kind, "office");
-	FolkLooks = Looks.Num();
+	FolkLooks = LooksKnown();
 	const int32 Before = Folk.Num();
 	Folk.SetNum(Here.NumFolk);
 	FolkCame.SetNumZeroed(Here.NumFolk);
@@ -1476,7 +1485,12 @@ void ASunsetCityDirector::SpawnFolk()
 		const SunsetInteriorData::FFolk& F = Here.Folk[i];
 		TArray<USunsetLook*> Worn;
 		for (USunsetLook* L : RoomLooks) Worn.Add(L);
-		USunsetLook* Look = PickLookFor(F.bStaff && bSmart, Worn);
+		bool bComing = false;
+		const bool bDesk = F.bStaff && F.Move[0] == 'S';          // (who sits at a desk in the bank runs it)
+		const SunsetCast::EJob What = !F.bStaff ? SunsetCast::Folk : bDesk && SunsetRooms::Is(Here.Kind, "bank") ? SunsetCast::Manager : SunsetCast::JobIn(Here.Kind);
+		USunsetLook* Look = PickMade(What, (F.bStaff && Doors.IsValidIndex(BuiltFor) ? Doors[BuiltFor].Seed : FolkSeed) + uint32(i) * 77u, Worn, bComing);
+		if (!Look && bComing && FolkWaited < SunsetRooms::WaitsFor) continue;          // (in a moment)
+		if (!Look) Look = PickLookFor(F.bStaff && bSmart, Worn);
 		if (!Look) break;
 		ACharacter* B = PutInRoom(RoomOrigin + FVector(F.X, F.Y, F.Z), F.Yaw, Look, *SunsetRooms::Str(F.Move), FMath::Frac(0.37f * float(i + 1)));
 		if (!B) continue;
@@ -1487,7 +1501,7 @@ void ASunsetCityDirector::SpawnFolk()
 		++In;
 		++New;
 	}
-	if (New > 0 || Before == 0) UE_LOG(LogTemp, Log, TEXT("Sunset City interiors: %d of %d people in %s (%d looks to choose from)"), In, Here.NumFolk, *SunsetRooms::Str(Here.Name), Looks.Num());
+	if (New > 0 || Before == 0) UE_LOG(LogTemp, Log, TEXT("Sunset City interiors: %d of %d people in %s (%d looks to choose from)"), In, Here.NumFolk, *SunsetRooms::Str(Here.Name), LooksKnown());
 }
 
 // The soft light on the people in the room, kept by the camera's shoulder: on a moment after you are in, as strong as the room's own light asks.
@@ -1509,7 +1523,9 @@ void ASunsetCityDirector::LightFolk(float Real)
 void ASunsetCityDirector::UpdateFolk(float Real)
 {
 	LightFolk(Real);
-	if (BuiltRoom >= 0 && FolkLooks != Looks.Num())
+	const bool bLate = FolkWaited < SunsetRooms::WaitsFor && FolkWaited + Real >= SunsetRooms::WaitsFor;          // (waited long enough for whoever is on their way)
+	FolkWaited += Real;
+	if (BuiltRoom >= 0 && (FolkLooks != LooksKnown() || bLate))
 	{
 		// (someone new is known: whoever is still missing here)
 		if (SunsetRooms::HasClerk(SunsetInteriorData::Rooms[BuiltRoom])) SpawnClerk();
