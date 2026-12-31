@@ -893,6 +893,64 @@ namespace SunsetMoves
 		}
 	}
 
+	// One pose giving way to another without a jump. When what plays changes, how far each bone is just then from where the new one has it is kept,
+	// and let go over a short while: so what plays is always the whole of it, from wherever the body was (walking, half way through a punch, limp on
+	// the road). The lowest of the body goes from the height it had to the one it gets, so that nobody sinks in or floats on the way.
+	struct FEase
+	{
+		std::vector<FXf> Last;          // (the pose shown last, each bone in its parent's space)
+		std::vector<FRot> Turned;
+		std::vector<FVec> Moved;
+		double LowWas = 0.0, Time = 0.0, Over = 0.0;
+		bool bOn = false;
+
+		// New plays from now on.
+		void Begin(const FRig& Rig, const std::vector<FXf>& New, double InOver)
+		{
+			bOn = InOver > 1e-4 && Last.size() == New.size() && int(New.size()) == Rig.Num();
+			if (!bOn) return;
+			Time = 0.0;
+			Over = InOver;
+			FPose Was;
+			Was.From(Rig, Last);
+			LowWas = LowestOf(Rig, Was);
+			Turned.resize(New.size());
+			Moved.resize(New.size());
+			for (size_t I = 0; I < New.size(); ++I)
+			{
+				Turned[I] = Normal(Last[I].R * Inverse(New[I].R));
+				Moved[I] = Last[I].T - New[I].T;
+			}
+		}
+		// Base, what plays now, eased from what played before (Dt seconds after the last time).
+		void Go(const FRig& Rig, std::vector<FXf>& Base, double Dt)
+		{
+			if (bOn && Turned.size() == Base.size())
+			{
+				Time += Dt;
+				const double A = Time / Over;
+				if (A >= 1.0) bOn = false;
+				else
+				{
+					const double W = 1.0 - A * A * (3.0 - 2.0 * A);
+					FPose P;
+					P.From(Rig, Base);
+					const double LowNow = LowestOf(Rig, P);
+					for (size_t I = 0; I < Base.size(); ++I)
+					{
+						Base[I].R = Normal(Part(Turned[I], W) * Base[I].R);
+						Base[I].T = Base[I].T + Moved[I] * W;
+					}
+					P.From(Rig, Base);
+					P.MoveBone(Rig, Rig.Bone[Pelvis], Rig.Up * (LowNow + (LowWas - LowNow) * W - LowestOf(Rig, P)));
+					Base = P.Local;
+				}
+			}
+			else bOn = false;
+			Last = Base;
+		}
+	};
+
 	// (for trying a grip out while the game runs: added to every gun's place in the hand, in centimetres along the hand, to the index finger's
 	// side and to the palm's, and turned by degrees up, to the palm's side and about the barrel)
 	struct FGripTrim { double Move[3] = { 0.0, 0.0, 0.0 }, Tilt[3] = { 0.0, 0.0, 0.0 }; };

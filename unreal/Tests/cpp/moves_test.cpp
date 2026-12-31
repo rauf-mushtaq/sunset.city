@@ -490,6 +490,101 @@ static void Posing()
 	}
 }
 
+// Falling, lying and getting up: a path along the ground, the lowest of the whole body on the floor, and one pose giving way to another.
+static void Falling()
+{
+	std::printf("falling and getting up\n");
+	std::string Why;
+	FMove M;
+	Check("a fall is read with where the hips go", ParseMove(MoveText(3, "path 0 0 -0.5 0.1 -1.5 0.3\n"), M, Why) && M.Path.size() == 6 && M.Frames[0].bLow, Why);
+	Check("half way between two frames, half way along", Length(PathAt(M, 0.5 / M.Fps) - Make(-0.25, 0.05, 0.0)) < 1e-9, Str(PathAt(M, 0.5 / M.Fps)));
+	Check("before it starts nowhere, after its end where it ended", Length(PathAt(M, -1.0)) < 1e-9 && Length(PathAt(M, 99.0) - Make(-1.5, 0.3, 0.0)) < 1e-9);
+	Check("a path with a frame missing is not read", !ParseMove(MoveText(3, "path 0 0 -0.5 0.1\n"), M, Why) && Why.find("path") != std::string::npos, Why);
+	Check("any other move goes nowhere", ParseMove(MoveText(3), M, Why) && Length(PathAt(M, 1.0)) < 1e-9 && !M.Frames[0].bLow, Why);
+
+	const FBody B = MakeBody();
+	FRig R;
+	const std::vector<FXf> Local = B.Ref(21);
+	if (!R.Build(B.Names, B.Parents, Local, Why)) { Check("the made-up skeleton", false, Why); return; }
+	const FVec Fw = Make(1, 0, 0), Upv = Make(0, 0, 1);
+	FPose Stood;
+	Stood.From(R, Local);
+	Check("standing, the soles are the lowest", std::fabs(LowestOf(R, Stood)) < 1e-6 && std::fabs(LowestOf(R, Stood, true)) < 1e-6, std::to_string(LowestOf(R, Stood)));
+
+	// flat on the back, the head behind
+	FFrame Back;
+	const FVec Behind = Fw * -1.0;
+	for (int P : { Pelvis, Chest, Head }) { Back.First[P] = Upv; Back.Second[P] = Behind; }
+	for (int P : { UpperArmL, LowerArmL, HandL, UpperArmR, LowerArmR, HandR }) { Back.First[P] = Fw; Back.Second[P] = Upv; }
+	for (int P : { ThighL, CalfL, ThighR, CalfR }) { Back.First[P] = Fw; Back.Second[P] = Upv; }
+	for (int P : { FootL, FootR }) { Back.First[P] = Upv; Back.Second[P] = Behind; }
+	Back.bLow = true;
+	double Belly = 0.0;
+	const FVec Lies = LiesTo(Back, Belly);
+	Check("on their back, the head behind them", Belly > 0.99 && Degrees(Lies, Behind) < 1e-3, std::to_string(Belly) + " " + Str(Lies));
+	FFrame Face = Back;
+	for (int P : { Pelvis, Chest, Head }) { Face.First[P] = Upv * -1.0; Face.Second[P] = Fw; }
+	const FVec Down = LiesTo(Face, Belly);
+	Check("on their face, the head in front", Belly < -0.99 && Degrees(Down, Fw) < 1e-3);
+	FPose Flat1;
+	Flat1.From(R, Local);
+	Apply(R, Flat1, Back, EMode::Full);
+	const double HipsUp = Dot(Flat1.At(R.Bone[Pelvis]), R.Up);
+	Check("lying, the lowest of the whole body is on the floor and the hips are just over it", std::fabs(LowestOf(R, Flat1)) < 1e-6 && HipsUp > 4.0 && HipsUp < 25.0, std::to_string(HipsUp) + " cm");
+	bool bUnder = false;
+	for (int Which : { int(Chest), int(Head), int(UpperArmL), int(LowerArmR), int(HandL), int(CalfR), int(FootL) }) bUnder |= Dot(Flat1.At(R.Bone[Which]), R.Up) < 0.0;
+	Check("and no joint is under it", !bUnder);
+
+	// from standing to lying, and half way through that to standing again: never a jump, never through the floor
+	FEase E;
+	std::vector<FXf> Now = Local;
+	E.Go(R, Now, 1.0 / 60.0);
+	const auto Furthest = [&](const std::vector<FXf>& A0, const std::vector<FXf>& A1)
+	{
+		FPose P0, P1;
+		P0.From(R, A0);
+		P1.From(R, A1);
+		double Most = 0.0;
+		for (int I = 0; I < R.Num(); ++I) Most = std::fmax(Most, Length(P0.At(I) - P1.At(I)));
+		return Most;
+	};
+	std::vector<FXf> Was = Now;
+	double Jump = 0.0, Lowest = 1e9, Highest = -1e9;
+	Now = Flat1.Local;
+	E.Begin(R, Now, 0.3);
+	for (int I = 0; I < 9; ++I)
+	{
+		Now = Flat1.Local;
+		E.Go(R, Now, 1.0 / 60.0);
+		Jump = std::fmax(Jump, Furthest(Was, Now));
+		FPose P;
+		P.From(R, Now);
+		Lowest = std::fmin(Lowest, LowestOf(R, P));
+		Highest = std::fmax(Highest, LowestOf(R, P));
+		Was = Now;
+	}
+	const double Way1 = Furthest(Was, Flat1.Local), Way0 = Furthest(Was, Local);
+	Check("half way from one pose to the other it is between them", Way0 > 20.0 && Way1 > 20.0, std::to_string(Way0) + ", " + std::to_string(Way1));
+	Now = Local;
+	E.Begin(R, Now, 0.2);
+	for (int I = 0; I < 13; ++I)
+	{
+		Now = Local;
+		E.Go(R, Now, 1.0 / 60.0);
+		Jump = std::fmax(Jump, Furthest(Was, Now));
+		FPose P;
+		P.From(R, Now);
+		Lowest = std::fmin(Lowest, LowestOf(R, P));
+		Highest = std::fmax(Highest, LowestOf(R, P));
+		Was = Now;
+	}
+	Check("changed again on the way, still no jump, and always on the floor", Jump < 30.0 && Lowest > -1e-6 && Highest < 1e-6,
+	      std::to_string(Jump) + " cm in a frame, " + std::to_string(Lowest) + " to " + std::to_string(Highest));
+	Check("and at the end it is the new pose, exactly", Furthest(Was, Local) < 1e-9 && !E.bOn);
+	E.Begin(R, Now, 0.0);
+	Check("with no time to go over in, at once", !E.bOn);
+}
+
 // ------------------------------------------------------------------------------------------------------------------------ the game's moves
 
 // The weapons in their parts, and the left hand's way through a reload (SunsetCityGunParts.h).
@@ -608,9 +703,10 @@ static void Shipped(const std::string& Dir, const std::vector<std::string>& File
 				if (I == Rig.Bone[FootL] || I == Rig.Bone[FootR] || I == Rig.BallBone[0] || I == Rig.BallBone[1])
 					Low = std::fmin(Low, Dot(V, Rig.Up) - Dot(Rig.At(I), Rig.Up));
 			}
+			if (M.Frames[K].bLow) Low = LowestOf(Rig, P);          // (lying, kneeling: whatever of the body it is on)
 			if (M.Mode == EMode::Full) bFloor = bFloor && std::fabs(Low - M.Frames[K].Lift * Rig.LegLength) < 0.01;
 		}
-		Check((F + ": every frame poses (no joint lost, no bone stretched" + (M.Mode == EMode::Full ? ", a foot on the floor)" : ")")).c_str(),
+		Check((F + ": every frame poses (no joint lost, no bone stretched" + (M.Mode == EMode::Full ? ", on the floor with it)" : ")")).c_str(),
 		      bFinite && bFloor && Stretch < 0.01, std::to_string(Stretch) + " cm");
 		// a punch, a kick, the knife: its blows land while it plays, not in its first moment or as it ends, and never two at once
 		if (F.rfind("Punch_", 0) == 0 || F.rfind("Kick_", 0) == 0 || F.rfind("Stab_", 0) == 0)
@@ -746,6 +842,7 @@ int main(int Argc, char** Argv)
 	Arithmetic();
 	Reading();
 	Posing();
+	Falling();
 	Weapons();
 	if (Argc > 2 && std::string(Argv[1]) == "--moves") Shipped(Argv[2], std::vector<std::string>(Argv + 3, Argv + Argc));
 	std::printf(Failed ? "%d FAILED\n" : "all passed\n", Failed);
