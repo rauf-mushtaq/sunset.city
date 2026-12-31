@@ -1,8 +1,8 @@
 """Makes the game's people with Epic's MetaHuman Creator, from a script, in the workshop project (never in the game's).
 
-    UnrealEditor.exe Packs.uproject -ExecutePythonScript="make_people.py <people.txt> <report.txt>"
+    UnrealEditor.exe Packs.uproject -ExecutePythonScript="<folder>/make_people.py"
 
-people.txt, one person a line (# is a remark):
+It does what `people.txt` beside it says (or the file SC_PEOPLE names) and writes `out/people.txt` there. One person a line (# is a remark):
 
     name | preset | body | quality | hair=<WI name>,beard=...,brows=... | outfit
 
@@ -17,7 +17,6 @@ Each step that is done is kept in the workshop's own copy (/Game/Workshop/<name>
 line for each step, and ends with "END".
 """
 import os
-import sys
 import time
 import traceback
 
@@ -135,7 +134,12 @@ def one(name, preset, body, quality, wears, outfit):
 
 def main():
     global report
-    people, to = sys.argv[1], sys.argv[2]
+    try:
+        here = os.path.dirname(os.path.abspath(__file__))
+    except NameError:
+        here = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(unreal.Paths.convert_relative_path_to_full(unreal.Paths.get_project_file_path())))), "dev")
+    people = os.environ.get("SC_PEOPLE") or os.path.join(here, "people.txt")
+    to = os.path.join(here, "out", "people.txt")
     os.makedirs(os.path.dirname(to), exist_ok=True)
     report = open(to, "w", encoding="utf-8")
     try:
