@@ -1,4 +1,4 @@
-# The game's own people at work: you (Ace, the man, then the woman), the police, and what being hit does to somebody. Afterwards the game waits for more
+# The game's own people at work: you (Ace), the police, and what being hit does to somebody. Afterwards the game waits for more
 # lines (dev.ps1 run -Live).
 ready 90
 wait 6
@@ -6,22 +6,30 @@ hud 0
 go -29900 -900 165 0
 wait 3
 log you
-sheet pw_me 3 720
+sheet pw_me 4 640
 camp 250 -20 40 -1 175 42
 shot pw_me_front
 camp 78 -10 66 -2 172 26
 shot pw_me_face
 camp -230 60 50 -5 -14 44
 shot pw_me_back
-wear Ace_F
-wait 3
+camp 190 -20 -40 -8 175 36
+shot pw_me_legs
+wear 1
+wait 1
 camp 250 -20 40 -1 175 42
-shot pw_her_front
-camp 78 -10 60 -2 172 26
-shot pw_her_face
-camp -230 60 50 -5 -14 44
-shot pw_her_back
+shot pw_me_rollneck
+wear 2
+wait 1
+shot pw_me_blazer
+wear 6
+wait 1
+shot pw_me_blue
+wear 8
+wait 1
+shot pw_me_suit
 sheetend
+wear 0
 fps me 4
 officer 330 -60 180
 officer 330 60 180

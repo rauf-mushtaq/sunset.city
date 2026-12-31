@@ -19,7 +19,7 @@
 //   door n / door bank n            up to the nth nearest door (of one kind of room); door n out: there, with your back to it
 //   enter bank                      in off the street, through a door of its own
 //   key E 0.2                       a key held this long; stick LeftX 1 2: a stick
-//   wanted 3, weapon 2, money 500, health 40, do Punch_Jab (a move), hud 0, menu 1 (the shop), wear n (a look)
+//   wanted 3, weapon 2, money 500, health 40, do Punch_Jab (a move), hud 0, menu 1 (the shop), wear n (the n-th of Ace's clothes)
 //   aims 1                          the player aims where they look, wherever the tour's camera is
 //   boom 900 0 0 650 1              an explosion there, from the player (ahead, right, up), this far reaching: 0 a grenade's, 1 a rocket's, 2 a car's
 //   fx 0 300 0 0 0 0 1              one of the effects (SunsetCityBlast.h) there, its pitch and yaw from the way the player faces, its size
@@ -731,7 +731,7 @@ bool ASunsetCityDirector::TourLine(APlayerController* PC, const FString& Line)
 		UE_LOG(LogSunsetTour, Display, TEXT("wear %s: %s"), *Rest, WearLook(Look) ? TEXT("on") : TEXT("NO"));
 		return true;
 	}
-	if (Is(TEXT("wear"))) { const int32 n = int32(Num(A, 0)); if (Looks.IsValidIndex(n)) WearLook(Looks[n]); else UE_LOG(LogSunsetTour, Warning, TEXT("only %d looks"), Looks.Num()); return true; }
+	if (Is(TEXT("wear"))) { const int32 n = int32(Num(A, 0)); UE_LOG(LogSunsetTour, Display, TEXT("wear %d: %s"), n, WearAce(n) ? TEXT("on") : TEXT("NO")); return true; }
 	if (Is(TEXT("hud"))) { Hud.bHidden = Num(A, 0) < 0.5f; return true; }
 	if (Is(TEXT("fps")))
 	{

@@ -274,7 +274,7 @@ int32 SSunsetCityHud::OnPaint(const FPaintArgs& Args, const FGeometry& G, const 
 		Text(S.CustodyFoot, Cx, BY + 22.f * K, Font("Regular", 18.f), FLinearColor(1.f, 1.f, 1.f, 0.6f * A), 0.5f, L4 + 1);
 	}
 
-	// a menu over the paused game: the shop, the jobs, PEOPLE (a long one shows the rows round the cursor, and how many more there are)
+	// a menu over the paused game: the shop, the jobs, CLOTHES (a long one shows the rows round the cursor, and how many more there are)
 	if (S.bMenu)
 	{
 		const int32 L5 = L2 + 2;
@@ -318,7 +318,7 @@ int32 SSunsetCityHud::OnPaint(const FPaintArgs& Args, const FGeometry& G, const 
 			TEXT("Grenade: ") + L(ESunsetAct::Grenade) + TEXT("        Duck: ") + L(ESunsetAct::Duck) + TEXT("        Hostage: ") + L(ESunsetAct::Hostage) + TEXT("        Jump, climb over, or aiming on the move, roll: ") + L(ESunsetAct::Jump),
 			TEXT("At a building: ") + L(ESunsetAct::HoldUp) + TEXT(" (fists: go in, or buy; a gun out: hold it up)        Graphics: ") + L(ESunsetAct::Graphics) + TEXT("        This: ") + L(ESunsetAct::Help),
 			TEXT("Jobs, a taxi, and the way to a bank or a shop: ") + L(ESunsetAct::Jobs) + TEXT("        Mark a waypoint where you look: ") + L(ESunsetAct::Mark) + TEXT("        Radio (in a car): ") + L(ESunsetAct::Radio),
-			TEXT("People (be anyone you have seen in the street): ") + L(ESunsetAct::People),
+			TEXT("Clothes: ") + L(ESunsetAct::People),
 			TEXT("M (or F2, or hold ") + C.KeyName(EKeys::Gamepad_Special_Left) + TEXT(" on the controller): SETTINGS, the graphics and any of these keys, and City Sample's own"),
 		};
 		const int32 NLines = Lines.Num();

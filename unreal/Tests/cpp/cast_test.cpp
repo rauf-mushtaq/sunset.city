@@ -55,7 +55,13 @@ int main(int Num, char** Args)
 	std::set<std::string> Names, Called;
 	for (const FMember& M : Members) { Names.insert(M.Name); Called.insert(M.Called); }
 	Check("no two have the same name", int(Names.size()) == NumMembers && int(Called.size()) == NumMembers);
-	Check("the first two are the ones you play", Members[0].Job == You && Members[1].Job == You && Members[0].bMan != Members[1].bMan);
+	int Yous = 0;
+	for (const FMember& M : Members) Yous += M.Job == You ? 1 : 0;
+	Check("you are Ace, and nobody else is you", Yous == 1 && Members[Ace].Job == You && Members[Ace].Also == 0u && std::string(Members[Ace].Name) == "Ace_M");
+	std::set<int> Wears;
+	std::set<std::string> Says;
+	for (int i = 0; i < NumClothes; ++i) { Wears.insert(AceWears[i].Outfit); Says.insert(AceWears[i].Called); }
+	Check("Ace has clothes to choose from, no two the same", NumClothes >= 8 && int(Wears.size()) == NumClothes && int(Says.size()) == NumClothes && OutfitOf(Ace, You, 0) == 5 && OutfitOf(Ace, You, NumClothes) == 5 && OutfitOf(Ace, You, -1) == AceWears[NumClothes - 1].Outfit);
 	Check("they are found by name", Find("Celeste") >= 0 && std::string(Members[Find("Celeste")].Name) == "Celeste" && Find("Nobody") == -1);
 
 	// clothes
@@ -77,9 +83,9 @@ int main(int Num, char** Args)
 	{
 		int Can = 0;
 		for (int i = 0; i < NumMembers; ++i) Can += CanBe(i, EJob(J)) ? 1 : 0;
-		if (Can < 2 || Pick(EJob(J), 7u, All, None) < 0) Wrong += " job " + std::to_string(J) + " has " + std::to_string(Can);
+		if (Can < (J == You ? 1 : 2) || Pick(EJob(J), 7u, All, None) < 0) Wrong += " job " + std::to_string(J) + " has " + std::to_string(Can);
 	}
-	Check("there are at least two for every job", Wrong.empty(), Wrong);
+	Check("there are at least two for every job (but one Ace)", Wrong.empty(), Wrong);
 	Check("nobody is picked when nobody is there", Pick(Shop, 7u, None, None) == -1 && Pick(Shop, 7u, All, All) == -1);
 	bool bSame = true, bRight = true;
 	std::map<int, int> Behind;
@@ -115,7 +121,7 @@ int main(int Num, char** Args)
 
 	const std::vector<int> First = Order();
 	std::set<int> Once(First.begin(), First.end());
-	Check("everyone is made ready, once, you before anybody", int(First.size()) == NumMembers && int(Once.size()) == NumMembers && Members[First[0]].Job == You && Members[First[1]].Job == You && Members[First[2]].Job == Police);
+	Check("everyone is made ready, once, you before anybody", int(First.size()) == NumMembers && int(Once.size()) == NumMembers && First[0] == Ace && Members[First[1]].Job == Police && Members[First[2]].Job == Police);
 	Check("every room with a counter has someone for it", JobIn("bank") == Teller && JobIn("jeweller") == Jeweller && JobIn("shop") == Shop && JobIn("liquor") == Liquor && JobIn("diner") == Diner && JobIn("gym") == Coach && JobIn("office") == Office && JobIn("house") == Folk);
 
 	std::printf("%s\n", Failed ? "FAILED" : "all passed");

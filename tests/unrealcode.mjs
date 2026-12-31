@@ -18,7 +18,7 @@
 //      (unreal/Tests/cpp/moves_test.cpp).
 //   6. The weapons' models and skins (SunsetCityGunMesh.h) compiled and checked (unreal/Tests/cpp/guns_test.cpp).
 //   7. What a building is from its parts' names (SunsetCityPlaces.h) compiled and checked (unreal/Tests/cpp/places_test.cpp).
-//   8. A person's look kept as text, and a few words for it (SunsetCityLookText.h) compiled and checked (unreal/Tests/cpp/look_test.cpp).
+//   8. Telling one person's look from another's, and a few words for it (SunsetCityLookText.h) compiled and checked (unreal/Tests/cpp/look_test.cpp).
 //   9. Holding a steady frame rate (SunsetCitySteady.h) compiled and checked (unreal/Tests/cpp/steady_test.cpp).
 //  10. Walking through a door with no teleport and no fade (SunsetCityDoorPath.h) compiled and checked (unreal/Tests/cpp/doors_test.cpp).
 //  11. The conversations (SunsetCityTalkLogic.h and the table made of src/talk.js) and what an honest life is made of (SunsetCityLife.h: the bank account,
@@ -414,14 +414,14 @@ else {
   }
 }
 
-console.log('a person\'s look, kept as text');
+console.log('a person\'s look, told from another\'s');
 if (!cxx) console.log('  (skipped: no C++ compiler here)');
 else {
-  // SunsetCityLookText.h is plain C++: a look written and read back as it was, what is not one refused, the same person kept once, a few words for it
+  // SunsetCityLookText.h is plain C++: the same person kept once, a few words for a look
   const { cc, run } = went.look_test;
   check('it compiles with warnings as errors (' + cxx + ')', cc.status === 0, (cc.stderr || '').split('\n').slice(0, 12).join('\n'));
   if (cc.status === 0) {
-    check('a look reads back as it was written, what is not one is refused, the same person is kept once, and it has a few words', run.status === 0, (run.stdout || '').split('\n').filter(l => l.includes('FAIL')).join('\n') + (run.stderr || ''));
+    check('the same person is kept once, and a look has a few words', run.status === 0, (run.stdout || '').split('\n').filter(l => l.includes('FAIL')).join('\n') + (run.stderr || ''));
   }
 }
 

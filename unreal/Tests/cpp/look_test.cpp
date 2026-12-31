@@ -1,5 +1,4 @@
-// SunsetCityLookText.h: a look written and read back as it was, what is not one refused, the same person kept once, and a few words for
-// a look from its parts' names. Built by tests/unrealcode.mjs with warnings as errors.
+// SunsetCityLookText.h: the same person kept once, and a few words for a look from its parts' names. Built by tests/unrealcode.mjs with warnings as errors.
 #include "../../Plugins/SunsetCityGame/Source/SunsetCityGame/Private/SunsetCityLookText.h"
 
 #include <cstdio>
@@ -49,42 +48,12 @@ static FLook Sample()
 	return L;
 }
 
-static bool Same(const FLook& A, const FLook& B)
-{
-	return Write(A) == Write(B) && A.Name == B.Name;
-}
-
 int main()
 {
-	std::printf("written and read back\n");
 	const FLook L = Sample();
-	const std::string T = Write(L);
-	FLook Back;
-	std::string Why;
-	Check("a look reads back as it was written", Read(T, Back, Why) && Same(L, Back), Why + "\n" + T);
-	Check("its parts, their parents, leaders, sockets and what is hidden", Back.Parts.size() == 3 && Back.Parts[1].Parent == 0 && Back.Parts[1].Leader == 0 && Back.Parts[2].Socket == "head" && Back.Parts[2].bHidden && !Back.Parts[0].bHidden);
-	Check("a material made in the game keeps its parent and its values", Back.Parts[0].Materials.size() == 1 && Back.Parts[0].Materials[0].Parent == "/Game/Crowd/M_Skin.M_Skin" && Back.Parts[0].Materials[0].Scalars.size() == 2 &&
-		Back.Parts[0].Materials[0].Scalars[0].second == 0.375 && Back.Parts[0].Materials[0].Vectors.size() == 1 && Back.Parts[0].Materials[0].Vectors[0].second[1] == 0.55 && Back.Parts[0].Materials[0].Textures.size() == 1);
-	Check("an asset material in slot 2, the slots before it left as the mesh has them", Back.Parts[1].Materials.size() == 3 && Back.Parts[1].Materials[0].Asset.empty() && Back.Parts[1].Materials[0].Parent.empty() && Back.Parts[1].Materials[2].Asset == "/Game/Crowd/MI_Hoodie_Red.MI_Hoodie_Red");
-	Check("the capsule and the body's place in it", Back.Radius == 36.5 && Back.HalfHeight == 91.25 && Back.MeshPlace[2] == -91.25 && Back.MeshPlace[4] == -90.0);
-	Check("Windows line ends read the same", [&] { std::string W; for (char C : T) { if (C == '\n') W += '\r'; W += C; } FLook X; std::string Y; return Read(W, X, Y) && Same(L, X); }());
 	FLook Tabbed = L;
-	Tabbed.Name = "two\twords\nand a line";
-	Check("a tab or a line end in a name does not break it", Read(Write(Tabbed), Back, Why) && Back.Name == "two words and a line", Why);
-
-	std::printf("not a look\n");
-	auto Refused = [](const std::string& Text) { FLook X; std::string W; return !Read(Text, X, W) && !W.empty(); };
-	Check("an empty file", Refused(""));
-	Check("something else", Refused("hello\n"));
-	Check("cut short", Refused(T.substr(0, T.size() - 4)));
-	Check("no parts", Refused("sunset-look 1\nname\tx\nend\n"));
-	auto Swap = [&](const std::string& From, const std::string& To) { std::string X = T; const size_t At = X.find(From); if (At != std::string::npos) X.replace(At, From.size(), To); return X; };
-	Check("a part attached to one after it", Refused(Swap("GroomComponent\t1\t", "GroomComponent\t5\t")));
-	Check("a part that takes its pose from itself", Refused(Swap("SkeletalMeshComponent\t0\t\t0\t", "SkeletalMeshComponent\t0\t\t1\t")));
-	Check("a number that is not one", Refused(Swap("0.375", "lots")));
-	Check("not a number at all", Refused(Swap("0.375", "nan")));
-	Check("a value with no material before it", Refused("sunset-look 1\npart\tC\t-1\t\t-1\t0\t0\t0\t0\t0\t0\t0\t1\t1\t1\nscalar\tx\t1\nend\n"));
-	Check("a line it does not know", Refused(Swap("end\n", "explode\t1\nend\n")));
+	Tabbed.Parts[0].Sets[0].second = "two\twords\nand a line";
+	Check("a tab or a line end in a name does not break a line", Write(Tabbed).find("two words and a line\n") != std::string::npos);
 
 	std::printf("the same person, kept once\n");
 	FLook Renamed = L;

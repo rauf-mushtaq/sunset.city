@@ -237,11 +237,11 @@ int main(int argc, char** argv)
 		{ "Go in, talk, buy", "E", "D-pad up" }, { "Hit or shoot", "Left click", "R2" }, { "Aim", "Right click", "L2" }, { "Reload", "R", "Square" }, { "Weapons", "1 to 5 / Wheel", "D-pad left, right" },
 		{ "Grenade", "G", "L1" }, { "Kick", "Q", "Circle" }, { "Duck", "L Ctrl", "R3" }, { "Take a hostage", "T", "D-pad down" } };
 	M.InCar = { { "Go", "W", "R2" }, { "Brake, go back", "S", "L2" }, { "Steer", "A D", "Left stick" }, { "Handbrake", "Space", "Circle" }, { "Get out", "C", "Cross" }, { "Radio", "N", "" } };
-	M.Always = { { "Map", "M", "Create" }, { "Menu", "Esc", "Options" }, { "Jobs and taxi", "J", "" }, { "Change character", "P", "" } };
+	M.Always = { { "Map", "M", "Create" }, { "Menu", "Esc", "Options" }, { "Jobs and taxi", "J", "" }, { "Change clothes", "P", "" } };
 	M.TableTitle = "CHANGE THE KEYS";
 	M.Table = { { "ON FOOT", "", "", true, false }, { "Hit or shoot", "Left click", "R2" }, { "Aim", "Right click", "L2" }, { "Reload", "R", "Square" }, { "Kick", "Q", "Circle" }, { "Throw a grenade", "G", "L1" },
 		{ "Take a hostage, or let go", "T", "D-pad down" }, { "Go in, talk, buy, rob", "E", "D-pad up" }, { "Next weapon", "Wheel up", "D-pad right" }, { "Previous weapon", "Wheel down", "D-pad left" }, { "Duck", "L Ctrl", "R3" },
-		{ "Jump or climb", "Space", "Cross" }, { "ANY TIME", "", "", true, false }, { "Jobs and taxi", "J", "" }, { "Next radio station", "N", "" }, { "Change character", "P", "" }, { "Mark what you look at", "B", "" },
+		{ "Jump or climb", "Space", "Cross" }, { "ANY TIME", "", "", true, false }, { "Jobs and taxi", "J", "" }, { "Next radio station", "N", "" }, { "Change clothes", "P", "" }, { "Mark what you look at", "B", "" },
 		{ "Show the controls", "F1 / H", "" }, { "Change the picture", "F10 / 9", "" }, { "", "", "", true, false }, { "Put all the keys back as they came", "", "" } };
 	M.TableRow = 5;
 	M.Title = "JOBS AND TAXI";

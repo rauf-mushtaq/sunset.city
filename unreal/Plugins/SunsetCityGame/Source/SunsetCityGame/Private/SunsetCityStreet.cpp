@@ -86,7 +86,7 @@ void ASunsetCityDirector::StreetKeys(APlayerController* PC)
 		if (Wanted > 0 && Job < 0) Note(TEXT("No one gives you work while the police are after you."));
 		else OpenMenu(PC, 2);
 	}
-	if (Controls.Pressed(PC, ESunsetAct::People)) OpenMenu(PC, 7);          // (PEOPLE: SunsetCityPeople.cpp)
+	if (Controls.Pressed(PC, ESunsetAct::People)) OpenMenu(PC, 7);          // (CLOTHES: SunsetCityPeople.cpp)
 }
 
 void ASunsetCityDirector::Rumble(float Strength, float Seconds, bool bHeavy)
@@ -144,7 +144,7 @@ void ASunsetCityDirector::BuildMenu()
 		Add(TEXT("Leave"), FString(), false);
 		Hud.MenuFoot = FString::Printf(TEXT("You have %s"), *Cash(Money));
 	}
-	else if (MenuKind == 7) BuildPeopleMenu();
+	else if (MenuKind == 7) BuildClothesMenu();
 	else if (MenuKind == 8) BuildPlacesMenu();
 	else if (MenuKind >= 3) BuildInteriorMenu();          // (a door: an apartment or a garage for sale, a gym's membership)
 	else if (MenuKind == 2)
@@ -189,7 +189,7 @@ void ASunsetCityDirector::MenuChoose(int32 Index)
 {
 	const int32 N = Hud.MenuItems.Num();
 	if (Index == N - 1) { CloseMenu(nullptr); return; }          // (Leave, Close)
-	if (MenuKind == 7) { PeopleMenuChoose(Index); return; }
+	if (MenuKind == 7) { ClothesMenuChoose(Index); return; }
 	if (MenuKind == 8) { PlacesMenuChoose(Index); return; }
 	if (MenuKind >= 3) { InteriorMenuChoose(Index); return; }
 	if (MenuKind == 1)

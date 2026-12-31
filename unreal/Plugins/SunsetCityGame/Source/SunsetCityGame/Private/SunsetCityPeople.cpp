@@ -3,13 +3,12 @@
 // so, each different one kept once, up to MaxLooks): copies of their parts, not put in the world, with copies of the materials the game made
 // for them (their skin, their clothes' colours).
 //
-// Those looks are worn by:
-//   the police on foot, and the clerks in the shops and the bank's teller (SpawnPerson): a character of the game's own with the look's body
-//   as its mesh and the other parts on it, moved by Sunset City's own animation (USunsetPersonAnim: standing, walking and running, a pistol
-//   held or aimed, hands up, a flinch), so they need nothing of Lyra's;
-//   the player, in PEOPLE (P): anyone seen so far, or the person you are looking at. The player's own parts are hidden and the look's parts
-//   follow the player's own body, which goes on moving as City Sample moves it (and as Sunset City's moves do). "Back to how you were"
-//   takes it off. The look chosen is kept in Saved\SunsetCityLook.txt (SunsetCityLookText.h) and put on again next time.
+// Those looks are worn by the police on foot, and the clerks in the shops and the bank's teller (SpawnPerson): a character of the game's own with
+// the look's body as its mesh and the other parts on it, moved by Sunset City's own animation (USunsetPersonAnim: standing, walking and running, a
+// pistol held or aimed, hands up, a flinch), so they need nothing of Lyra's.
+//
+// You are always Ace (SunsetCityCast.cpp: WearAce). City Sample's own player is hidden and Ace's parts follow its body (WearLook), which goes on moving
+// as City Sample moves it (and as Sunset City's moves do). CLOTHES (P) is what he wears; it is kept in Saved\SunsetCityLook.txt for next time.
 //
 // Where the PC has them, the game's own people come before all of these: Epic's MetaHumans in City Sample's clothes (SunsetCityCast.cpp).
 #include "SunsetCityPeople.h"
@@ -46,7 +45,7 @@
 #include "UObject/UnrealType.h"
 
 static TAutoConsoleVariable<int32> CVarScLooks(TEXT("sc.Looks"), 1,
-	TEXT("Copy the looks of City Sample's people near you, for the police on foot, the clerks and PEOPLE (1), or not (0)."));
+	TEXT("Copy the looks of City Sample's people near you, for the police on foot and the clerks (1), or not (0)."));
 
 static TAutoConsoleVariable<int32> CVarScCast(TEXT("sc.Cast"), 26,
 	TEXT("How many people the game has made up for itself (by City Sample's own wardrobe) as it starts, so that there is someone for every room (0: only those you pass in the street)."));
@@ -637,7 +636,7 @@ void ASunsetCityDirector::UpdateLooks(float Real)
 // those you happen to have walked past.
 //
 // The game's own people come first (SunsetCityCast.cpp): their clothes are made up on someone here as well, one after another; then a few of City
-// Sample's, for PEOPLE.
+// Sample's.
 void ASunsetCityDirector::UpdateCast(float Real)
 {
 	if (!MoveBook.IsValid() || !GetWorld() || !IsValid(PlayerPawn)) return;
@@ -939,215 +938,49 @@ void ASunsetCityDirector::TakeOffLook()
 	GunModelFor = -1;
 }
 
-// The person in the middle of the screen, up to 40 m off (for "become the person you are looking at"). Null if no one.
-ACharacter* ASunsetCityDirector::PersonAhead() const
-{
-	const FVector From = CamLoc, Dir = CamRot.Vector();
-	FCollisionQueryParams Q(SCENE_QUERY_STAT(SunsetPersonAhead), false, PlayerPawn.Get());
-	Q.AddIgnoredActor(this);
-	FHitResult H;
-	if (GetWorld()->LineTraceSingleByChannel(H, From, From + Dir * 4000.f, ECC_Pawn, Q))
-	{
-		ACharacter* C = Cast<ACharacter>(H.GetActor());
-		if (IsPerson(C)) return C;
-	}
-	// (or whoever is nearest the middle, a little to the side)
-	ACharacter* Best = nullptr;
-	double BestCos = 0.985;
-	for (TActorIterator<ACharacter> It(GetWorld()); It; ++It)
-	{
-		ACharacter* C = *It;
-		if (!IsPerson(C)) continue;
-		const FVector To = C->GetActorLocation() + FVector(0, 0, 40) - From;
-		const double D = To.Size();
-		if (D < 50.0 || D > 4000.0) continue;
-		const double Cos = FVector::DotProduct(To / D, Dir);
-		if (Cos > BestCos && Clear(From, C->GetActorLocation() + FVector(0, 0, 40), PlayerPawn.Get(), C)) { BestCos = Cos; Best = C; }
-	}
-	return Best;
-}
-
 static FString LookFile() { return FPaths::Combine(FPaths::ProjectSavedDir(), TEXT("SunsetCityLook.txt")); }
 
-// The look the player wears, kept for next time (none: the file goes).
+// What Ace wears, kept for next time.
 void ASunsetCityDirector::SaveLook()
 {
 	if (!Keeps()) return;
 	const FString File = LookFile();
-	FString Text = MadeText();          // (one of the game's own people, or none: only who)
-	if (Text.IsEmpty()) Text = UTF8_TO_TCHAR(SunsetLookText::Write(SunsetPeople::ToText(PlayerLook)).c_str());
-	if (!FFileHelper::SaveStringToFile(Text, *File, FFileHelper::EEncodingOptions::ForceUTF8WithoutBOM))
+	if (!FFileHelper::SaveStringToFile(MadeText(), *File, FFileHelper::EEncodingOptions::ForceUTF8WithoutBOM))
 	{
-		UE_LOG(LogTemp, Warning, TEXT("Sunset City: the look could not be kept in %s."), *File);
+		UE_LOG(LogTemp, Warning, TEXT("Sunset City: Ace's clothes could not be kept in %s."), *File);
 	}
 }
 
-// The look the player chose last time, made again from what was kept (its parts' classes, their assets, their materials) and put on.
+// Ace, in what he wore last time.
 void ASunsetCityDirector::LoadLook()
 {
 	FString Text;
-	const bool bKept = FFileHelper::LoadFileToString(Text, *LookFile());
-	if (LoadMade(Text, bKept) || !bKept) return;
-	SunsetLookText::FLook Kept;
-	std::string Why;
-	if (!SunsetLookText::Read(std::string(TCHAR_TO_UTF8(*Text)), Kept, Why))
-	{
-		UE_LOG(LogTemp, Warning, TEXT("Sunset City: the look kept in %s is not one (%s): left off."), *LookFile(), UTF8_TO_TCHAR(Why.c_str()));
-		return;
-	}
-	auto Ue = [](const std::string& S) { return FString(UTF8_TO_TCHAR(S.c_str())); };
-	auto Place = [](const std::array<double, 9>& P)
-	{
-		return FTransform(FRotator(P[3], P[4], P[5]), FVector(P[0], P[1], P[2]), FVector(P[6], P[7], P[8]));
-	};
-	USunsetLook* Look = NewObject<USunsetLook>(GetTransientPackage());
-	Look->Name = Ue(Kept.Name);
-	Look->Radius = float(Kept.Radius);
-	Look->HalfHeight = float(Kept.HalfHeight);
-	Look->MeshPlace = Place(Kept.MeshPlace);
-	Look->bLoaded = true;
-	int32 Missing = 0;
-	for (const SunsetLookText::FPart& Part : Kept.Parts)
-	{
-		UClass* Class = LoadObject<UClass>(nullptr, *Ue(Part.Class));
-		if (!Class || !Class->IsChildOf(USceneComponent::StaticClass()) || Class->HasAnyClassFlags(CLASS_Abstract))
-		{
-			UE_LOG(LogTemp, Warning, TEXT("Sunset City: the kept look's part %s is not there now: left off."), *Ue(Part.Class));
-			return;
-		}
-		USceneComponent* C = NewObject<USceneComponent>(Look, Class, NAME_None, RF_Transient);
-		for (const auto& Set : Part.Sets)
-		{
-			FObjectPropertyBase* Prop = FindFProperty<FObjectPropertyBase>(Class, FName(*Ue(Set.first)));
-			UClass* Want = Prop ? static_cast<UClass*>(Prop->PropertyClass) : nullptr;
-			if (!Want) { ++Missing; continue; }
-			UObject* V = StaticLoadObject(Want, nullptr, *Ue(Set.second));
-			if (const FClassProperty* CP = CastField<FClassProperty>(Prop))
-			{
-				const UClass* Meta = CP->MetaClass;
-				const UClass* VC = Cast<UClass>(V);
-				if (!VC || !Meta || !VC->IsChildOf(Meta)) V = nullptr;
-			}
-			if (!V || !V->IsA(Want)) { ++Missing; continue; }
-			Prop->SetObjectPropertyValue_InContainer(C, V);
-		}
-		if (UPrimitiveComponent* Prim = Cast<UPrimitiveComponent>(C))
-		{
-			for (size_t s = 0; s < Part.Materials.size(); ++s)
-			{
-				const SunsetLookText::FMaterial& Mat = Part.Materials[s];
-				UMaterialInterface* M = nullptr;
-				if (!Mat.Asset.empty()) M = LoadObject<UMaterialInterface>(nullptr, *Ue(Mat.Asset));
-				else if (!Mat.Parent.empty())
-				{
-					UMaterialInterface* Parent = LoadObject<UMaterialInterface>(nullptr, *Ue(Mat.Parent));
-					UMaterialInstanceDynamic* Dyn = Parent ? UMaterialInstanceDynamic::Create(Parent, Look) : nullptr;
-					if (Dyn)
-					{
-						for (const auto& V : Mat.Scalars) Dyn->SetScalarParameterValue(FName(*Ue(V.first)), float(V.second));
-						for (const auto& V : Mat.Vectors) Dyn->SetVectorParameterValue(FName(*Ue(V.first)), FLinearColor(float(V.second[0]), float(V.second[1]), float(V.second[2]), float(V.second[3])));
-						for (const auto& V : Mat.Textures) if (UTexture* T = LoadObject<UTexture>(nullptr, *Ue(V.second))) Dyn->SetTextureParameterValue(FName(*Ue(V.first)), T);
-						Look->Made.Add(Dyn);
-					}
-					M = Dyn;
-				}
-				if (M) Prim->SetMaterial(int32(s), M);
-				else if (!Mat.Asset.empty() || !Mat.Parent.empty()) ++Missing;
-			}
-		}
-		if (Part.bHidden) C->SetHiddenInGame(true);
-		Look->Parts.Add(C);
-		Look->Parent.Add(Part.Parent);
-		Look->Leader.Add(Part.Leader);
-		Look->Socket.Add(Part.Socket.empty() ? FName() : FName(*Ue(Part.Socket)));
-		Look->Hidden.Add(Part.bHidden);
-		Look->Place.Add(Place(Part.Place));
-	}
-	const USkeletalMeshComponent* Shape = Cast<USkeletalMeshComponent>(Look->Parts[0]);
-	if (!Shape || !Shape->GetSkeletalMeshAsset())
-	{
-		UE_LOG(LogTemp, Warning, TEXT("Sunset City: the kept look has no body now: left off."));
-		return;
-	}
-	Look->Key = UTF8_TO_TCHAR(SunsetLookText::KeyOf(Kept).c_str());
-	Look->bFits = MoveBook.IsValid() && MoveBook->RigFor(Shape->GetSkeletalMeshAsset()).IsValid();
-	USunsetLook* Kept1 = KeepLook(Look);
-	if (WearLook(Kept1 ? Kept1 : Look))
-	{
-		UE_LOG(LogTemp, Log, TEXT("Sunset City: the look kept from last time is on (%s)%s."), *LookName(PlayerLook),
-			Missing > 0 ? *FString::Printf(TEXT(", %d of its assets not found"), Missing) : TEXT(""));
-	}
+	FFileHelper::LoadFileToString(Text, *LookFile());
+	LoadMade(Text);
 }
 
-// ------------------------------------------------------------------------------------------------------------------------ PEOPLE (P)
+// ------------------------------------------------------------------------------------------------------------------------ CLOTHES (P)
 
-// (PeopleRows: which of the game's own people a line is; or one of these; or from 1000 on, one of the looks seen in the street)
-namespace SunsetPeople { enum { RowAhead = -1, RowOwn = -2, RowClose = -3, RowSeen = 1000 }; }
-
-void ASunsetCityDirector::BuildPeopleMenu()
+void ASunsetCityDirector::BuildClothesMenu()
 {
-	Hud.MenuTitle = TEXT("WHO DO YOU WANT TO BE?");
-	PeopleRows.Reset();
 	const bool bNo = !bOnFoot || bOtherPawn;
-	auto Add = [this](const FString& Item, const FString& Price, bool bDim, int32 Row)
+	Hud.MenuTitle = TEXT("WHAT DOES ACE WEAR?");
+	for (int32 i = 0; i <= SunsetCast::NumClothes; ++i)
 	{
-		Hud.MenuItems.Add(Item);
-		Hud.MenuPrices.Add(Price);
-		Hud.MenuDim.Add(bDim);
-		PeopleRows.Add(Row);
-	};
-	FindMade();
-	const int32 Now = PlayerLook ? PlayerLook->Member : -1;
-	int32 Many = 0;
-	for (int32 i = 0; i < SunsetCast::NumMembers; ++i)
-	{
-		if (!MadeHere[i]) continue;
-		Add(UTF8_TO_TCHAR(SunsetCast::Members[i].Called), i == Now ? FString(TEXT("you: again for other clothes")) : FString(), bNo, i);
-		++Many;
+		const bool bClose = i == SunsetCast::NumClothes;
+		Hud.MenuItems.Add(bClose ? FString(TEXT("Close")) : FString(UTF8_TO_TCHAR(SunsetCast::AceWears[i].Called)));
+		Hud.MenuPrices.Add(!bClose && PlayerLook && i == WornWhich ? FString(TEXT("on")) : FString());
+		Hud.MenuDim.Add(!bClose && bNo);
 	}
-	Add(TEXT("The person you are looking at"), FString(), bNo, SunsetPeople::RowAhead);
-	Add(TEXT("The player City Sample came with"), PlayerLook ? FString() : FString(TEXT("you")), PlayerLook == nullptr, SunsetPeople::RowOwn);
-	for (int32 i = 0; i < Looks.Num(); ++i) Add(LookName(Looks[i]), Looks[i] == PlayerLook ? FString(TEXT("you")) : FString(), bNo, SunsetPeople::RowSeen + i);
-	Add(TEXT("Close"), FString(), false, SunsetPeople::RowClose);
-	Hud.MenuFoot = bNo ? FString(TEXT("Get out of the car first.")) : FString::Printf(TEXT("%d people, and %d more you have passed in the street."), Many, Looks.Num());
+	if (bNo) Hud.MenuFoot = TEXT("Get out of the car first.");
 }
 
-void ASunsetCityDirector::PeopleMenuChoose(int32 Index)
+void ASunsetCityDirector::ClothesMenuChoose(int32 Index)
 {
-	const int32 Row = PeopleRows.IsValidIndex(Index) ? PeopleRows[Index] : SunsetPeople::RowClose;
-	if (Row == SunsetPeople::RowClose) return;
-	if (Row == SunsetPeople::RowOwn)
-	{
-		if (!PlayerLook) { MenuMessage = TEXT("That is you now."); return; }
-		TakeOffLook();
-		PlayerLook = nullptr;
-		SaveLook();
-		MenuMessage = TEXT("You are the player City Sample came with.");
-		return;
-	}
+	if (Index < 0 || Index >= SunsetCast::NumClothes) return;
 	if (!bOnFoot || bOtherPawn) { MenuMessage = TEXT("Get out of the car first."); return; }
-	if (Row >= 0 && Row < SunsetPeople::RowSeen)
-	{
-		const bool bAgain = PlayerLook && PlayerLook->Member == Row;
-		if (!WearMade(Row, bAgain ? WornWhich + 1 : 0)) { MenuMessage = TEXT("They could not be put on."); return; }
-		SaveLook();
-		MenuMessage = bAgain ? FString(TEXT("Other clothes.")) : TEXT("You are now: ") + LookName(PlayerLook);
-		return;
-	}
-	USunsetLook* Look = nullptr;
-	if (Row == SunsetPeople::RowAhead)
-	{
-		ACharacter* Them = PersonAhead();
-		if (!Them) { MenuMessage = TEXT("No one there: close this, look at someone, and open it again."); return; }
-		USunsetLook* Seen = CaptureLook(Them);
-		if (!Seen) { MenuMessage = TEXT("Their look could not be copied."); return; }
-		Look = KeepLook(Seen);
-		if (!Look) Look = Seen;          // (no room to keep them in the list: worn all the same)
-	}
-	else if (Looks.IsValidIndex(Row - SunsetPeople::RowSeen)) Look = Looks[Row - SunsetPeople::RowSeen];
-	if (!Look) return;
-	if (Look == PlayerLook && WornParts.Num() > 0) { MenuMessage = TEXT("That is you now."); return; }
-	if (!WearLook(Look)) { MenuMessage = TEXT("That look could not be put on."); return; }
+	if (PlayerLook && Index == WornWhich && WornParts.Num() > 0) { MenuMessage = TEXT("He has that on."); return; }
+	if (!WearAce(Index)) { MenuMessage = TEXT("That could not be put on."); return; }
 	SaveLook();
-	MenuMessage = TEXT("You are now: ") + LookName(Look);
+	MenuMessage = FString(UTF8_TO_TCHAR(SunsetCast::AceWears[Index].Called)) + TEXT(": on.");
 }

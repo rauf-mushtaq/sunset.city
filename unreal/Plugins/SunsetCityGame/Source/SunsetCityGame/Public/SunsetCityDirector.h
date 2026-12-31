@@ -461,7 +461,7 @@ private:
 	void RemoveOfficer(int32 Index);
 
 	// people's looks (SunsetCityPeople.cpp): copied from City Sample's people in the street as you pass them, and worn by the police on foot,
-	// the clerks and the teller, and by the player (P: PEOPLE, kept between games)
+	// the clerks and the teller, and by you: always Ace (P: what he wears, kept between games)
 	void UpdateLooks(float Real);
 	void UpdateCast(float Real);
 	USunsetLook* CaptureLook(ACharacter* From, bool bUnseen = false);
@@ -487,17 +487,16 @@ private:
 	USunsetLook* KeepMade(int32 Key, USunsetLook* Clothes);
 	USunsetLook* PickMade(int32 InJob, uint32 Seed, const TArray<USunsetLook*>& Worn, bool& bComing);
 	int32 WhoIs(const AActor* A) const;
-	bool WearMade(int32 Member, int32 Which);
-	bool LoadMade(const FString& Text, bool bKept);
+	bool WearAce(int32 Which);
+	void LoadMade(const FString& Text);
 	FString MadeText() const;
 	int32 LooksKnown() const { return Looks.Num() + MadeLooks.Num(); }
 	void TakeOffLook();
 	void SaveLook();
 	void LoadLook();
 	FString LookName(const USunsetLook* Look) const;
-	ACharacter* PersonAhead() const;
-	void BuildPeopleMenu();
-	void PeopleMenuChoose(int32 Index);
+	void BuildClothesMenu();
+	void ClothesMenuChoose(int32 Index);
 
 	// the shop, jobs, the radar and its waypoint, the radio and the controller's vibration (SunsetCityStreet.cpp)
 	int32 NearestDoor(int32 Place, double& Away) const;          // (of the doors known: how far, in cm)
@@ -687,7 +686,7 @@ private:
 	float FolkScare = 0.f;                                               // (how long everyone in the room keeps their hands up yet: a gun was pointed)
 	int32 FolkLooks = -1;                                                // (how many looks there were when the room was last filled)
 	UPROPERTY() TArray<TObjectPtr<USunsetLook>> Looks;                   // the people seen in the street (their looks), the first seen first
-	UPROPERTY() TObjectPtr<USunsetLook> PlayerLook = nullptr;            // the one the player wears (none: their own)
+	UPROPERTY() TObjectPtr<USunsetLook> PlayerLook = nullptr;            // you: Ace, in what he wears (none: not put on yet)
 	UPROPERTY() TMap<FString, TObjectPtr<USunsetLook>> MadePeople;       // (the MetaHumans asked for so far, by their names; null: not there)
 	UPROPERTY() TMap<int32, TObjectPtr<USunsetLook>> MadeLooks;          // ... and each of them dressed for what they do (SunsetCityCast.cpp: KeyOf)
 	UPROPERTY() TObjectPtr<UObject> MadeKept = nullptr;                  // (the one you play, loaded before the game shows)
@@ -698,7 +697,6 @@ private:
 	int32 MadeLoading = -1, CastFor = -1, WornWhich = 0;
 	float MadeWaits = 0.f, FolkWaited = 0.f;
 	uint32 FolkSeed = 1;                                                 // (who the customers are this time)
-	TArray<int32> PeopleRows;                                            // (what each line of PEOPLE stands for)
 	TArray<TWeakObjectPtr<USceneComponent>> WornParts;                   // (what wearing it put on the player)
 	TArray<TWeakObjectPtr<USceneComponent>> HiddenOwn;                   // (the player's own parts, hidden under it)
 	TWeakObjectPtr<USkeletalMeshComponent> WornMesh;                     // (the player's mesh the parts follow)
@@ -817,7 +815,7 @@ private:
 	float Armour = 0.f;                          // body armour (from the shop): takes two thirds of each hit until it is used up
 	int32 RadioStation = 0;                      // (-1: off; kept between games)
 	float RadioLoud = 0.f;
-	int32 MenuKind = 0, MenuCursor = 0;          // (0 no menu, 1 the shop, 2 the jobs, 3 to 5 for sale or membership at a door, 6 what a building is, 7 PEOPLE, 8 find a place)
+	int32 MenuKind = 0, MenuCursor = 0;          // (0 no menu, 1 the shop, 2 the jobs, 3 to 5 for sale or membership at a door, 6 what a building is, 7 CLOTHES, 8 find a place)
 	FString MenuMessage;
 	int32 Job = -1, JobCount = 0;                // the job under way (-1: none), and how far it has got
 	float JobTime = 0.f;

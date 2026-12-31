@@ -1,5 +1,5 @@
 // People's looks (SunsetCityPeople.cpp): copied from City Sample's people in the street as you walk past them, and worn by the police on
-// foot, the clerks and the bank's teller, and by the player (P: PEOPLE).
+// foot, the clerks and the bank's teller, and by you (Ace).
 #pragma once
 
 #include "CoreMinimal.h"

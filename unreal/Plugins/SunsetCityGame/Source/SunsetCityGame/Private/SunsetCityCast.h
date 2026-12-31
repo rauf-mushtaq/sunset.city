@@ -19,7 +19,7 @@ namespace SunsetCast
 	struct FMember
 	{
 		const char* Name;          // the folder they are in
-		const char* Called;        // in the list of people you can be
+		const char* Called;        // what people call them
 		bool bMan;
 		char Build;                // n, o or u: normal, over- or underweight
 		EJob Job;                  // what they are, and what else they can be if need be
@@ -34,8 +34,8 @@ namespace SunsetCast
 	// blazer and jeans, 8 dark shirt, 9 pale shirt, 10 blue jumper and jeans. women: 0 dark suit, 1 blazer and jeans, 2 shirt and grey trousers, 3 navy suit
 	// and roll neck, 4 black roll neck and jeans, 5 dark top and jeans, 6 grey suit, 7 short jacket and brown trousers)
 	static const FMember Members[] = {
-		{ "Ace_M", "Ace, the man", true, 'n', You, 0u, 5, { 5, 3, 7 } },
-		{ "Ace_F", "Ace, the woman", false, 'n', You, 0u, 4, { 4, 7, 1 } },
+		{ "Ace_M", "Ace", true, 'n', You, 0u, 5, { 5, 3, 7 } },
+		{ "Ace_F", "Sunita", false, 'n', Folk, Bit(Teller) | Bit(Shop), 1, { 4, 7, 1 } },
 		{ "Victor", "Victor, police officer", true, 'n', Police, 0u, 1, { 8, 5, 10 } },
 		{ "Etta", "Etta, police officer", false, 'n', Police, 0u, 2, { 5, 1, 7 } },
 		{ "Cameron", "Cameron, police officer", true, 'n', Police, 0u, 1, { 10, 9, 5 } },
@@ -66,6 +66,16 @@ namespace SunsetCast
 	};
 	static const int NumMembers = int(sizeof(Members) / sizeof(Members[0]));
 
+	// You are Ace, and only Ace. What he has in his wardrobe (the first is what he starts in).
+	struct FClothes { int Outfit; const char* Called; };
+	static const FClothes AceWears[] = {
+		{ 5, "Grey jumper and jeans" }, { 3, "Dark roll neck and black jeans" }, { 4, "Dark blazer over a white T-shirt" }, { 7, "Grey blazer, open shirt, black jeans" },
+		{ 8, "Navy shirt and black jeans" }, { 9, "Pale shirt and black jeans" }, { 10, "Blue jumper and blue jeans" }, { 6, "Grey suit, open shirt" }, { 0, "Grey suit and tie" },
+		{ 1, "Dark shirt and tie" },
+	};
+	static const int NumClothes = int(sizeof(AceWears) / sizeof(AceWears[0]));
+	static const int Ace = 0;          // (the first of Members)
+
 	inline bool CanBe(int Member, EJob Job)
 	{
 		return Member >= 0 && Member < NumMembers && (Members[Member].Job == Job || (Members[Member].Also & Bit(Job)) != 0u);
@@ -86,7 +96,8 @@ namespace SunsetCast
 	{
 		const FMember& M = Members[Member];
 		if (Uniformed(Job)) return M.bMan ? 1 : 2;
-		if (Job == You || Job == Folk) return M.Off[((Which % 3) + 3) % 3];
+		if (Member == Ace) return AceWears[((Which % NumClothes) + NumClothes) % NumClothes].Outfit;
+		if (Job == Folk) return M.Off[((Which % 3) + 3) % 3];
 		return M.Work;
 	}
 
@@ -130,7 +141,7 @@ namespace SunsetCast
 			for (int i = 0; i < NumMembers; ++i)
 			{
 				const EJob J = Members[i].Job;
-				const int Its = J == You ? 0 : J == Police ? (i < 4 ? 1 : 2) : J == Folk ? 3 : 2;
+				const int Its = J == You ? 0 : J == Police ? (i < 4 ? 1 : 2) : J == Folk ? 3 : 2;          // (i < 4: Victor and Etta)
 				if (Its == Round) Out.push_back(i);
 			}
 		return Out;

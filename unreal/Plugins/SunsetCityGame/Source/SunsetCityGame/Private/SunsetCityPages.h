@@ -1,4 +1,4 @@
-// The game's pages: the pause menu, the map, the settings, the controls, and the lists (the shop, the phone, PEOPLE); and the round map in the
+// The game's pages: the pause menu, the map, the settings, the controls, and the lists (the shop, the phone, CLOTHES); and the round map in the
 // corner while you play. What is on them, what the keys, the mouse and the controller do there, and what they look like: plain C++, drawn with
 // whatever pen it is given (SunsetCityMenu.cpp: Slate, on the screen; unreal/Tests/cpp/pages_test.cpp: none at all; tools/preview_pages.cpp: a
 // picture of each page, to look at without the engine).
@@ -377,7 +377,7 @@ namespace SunsetPages
 				{ "Settings", "The picture, the sound, and how you look around.", IconGear },
 				{ "Controls", "What the keys and buttons do.", IconPad },
 				{ "Jobs and taxi", "Earn some money, or go to another town.", IconPhone },
-				{ "Change character", "Be anyone you have seen in the street.", IconPerson },
+				{ "Clothes", "What Ace wears.", IconPerson },
 				{ "Quit", "Your game is saved by itself.", IconQuit },
 			};
 			return R[i];

@@ -43,10 +43,10 @@ namespace SunsetCastGame
 	{
 		const SunsetCast::FMember& M = SunsetCast::Members[Member];
 		const bool bWork = M.Job != SunsetCast::You && M.Job != SunsetCast::Folk;
-		const int32 Many = bWork ? 4 : 3;
+		const int32 Many = M.Job == SunsetCast::You ? SunsetCast::NumClothes : bWork ? 4 : 3;
 		Which = ((Which % Many) + Many) % Many;
 		if (bWork && Which == 0) return KeyOf(Member, SunsetCast::OutfitOf(Member, M.Job), SunsetCast::Uniformed(M.Job));
-		return KeyOf(Member, SunsetCast::OutfitOf(Member, SunsetCast::Folk, bWork ? Which - 1 : Which), false);
+		return KeyOf(Member, SunsetCast::OutfitOf(Member, M.Job == SunsetCast::You ? SunsetCast::You : SunsetCast::Folk, bWork ? Which - 1 : Which), false);
 	}
 }
 
@@ -69,21 +69,11 @@ void ASunsetCityDirector::FindMade()
 	UE_LOG(LogTemp, Log, TEXT("Sunset City: %d of the game's own %d people are here%s"), Many, SunsetCast::NumMembers, Many == 0 ? TEXT(" (everybody comes from City Sample's crowd)") : TEXT(""));
 }
 
-// The one you play, before the game shows (everything they are made of: a second or two).
+// Ace, before the game shows (everything he is made of: a second or two).
 void ASunsetCityDirector::PreloadPlayer()
 {
 	FindMade();
-	FString Text;
-	const bool bKept = FFileHelper::LoadFileToString(Text, *FPaths::Combine(FPaths::ProjectSavedDir(), TEXT("SunsetCityLook.txt")));
-	int32 Who = 0;
-	if (bKept)
-	{
-		TArray<FString> F;
-		Text.TrimStartAndEnd().ParseIntoArray(F, TEXT("\t"));
-		if (F.Num() < 2 || !F[0].StartsWith(TEXT("sunset-person"))) return;          // (someone of the street)
-		Who = SunsetCast::Find(std::string(TCHAR_TO_UTF8(*F[1])));
-	}
-	if (MadeHere.IsValidIndex(Who) && MadeHere[Who]) MadeKept = LoadClass<AActor>(nullptr, *SunsetCastGame::ClassOf(Who));
+	if (MadeHere[SunsetCast::Ace]) MadeKept = LoadClass<AActor>(nullptr, *SunsetCastGame::ClassOf(SunsetCast::Ace));
 }
 
 // Someone, dressed. bNow: made ready at once if they are not yet (a moment in which nothing moves); else they are asked for, and come next. Null: not
@@ -224,40 +214,36 @@ int32 ASunsetCityDirector::WhoIs(const AActor* A) const
 
 // ------------------------------------------------------------------------------------------------------------------------ you
 
-// You as one of them, in the Which-th of their clothes.
-bool ASunsetCityDirector::WearMade(int32 Member, int32 Which)
+// You are Ace: in the Which-th of his clothes. On a PC that has not got him, a man of City Sample's in the same clothes, always the same one.
+bool ASunsetCityDirector::WearAce(int32 Which)
 {
-	if (Member < 0 || Member >= SunsetCast::NumMembers) return false;
-	const int32 Key = SunsetCastGame::ClothesOf(Member, Which);
-	USunsetLook* Look = MadeLook(Member, SunsetCastGame::OutfitIn(Key), SunsetCastGame::InUniform(Key), true);
+	FindMade();
+	const int32 Key = SunsetCastGame::ClothesOf(SunsetCast::Ace, Which);
+	USunsetLook* Look = MadeLook(SunsetCast::Ace, SunsetCastGame::OutfitIn(Key), false, true);
+	if (!Look)
+	{
+		if (const TObjectPtr<USunsetLook>* Had = MadeLooks.Find(Key)) Look = Had->Get();
+		else if (USunsetLook* Man = FromWardrobe(FString(UTF8_TO_TCHAR(SunsetCast::OrderOf(SunsetCast::Ace, SunsetCastGame::OutfitIn(Key)).c_str())) + TEXT(",HeadIndex=1,HairIndex=1,EyebrowsIndex=1,HairColorIndex=1,SkinTextureIndex=1")))
+		{
+			Man->Member = SunsetCast::Ace;
+			Man->Name = TEXT("Ace");
+			MadeLooks.Add(Key, Man);
+			Look = Man;
+		}
+	}
 	if (!Look || !WearLook(Look)) return false;
 	WornWhich = Which;
 	return true;
 }
 
-// What is kept of it between games: who, and in which clothes. ("-": the player City Sample came with, because you asked for them.)
-FString ASunsetCityDirector::MadeText() const
-{
-	if (!PlayerLook) return TEXT("sunset-person\t-\t0\n");
-	if (PlayerLook->Member < 0) return FString();
-	return FString::Printf(TEXT("sunset-person\t%s\t%d\n"), *SunsetCastGame::NameOf(PlayerLook->Member), WornWhich);
-}
+// What is kept of it between games: what he wears.
+FString ASunsetCityDirector::MadeText() const { return FString::Printf(TEXT("sunset-ace\t%d\n"), WornWhich); }
 
-// ... and put on again. Nothing kept: Ace, the man. False: it was somebody of the street (SunsetCityPeople.cpp reads that).
-bool ASunsetCityDirector::LoadMade(const FString& Text, bool bKept)
+// ... and put on again.
+void ASunsetCityDirector::LoadMade(const FString& Text)
 {
-	int32 Member = 0, Which = 0;
-	if (bKept)
-	{
-		TArray<FString> F;
-		Text.TrimStartAndEnd().ParseIntoArray(F, TEXT("\t"));
-		if (F.Num() == 0 || !F[0].StartsWith(TEXT("sunset-person"))) return false;
-		if (F.Num() < 2 || F[1] == TEXT("-")) return true;
-		Member = SunsetCast::Find(std::string(TCHAR_TO_UTF8(*F[1])));
-		Which = F.Num() > 2 ? FCString::Atoi(*F[2]) : 0;
-	}
-	FindMade();
-	if (!MadeHere.IsValidIndex(Member) || !MadeHere[Member]) Member = MadeHere[0] ? 0 : 1;
-	if (MadeHere[Member] && !WearMade(Member, Which)) UE_LOG(LogTemp, Warning, TEXT("Sunset City: %s could not be put on"), *SunsetCastGame::NameOf(Member));
-	return true;
+	TArray<FString> F;
+	Text.TrimStartAndEnd().ParseIntoArray(F, TEXT("\t"));
+	const int32 Which = F.Num() > 1 && F[0] == TEXT("sunset-ace") ? FCString::Atoi(*F[1]) : 0;
+	if (!WearAce(Which)) UE_LOG(LogTemp, Warning, TEXT("Sunset City: Ace could not be put on"));
 }
