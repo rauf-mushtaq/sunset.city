@@ -1,0 +1,19 @@
+# The game as the desktop icon starts it (dev.ps1 run -Real -Width 2560 -Height 1440): full screen, the screen's own size, what you see first,
+# a few steps, a gun in the hand and aimed; then it closes by itself.
+ready 180
+wait 3
+hud 1
+shot st_1 ui
+fps start 6
+stick LeftY 1 1.5
+shot st_2 ui
+weapon 2
+wait 2
+shot st_3 ui
+aims 1
+wait 1.2
+shot st_4 ui
+aims 0
+wait 0.5
+fps armed 4
+quit

@@ -7,6 +7,7 @@
 #   dev.ps1 build                                  only the C++ build, of the plugin as it is in the project
 #   dev.ps1 run    -Tour <file> [-Map <name>]      the game, off screen, doing what the file lists (SunsetCityTour.cpp); its pictures in out\shots
 #                  [-Live]                         and then what out\live.txt says, each time that file changes, until it says quit (or 25 minutes without)
+#                  [-Real]                         started the way the desktop icon starts it: full screen on this PC's own screen (give -Width and -Height)
 #   dev.ps1 go     -Ref <commit> -Tour <file>      update, then run: one step from a change to its pictures (stops there if the build fails)
 #   dev.ps1 python -Script <file>                  a Python script in the editor without a window
 #   dev.ps1 batch  -List <file>                    several of these one after another, one to a line: "tour <file>", "live <file>", "python <file>", "pythongpu <file>",
@@ -40,6 +41,7 @@ param(
     [string]$Slot = '',
     [switch]$Sound,
     [switch]$Live,
+    [switch]$Real,
     [switch]$Gpu
 )
 $ErrorActionPreference = 'Continue'
@@ -138,7 +140,9 @@ function Get-RunLine([string]$Log) {
     $exe = Join-Path (Get-EngineRoot) 'Engine\Binaries\Win64\UnrealEditor.exe'
     $shots = Join-Path $Out 'shots'
     New-Item -ItemType Directory -Force -Path $shots | Out-Null
-    $a = '"' + $up + '" ' + (Get-MapPath $Map) + ' -game -RenderOffscreen -ForceRes -ResX=' + $Width + ' -ResY=' + $Height + ' -dx12 -unattended -nosplash -NoLoadingScreen -abslog="' + $Log + '"'
+    $how = ' -game -RenderOffscreen -ForceRes -ResX=' + $Width + ' -ResY=' + $Height + ' -dx12 -unattended -nosplash -NoLoadingScreen'
+    if ($Real) { $how = ' -game -fullscreen -ResX=' + $Width + ' -ResY=' + $Height + ' -dx12' }
+    $a = '"' + $up + '" ' + (Get-MapPath $Map) + $how + ' -abslog="' + $Log + '"'
     if ($Tour) { $a += ' -SunsetTour="' + (Resolve-Path -LiteralPath $Tour).Path + '" -SunsetShots="' + $shots + '"' }
     if ($Live) {
         $lf = Join-Path $Out 'live.txt'
