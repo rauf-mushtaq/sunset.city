@@ -294,7 +294,7 @@ float ASunsetCityDirector::WalkOn(ACharacter* Who, FSunsetSteps& Steps, const FV
 	if (Who->GetVelocity().Size2D() < 40.f) Steps.Stuck += Dt; else Steps.Stuck = FMath::Max(0.f, Steps.Stuck - Dt);
 	if (Steps.Stuck > 1.2f) { Steps.Stuck = 0.f; Steps.Aside = FMath::RandBool() ? 1.f : -1.f; Steps.AsideFor = 1.f; }
 	if (Steps.AsideFor > 0.f) Dir = (Dir * 0.3f + Rt * Steps.Aside).GetSafeNormal();
-	if (UCharacterMovementComponent* CM = Who->GetCharacterMovement()) CM->MaxWalkSpeed = Speed;
+	if (UCharacterMovementComponent* CM = Who->GetCharacterMovement()) CM->MaxWalkSpeed = PaceOf(Who, Speed);
 	Who->AddMovementInput(Dir, 1.f);
 	return D;
 }
@@ -536,7 +536,7 @@ void ASunsetCityDirector::UpdateMind(FSunsetBody& B, float Dt)
 		{
 			if (A->Does(TEXT("Guard"))) A->Undo(0.2f);
 			B.bGuard = false;
-			A->bAiming = Away < 700.0;
+			A->bAiming = Away < 300.0;          // (from further away they only come at you)
 			CM->bOrientRotationToMovement = true;
 			WalkOn(C, B.Steps, PlayerLoc, Away > 650.0 ? 430.f : Away > 260.0 ? 300.f : 165.f, Dt);
 			if (B.Steps.AsideFor > 0.f) B.Steps.AsideFor -= Dt;

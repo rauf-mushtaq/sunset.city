@@ -13,6 +13,7 @@
 #include "SunsetCityFaceLogic.h"
 #include "SunsetCityGunParts.h"
 #include "SunsetCityMoves.h"
+#include "SunsetCitySteps.h"
 #include "SunsetCityBodyAnim.generated.h"
 
 class USkeletalMesh;
@@ -26,16 +27,22 @@ struct FSunsetMoveBook
 	TMap<FString, TSharedPtr<const SunsetMoves::FMove>> ByName;
 	TMap<TWeakObjectPtr<const USkeletalMesh>, TSharedPtr<const SunsetMoves::FRig>> Rigs;          // (each body asked about; none: they do not fit it)
 	FString RigWhy;          // (why the last skeleton asked about is not one the moves fit)
+	TMap<FString, TSharedPtr<const FSunsetWay>> Ways;          // (each person asked about; none: they have no recordings of their own)
 
 	TSharedPtr<const SunsetMoves::FMove> Find(const FString& MoveName) const;
 	// The moves' view of a skeletal mesh's skeleton (made once per mesh), or none, with RigWhy saying why.
 	TSharedPtr<const SunsetMoves::FRig> RigFor(const USkeletalMesh* SkelMesh);
+	// Someone's own way of standing, walking and running: their recordings (AceWalk_StartL, AceStand_Loop...: the name, then Stand, Walk, Run, Sprint or
+	// Shift), and with them those of these others (IdleMTN: all of them; IdleMTN_A, AceStand_Turn: those whose names begin so). None if they have no walk
+	// of their own.
+	TSharedPtr<const FSunsetWay> WayOf(const FString& Who, const TArray<FString>& With = TArray<FString>());
 };
 
 // How someone behaves while they talk (or only look at somebody), as the game says: who they look at, whether they are speaking (the head goes with
 // the words), a gesture to make, a nod or a shake of the head. The player and the people the game puts out have it alike.
 struct FSunsetActing
 {
+	bool bGlances = false;                                // (the player:) the head goes some of the way to where the camera looks (LooksAt)
 	bool bLooks = false;                                  // someone to look at (their eyes, in the world), or no one: the head turns to them as far as a head does
 	FVector LooksAt = FVector::ZeroVector;
 	float EyeUp = 72.f;                                   // (their own eyes over the middle of their capsule)
@@ -58,7 +65,7 @@ struct FSunsetActingPose
 {
 	TSharedPtr<const SunsetMoves::FMove> Now, Before;          // the gesture, and the one before it, blended away as this one comes in
 	float Time = 0.f, Rate = 1.f, BeforeTime = 0.f, BeforeRate = 1.f, BeforeWeight = 0.f;
-	float LookAlpha = 0.f, LookPitch = 0.f, LookYaw = 0.f;
+	float LookAlpha = 0.f, LookPitch = 0.f, LookYaw = 0.f, LookShare = 1.f;
 	float Speak = 0.f, Clock = 0.f, NodTime = -1.f, NodPower = 0.f, ShakeTime = -1.f, ShakePower = 0.f;
 	float AddPitch = 0.f, AddYaw = 0.f, AddRoll = 0.f;          // (the head's own small movements, radians)
 
@@ -122,6 +129,7 @@ struct FSunsetBodyProxy : public FAnimInstanceProxy
 	FSunsetBodyProxy() {}
 	FSunsetBodyProxy(UAnimInstance* Instance) : FAnimInstanceProxy(Instance) {}
 
+	virtual void Initialize(UAnimInstance* InAnimInstance) override;
 	virtual void PreUpdate(UAnimInstance* InAnimInstance, float DeltaSeconds) override;
 	virtual bool Evaluate(FPoseContext& Output) override;
 
@@ -148,6 +156,8 @@ struct FSunsetBodyProxy : public FAnimInstanceProxy
 	float SwayPitch = 0.f, SwayYaw = 0.f, SwayClock = 0.f;          // (nobody holds a gun quite still)
 	FSunsetActingPose Acting;          // (in a conversation)
 	FSunsetWholePose Whole;            // (falling, getting up, fighting)
+	FSunsetStepsPose Steps;            // (his own standing, walking and running, in place of City Sample's)
+	bool bSlot = false;                // (the slot City Sample's one-offs play in: getting into a car, out of one)
 };
 
 UCLASS(Transient, NotBlueprintable)
@@ -157,8 +167,10 @@ class USunsetBodyAnim : public UAnimInstance, public FSunsetActing, public FSuns
 
 public:
 	// set by the director, on the game thread
-	TWeakObjectPtr<USkeletalMeshComponent> Driver;        // the hidden mesh City Sample's own animation runs on
+	TWeakObjectPtr<USkeletalMeshComponent> Driver;        // the hidden mesh City Sample's own animation runs on (none: he moves his own way)
 	TSharedPtr<const SunsetMoves::FRig> Rig;
+	TSharedPtr<const FSunsetWay> Way;                     // his own way of standing, walking and running
+	bool bOneOff = false;                                 // (one of City Sample's own animations is on over everything: getting into a car)
 	TSharedPtr<const SunsetMoves::FMove> HoldPose;        // the weapon held (Hold_Pistol, ...): low and ready, or aimed
 	bool bHolding = false, bAimed = false;
 	float AimPitch = 0.f, AimYaw = 0.f;                   // (radians: up, and to the right of the way the body faces)
@@ -230,6 +242,8 @@ struct FSunsetPersonProxy : public FAnimInstanceProxy
 	float HoldAlpha = 0.f, AimAlpha = 0.f, RaiseAlpha = 0.f, Pitch = 0.f, Yaw = 0.f, Kick = 0.f;
 	FSunsetActingPose Acting;          // (the head turned to someone; gestures)
 	FSunsetWholePose Whole;            // (falling, getting up, fighting)
+	FSunsetStepsPose Steps;            // (their own standing, walking and running)
+	float PlaceShare = 0.f;            // (how far they stand or sit the way their place asks for: at a counter, at a desk)
 };
 
 // The animation of a person the game puts out, on any body Sunset City's moves fit (City Sample's people): all its own, from the Moves
@@ -243,6 +257,8 @@ public:
 	// set by the director, on the game thread
 	TSharedPtr<const SunsetMoves::FRig> Rig;
 	FSunsetPersonMoves Moves;
+	TSharedPtr<const FSunsetWay> Way;                     // their own way of standing, walking and running, if they have one: in place of Idle, Walk, Run and Sprint
+	bool bAtPlace = false;                                // (... but standing, they do as Idle says: behind a counter, at a desk)
 	bool bArmed = false, bAiming = false, bHandsUp = false;
 	float AimPitch = 0.f, AimYaw = 0.f;                   // (radians: up, and to the right of the way the body faces)
 

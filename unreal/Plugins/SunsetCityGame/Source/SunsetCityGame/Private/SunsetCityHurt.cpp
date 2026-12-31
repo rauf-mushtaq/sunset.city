@@ -418,6 +418,8 @@ void ASunsetCityDirector::GoLimp(FSunsetBody& B)
 	M->SetCollisionEnabled(ECollisionEnabled::QueryAndPhysics);
 	M->SetAllBodiesSimulatePhysics(true);
 	M->SetSimulatePhysics(true);
+	// (and lets go of the capsule: that goes along with the body from now on, not the body with it. The engine does it by itself only for some bodies)
+	if (M->GetAttachParent()) M->DetachFromComponent(FDetachmentTransformRules::KeepWorldTransform);
 	for (int32 i = 0; i < M->Bodies.Num(); ++i)
 	{
 		FBodyInstance* Part = M->Bodies[i];

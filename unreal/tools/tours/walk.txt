@@ -1,0 +1,61 @@
+# How Ace stands, sets off, walks, turns, runs and stops, as film strips from the side (dev.ps1 run -Live). The strip follows him.
+ready 90
+wait 6
+hud 0
+weapon 0
+log walk
+go -29900 -900 165 180
+wait 3
+strip pg_stand 8 0.6 240 -60 10 44 me
+wait 1
+stick LeftY 1 16
+strip pg_start 12 0.1 20 320 0 44 me
+wait 1
+strip pg_walk 12 0.09 20 320 0 44 me
+wait 3
+go -29900 -900 165 180
+wait 1.5
+stick LeftY 1 2.2
+wait 2.1
+strip pg_stop 12 0.09 20 320 0 44 me
+wait 1
+go -29900 -900 165 180
+wait 1.5
+stick LeftY 1 2
+wait 1.9
+stick LeftX 1 16
+strip pg_turn90 12 0.1 200 260 20 50 me
+wait 3
+go -29900 -900 165 180
+wait 1.5
+key LeftShift 20
+stick LeftY 1 20
+strip pg_runstart 12 0.09 20 340 0 48 me
+wait 0.6
+strip pg_run 12 0.06 20 340 0 48 me
+wait 3
+go -29900 -900 165 180
+wait 1.5
+key LeftShift 24
+stick LeftY 1 3
+wait 2.9
+strip pg_runstop 12 0.09 20 340 0 48 me
+wait 2
+go -29900 -900 165 180
+wait 1.5
+key LeftShift 26
+stick LeftY 1 2.4
+wait 2.35
+stick LeftY -1 18
+strip pg_turn180 16 0.08 120 330 10 54 me
+wait 2
+go -29900 -900 165 180
+wait 1.5
+key LeftShift 30
+stick LeftY 1 30
+wait 3.2
+strip pg_sprint 12 0.06 20 360 0 50 me
+wait 2
+go -29900 -900 165 180
+wait 1.5
+fps own 4

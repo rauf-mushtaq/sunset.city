@@ -44,7 +44,9 @@ namespace
 	TAutoConsoleVariable<float> CVarScSunHigh(TEXT("sc.SunHigh"), 35.f, TEXT("How high the city's sun stands, in degrees (0: where City Sample has it)."), ECVF_Default);
 	TAutoConsoleVariable<float> CVarScSunLight(TEXT("sc.SunLight"), 0.47f, TEXT("How strong the sun is against City Sample's own (1), where sc.SunHigh has moved it."), ECVF_Default);
 	TAutoConsoleVariable<float> CVarScSunWarm(TEXT("sc.SunWarm"), 5450.f, TEXT("The colour of the sun, in kelvin (0: City Sample's own, 4500, which turns skin orange once the sun is high)."), ECVF_Default);
-	TAutoConsoleVariable<float> CVarScSkyLight(TEXT("sc.SkyLight"), 2.15f, TEXT("How strong the light of the sky is against City Sample's own (1)."), ECVF_Default);
+	TAutoConsoleVariable<float> CVarScSkyLight(TEXT("sc.SkyLight"), 3.f, TEXT("How strong the light of the sky is against City Sample's own (1)."), ECVF_Default);
+
+	TAutoConsoleVariable<float> CVarScSunSoft(TEXT("sc.SunSoft"), 2.5f, TEXT("How wide the sun is, in degrees: how soft the edges of its shadows are, further from what throws them (the real one is half a degree wide; haze widens it)."), ECVF_Default);
 
 	struct FCityDay
 	{
@@ -52,7 +54,7 @@ namespace
 		TWeakObjectPtr<USkyLightComponent> Sky;
 		float SunWas = 0.f, SkyWas = 0.f, WarmWas = 0.f;        // (as City Sample has them)
 		FRotator TurnWas = FRotator::ZeroRotator;
-		float High = -1.f, SunBy = -1.f, SkyBy = -1.f, Warm = -1.f;          // (as they are set now)
+		float High = -1.f, SunBy = -1.f, SkyBy = -1.f, Warm = -1.f, Soft = -1.f;          // (as they are set now)
 		double Looked = -10.0;
 	};
 	FCityDay CityDay;
@@ -90,13 +92,15 @@ namespace
 				}
 			}
 		}
-		const float High = CVarScSunHigh.GetValueOnGameThread(), SunBy = CVarScSunLight.GetValueOnGameThread(), SkyBy = CVarScSkyLight.GetValueOnGameThread(), Warm = CVarScSunWarm.GetValueOnGameThread();
+		const float High = CVarScSunHigh.GetValueOnGameThread(), SunBy = CVarScSunLight.GetValueOnGameThread(), SkyBy = CVarScSkyLight.GetValueOnGameThread(), Warm = CVarScSunWarm.GetValueOnGameThread(), Soft = CVarScSunSoft.GetValueOnGameThread();
 		UDirectionalLightComponent* Sun = CityDay.Sun.Get();
-		if (Sun && (High != CityDay.High || SunBy != CityDay.SunBy || Warm != CityDay.Warm))
+		if (Sun && (High != CityDay.High || SunBy != CityDay.SunBy || Warm != CityDay.Warm || Soft != CityDay.Soft))
 		{
 			CityDay.High = High;
 			CityDay.SunBy = SunBy;
 			CityDay.Warm = Warm;
+			CityDay.Soft = Soft;
+			if (Soft > 0.f) Sun->SetLightSourceAngle(FMath::Min(Soft, 5.f));
 			Sun->SetUseTemperature(true);
 			Sun->SetTemperature(Warm > 1500.f ? Warm : CityDay.WarmWas);
 			if (Sun->Mobility != EComponentMobility::Movable) Sun->SetMobility(EComponentMobility::Movable);
@@ -172,12 +176,13 @@ namespace
 	{
 		const int32 T = FMath::Clamp(Trim, 0, SunsetSteady::MaxTrim), C = FMath::Clamp(CardTrim, 0, SunsetSteady::MaxTrim);
 		const bool bLow = FSunsetCityGraphics::LowMemory();
-		static const float Shadows[4] = { 0.f, 0.5f, 1.f, 1.25f }, Far[4] = { 1.f, 0.85f, 0.7f, 0.6f }, Edge[4] = { 1.f, 1.15f, 1.3f, 1.6f }, Rough[4] = { 0.4f, 0.4f, 0.3f, 0.2f };
+		static const float Shadows[4] = { -1.f, -0.5f, 0.5f, 1.25f },          // (the first: a jumper's folds are not jagged in the shade)
+			 Far[4] = { 1.f, 0.85f, 0.7f, 0.6f }, Edge[4] = { 1.f, 1.15f, 1.3f, 1.6f }, Rough[4] = { 0.4f, 0.4f, 0.3f, 0.2f };
 		static const float Fronts[4] = { 28.f, 24.f, 18.f, 12.f };
 		Set(TEXT("r.ViewDistanceScale"), Far[T] * (bLow ? 0.8f : 1.f));
 		Set(TEXT("foliage.LODDistanceScale"), Far[T]);
 		Set(TEXT("sc.Fronts"), Fronts[T]);
-		Set(TEXT("r.Shadow.Virtual.ResolutionLodBiasDirectional"), Shadows[C] + (FSunsetCityGraphics::SmallCard() ? 0.25f : 0.f));
+		Set(TEXT("r.Shadow.Virtual.ResolutionLodBiasDirectional"), Shadows[C] - (FSunsetCityGraphics::SmallCard() ? 0.f : 0.25f));
 		Set(TEXT("r.Nanite.MaxPixelsPerEdge"), Edge[C]);
 		Set(TEXT("r.Lumen.Reflections.MaxRoughnessToTrace"), Rough[C]);
 		Set(TEXT("r.Lumen.ScreenProbeGather.DownsampleFactor"), C >= 3 ? 32.f : 16.f);
@@ -344,7 +349,7 @@ void FSunsetCityGraphics::Apply(UWorld* World, int32 Preset)
 	Set(TEXT("r.Lumen.ScreenProbeGather.ScreenTraces"), TEXT("1"));
 	// Shadows: virtual shadow maps (sharp, detailed shadows from the sun on every brick).
 	Set(TEXT("r.Shadow.Virtual.Enable"), TEXT("1"));
-	Set(TEXT("r.Shadow.Virtual.ResolutionLodBiasDirectional"), bSmall ? (Preset == Cinematic ? TEXT("-0.5") : TEXT("0")) : Preset == Cinematic ? TEXT("-1.5") : TEXT("-0.5"));
+	Set(TEXT("r.Shadow.Virtual.ResolutionLodBiasDirectional"), bSmall ? (Preset == Cinematic ? TEXT("-1.25") : Preset == Fast ? TEXT("0") : TEXT("-1")) : Preset == Cinematic ? TEXT("-1.5") : TEXT("-1"));
 	Set(TEXT("r.MegaLights.Enable"), Preset == Cinematic ? TEXT("1") : TEXT("0"));          // (the street's lamps; before Unreal 5.7)
 	Set(TEXT("r.MegaLights.Allowed"), Preset == Fast ? TEXT("0") : TEXT("1"));               // (the rooms' lamps: Indoors)
 	Set(TEXT("r.MegaLights.NumSamplesPerPixel"), Preset == Cinematic ? TEXT("16") : TEXT("4"));

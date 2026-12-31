@@ -63,6 +63,7 @@ struct FSunsetGunModel;
 struct FSunsetSteps;
 struct FSunsetTour;
 struct FSunsetJumping;
+struct FSunsetWay;
 struct FSunsetWhole;
 struct FStreamableHandle;
 namespace SunsetHurt { struct FHit; }
@@ -407,6 +408,10 @@ private:
 	void UpdateBody(float Dt);
 	USunsetBodyAnim* BodyAnim() const;
 	USunsetBodyAnim* StartBody();
+	TSharedPtr<const FSunsetWay> OwnWay() const;
+	TSharedPtr<const FSunsetWay> WayOfLook(const USunsetLook* Look) const;
+	void OwnPace(ACharacter* C, const FSunsetWay* Way, double Leg, float Dt);
+	float PaceOf(const ACharacter* Who, float Asked) const;
 	void EndBody();
 	void FaceCamera(ACharacter* C, bool bFace);
 	void BodyShot(float Strength);
@@ -489,6 +494,7 @@ private:
 	void PreloadPlayer();
 	void FindMade();
 	bool UpdateMade(float Real);
+	void MakeRoom(int32 For);
 	USunsetLook* MadeLook(int32 Member, int32 Outfit, bool bUniform, bool bNow);
 	USunsetLook* KeepMade(int32 Key, USunsetLook* Clothes);
 	USunsetLook* PickMade(int32 InJob, uint32 Seed, const TArray<USunsetLook*>& Worn, bool& bComing);
@@ -701,6 +707,7 @@ private:
 	TArray<bool> MadeHere;                                               // (which of them this PC has; empty: not looked yet)
 	TSharedPtr<FStreamableHandle> MadeLoad;                              // (the one being loaded, and for how long)
 	int32 MadeLoading = -1, CastFor = -1, WornWhich = 0;
+	TMap<int32, double> MadeUsed;                                        // (when each was asked for last: who is let go when others are needed)
 	float MadeWaits = 0.f, FolkWaited = 0.f;
 	uint32 FolkSeed = 1;                                                 // (who the customers are this time)
 	TArray<TWeakObjectPtr<USceneComponent>> WornParts;                   // (what wearing it put on the player)
@@ -784,6 +791,15 @@ private:
 	bool bNoSlot = false;
 	bool bToldMoves = false;                     // (said once why the moves do not fit the character)
 	bool bBodyFacing = false, bBodyOrient = true, bBodyDesired = false, bBodyYaw = false;
+	struct FPaces          // (City Sample's own numbers for how the player walks, while his own are in their place)
+	{
+		bool bHeld = false, bOwnGrip = false, bOrient = true, bDesired = false, bYaw = false;
+		float Walk = 170.f, Sprint = 450.f, Speeds = 1000.f, Grip = 8.f, BrakeGrip = 0.f, Brakes = 1000.f;
+		FRotator Turns = FRotator(0.f, 540.f, 0.f);
+	};
+	FPaces Paces;
+	float RanFor = 0.f;
+	bool bToldPaces = false;
 	bool bBodyStill = false;                     // (standing still for a whole-body move)
 	float AimLinger = 0.f;                       // (after a shot, the gun stays up a moment)
 	FString LastMove;

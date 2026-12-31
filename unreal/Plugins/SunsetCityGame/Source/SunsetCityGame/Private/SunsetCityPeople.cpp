@@ -803,6 +803,7 @@ ACharacter* ASunsetCityDirector::SpawnPerson(const FVector& Feet, float Yaw, USu
 		return nullptr;
 	}
 	A->Rig = Fitted;
+	A->Way = WayOfLook(Look);
 	A->Moves.Idle = MoveBook->Find(TEXT("Idle_Stand"));
 	A->Moves.Walk = MoveBook->Find(TEXT("Walk_Street"));
 	A->Moves.Run = MoveBook->Find(TEXT("Run_Jog"));
@@ -816,6 +817,45 @@ ACharacter* ASunsetCityDirector::SpawnPerson(const FVector& Feet, float Yaw, USu
 	}
 	B->bUseControllerRotationYaw = false;
 	return B;
+}
+
+// How someone who looks like this stands, walks and runs: each of the game's own people has recordings of their own; somebody of the city's goes like one of
+// those of their sex, always the same one.
+TSharedPtr<const FSunsetWay> ASunsetCityDirector::WayOfLook(const USunsetLook* Look) const
+{
+	if (!Look || !MoveBook.IsValid()) return TSharedPtr<const FSunsetWay>();
+	const auto Of = [this](int32 Member)
+	{
+		const SunsetCast::FMember& M = SunsetCast::Members[Member];
+		if (Member == SunsetCast::Ace) return MoveBook->WayOf(TEXT("Ace"));
+		FString Name;
+		for (const TCHAR L : FString(UTF8_TO_TCHAR(M.Called))) if (FChar::IsAlpha(L)) Name.AppendChar(L);
+		// (and two of the ways to stand that City Sample's own people of that sex and build have; turning on the spot, as Ace does it)
+		const TCHAR* Set = M.bMan ? (M.Build == 'o' ? TEXT("IdleMTO_") : M.Build == 'u' ? TEXT("IdleMTU_") : TEXT("IdleMTN_"))
+			: (M.Build == 'o' ? TEXT("IdleFTO_") : M.Build == 'u' ? TEXT("IdleFTU_") : TEXT("IdleFTN_"));
+		const int32 First = Member % 5, Second = (First + 1 + (Member / 5) % 4) % 5;
+		return MoveBook->WayOf(Name, { FString(Set) + TCHAR(TEXT('A') + First), FString(Set) + TCHAR(TEXT('A') + Second), TEXT("AceStand_Turn") });
+	};
+	if (Look->Member >= 0 && Look->Member < SunsetCast::NumMembers) return Of(Look->Member);
+	const bool bWoman = Look->Frame && Look->Frame->GetName().StartsWith(TEXT("f_"));
+	const uint32 Seed = FCrc::StrCrc32(*Look->Name) >> 3;
+	for (int32 i = 0; i < SunsetCast::NumMembers; ++i)
+	{
+		const int32 M = int32((Seed + uint32(i)) % uint32(SunsetCast::NumMembers));
+		if (M == SunsetCast::Ace || SunsetCast::Members[M].bMan == bWoman) continue;
+		if (const TSharedPtr<const FSunsetWay> Way = Of(M); Way.IsValid()) return Way;
+	}
+	return TSharedPtr<const FSunsetWay>();
+}
+
+// As fast as somebody does it themselves, when they are to go about as fast as Asked (cm a second): their own walk, or their own run, a little faster or
+// slower.
+float ASunsetCityDirector::PaceOf(const ACharacter* Who, float Asked) const
+{
+	const USunsetPersonAnim* A = PersonAnim(Who);
+	if (!A || !A->Way.IsValid() || !A->Rig.IsValid() || Asked < 40.f) return Asked;
+	const float Walk = float(A->Way->Walk * A->Rig->LegLength), Run = A->Way->Run > 0.0 ? float(A->Way->Run * A->Rig->LegLength) : Walk * 2.3f;
+	return Asked < Walk + (Run - Walk) * 0.45f ? FMath::Clamp(Asked, Walk * 0.88f, Walk * 1.12f) : FMath::Clamp(Asked, Run * 0.88f, Run * 1.12f);
 }
 
 USunsetPersonAnim* ASunsetCityDirector::PersonAnim(const AActor* A) const

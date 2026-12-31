@@ -60,8 +60,8 @@ int main(int Num, char** Args)
 	Check("you are Ace, and nobody else is you", Yous == 1 && Members[Ace].Job == You && Members[Ace].Also == 0u && std::string(Members[Ace].Name) == "Ace_M");
 	std::set<int> Wears;
 	std::set<std::string> Says;
-	for (int i = 0; i < NumClothes; ++i) { Wears.insert(AceWears[i].Outfit); Says.insert(AceWears[i].Called); }
-	Check("Ace has clothes to choose from, no two the same", NumClothes >= 8 && int(Wears.size()) == NumClothes && int(Says.size()) == NumClothes && OutfitOf(Ace, You, 0) == 5 && OutfitOf(Ace, You, NumClothes) == 5 && OutfitOf(Ace, You, -1) == AceWears[NumClothes - 1].Outfit);
+	for (int i = 0; i < NumClothes; ++i) { Wears.insert(AceWears[i].Worn); Says.insert(AceWears[i].Called); }
+	Check("Ace has clothes to choose from, no two the same", NumClothes >= 8 && int(Wears.size()) == NumClothes && int(Says.size()) == NumClothes && OutfitOf(Ace, You, 0) == 503 && OutfitOf(Ace, You, NumClothes) == 503 && OutfitOf(Ace, You, -1) == AceWears[NumClothes - 1].Worn);
 	Check("they are found by name", Find("Celeste") >= 0 && std::string(Members[Find("Celeste")].Name) == "Celeste" && Find("Nobody") == -1);
 
 	// clothes
@@ -71,10 +71,10 @@ int main(int Num, char** Args)
 			for (int Which = -1; Which < 5; ++Which)
 			{
 				const int O = OutfitOf(i, EJob(J), Which);
-				if (O < 0 || O > 10 || (Members[i].bMan && O == 2) || (!Members[i].bMan && O > 7)) Wrong += std::string(" ") + Members[i].Name + ":" + std::to_string(O);          // (2: a colour that does not suit anyone; 8 on: skirts)
+				if (O < 0 || O / 100 > 9 || O % 100 > 9 || (Members[i].bMan && O / 100 == 2) || (!Members[i].bMan && (O / 100 > 7 || O % 100 != O / 100))) Wrong += std::string(" ") + Members[i].Name + ":" + std::to_string(O);          // (2, and 10 for a man: colours that do not suit anyone; 8 on for a woman: skirts)
 			}
 	Check("what they wear is in the wardrobe", Wrong.empty(), Wrong);
-	Check("the wardrobe understands it", OrderOf(Find("Jorge"), 8) == "Skeleton=A,BodyType=OverWeight,OutfitIndex=8,OutfitMaterialIndex=8" && OrderOf(Find("Grace"), 6) == "Skeleton=B,BodyType=UnderWeight,OutfitIndex=6,OutfitMaterialIndex=6", OrderOf(0, 5));
+	Check("the wardrobe understands it", OrderOf(Find("Jorge"), 808) == "Skeleton=A,BodyType=OverWeight,OutfitIndex=8,OutfitMaterialIndex=8" && OrderOf(Find("Grace"), 606) == "Skeleton=B,BodyType=UnderWeight,OutfitIndex=6,OutfitMaterialIndex=6", OrderOf(0, 503) + (OrderOf(0, 503) == "Skeleton=A,BodyType=NormalWeight,OutfitIndex=5,OutfitMaterialIndex=3" ? "" : " WRONG"));
 
 	// jobs
 	const std::vector<bool> All(size_t(NumMembers), true), None(size_t(NumMembers), false);

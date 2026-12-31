@@ -14,7 +14,10 @@
 // they were made for another skeleton (City Sample's MetaHumans are not Lyra's mannequin): played by bone name, they twist the arms.
 #include "SunsetCityDirector.h"
 #include "SunsetCityBodyAnim.h"
+#include "SunsetCityCast.h"
 #include "SunsetCityGunModel.h"
+#include "SunsetCityPeople.h"
+#include "SunsetCitySteps.h"
 
 #include "Animation/AnimInstance.h"
 #include "Animation/AnimSequenceBase.h"
@@ -28,6 +31,7 @@
 #include "HAL/FileManager.h"
 #include "Misc/FileHelper.h"
 #include "Misc/Paths.h"
+#include "UObject/UnrealType.h"
 
 void ASunsetCityDirector::LoadMoves()
 {
@@ -110,6 +114,8 @@ USunsetBodyAnim* ASunsetCityDirector::StartBody()
 	USkeletalMeshComponent* M = C ? C->GetMesh() : nullptr;
 	if (!M || !MoveBook.IsValid() || !bOnFoot || bOtherPawn || ArmedPause > 0.f || ArmedAnim()) return nullptr;
 	USkeletalMesh* Mesh = M->GetSkeletalMeshAsset();
+	const TSharedPtr<const FSunsetWay> Own = OwnWay();
+	if (Own.IsValid() && M->GetAnimInstance() && M->GetAnimInstance()->IsAnyMontagePlaying()) return nullptr;          // (getting out of a car: when that is over)
 	const TSharedPtr<const SunsetMoves::FRig> Fitted = MoveBook->RigFor(Mesh);
 	if (!Fitted.IsValid())
 	{
@@ -122,6 +128,21 @@ USunsetBodyAnim* ASunsetCityDirector::StartBody()
 	}
 	TSubclassOf<UAnimInstance> Orig = M->GetAnimClass();
 	if (!Orig || !M->GetAnimInstance() || Orig == USunsetBodyAnim::StaticClass()) return nullptr;          // (animated some other way: left alone)
+
+	if (Own.IsValid())
+	{
+		// (his own recordings: nothing of City Sample's under it)
+		M->SetAnimInstanceClass(USunsetBodyAnim::StaticClass());
+		USunsetBodyAnim* Mine = Cast<USunsetBodyAnim>(M->GetAnimInstance());
+		if (!Mine) { M->SetAnimInstanceClass(Orig); return nullptr; }
+		Mine->Rig = Fitted;
+		Mine->Way = Own;
+		BodyChar = C;
+		BodyDriver.Reset();
+		BodyOrigClass = Orig;
+		UE_LOG(LogTemp, Log, TEXT("Sunset City: body animation on (%s's own steps)."), *Own->Name);
+		return Mine;
+	}
 
 	USkeletalMeshComponent* D = NewObject<USkeletalMeshComponent>(C);
 	D->SetSkeletalMeshAsset(Mesh);
@@ -167,10 +188,85 @@ void ASunsetCityDirector::EndBody()
 		if (APlayerController* PC = GetWorld() ? GetWorld()->GetFirstPlayerController() : nullptr) PC->SetIgnoreMoveInput(false);
 	}
 	if (C) FaceCamera(C, false);
+	OwnPace(C, nullptr, 85.0, 0.f);
 	USkeletalMeshComponent* M = C ? C->GetMesh() : nullptr;
 	if (M && D) M->RemoveTickPrerequisiteComponent(D);
 	if (M && Cast<USunsetBodyAnim>(M->GetAnimInstance()) && BodyOrigClass) M->SetAnimInstanceClass(BodyOrigClass);
 	if (D) D->DestroyComponent();
+}
+
+// How the player stands, walks and runs: his own recordings, if they are on this computer (Tools/lyra_moves.py makes them from Epic's), and those of
+// whoever he is dressed up as.
+TSharedPtr<const FSunsetWay> ASunsetCityDirector::OwnWay() const
+{
+	if (!MoveBook.IsValid()) return TSharedPtr<const FSunsetWay>();
+	const TSharedPtr<const FSunsetWay> Theirs = IsValid(PlayerLook) && PlayerLook->Member > SunsetCast::Ace ? WayOfLook(PlayerLook) : TSharedPtr<const FSunsetWay>();
+	return Theirs.IsValid() ? Theirs : MoveBook->WayOf(TEXT("Ace"));
+}
+
+// He goes at the paces he was recorded at: a walk; a run, and after a moment of it flat out; no faster off the mark, round a corner or to a stop than a
+// person. No Way: City Sample's own numbers back.
+void ASunsetCityDirector::OwnPace(ACharacter* C, const FSunsetWay* Way, double Leg, float Dt)
+{
+	UCharacterMovementComponent* CM = C ? C->GetCharacterMovement() : nullptr;
+	if (!CM || (!Way && !Paces.bHeld)) { if (!CM) Paces.bHeld = false; return; }
+	FFloatProperty* const Walks = FindFProperty<FFloatProperty>(C->GetClass(), TEXT("DefaultWalkSpeed"));
+	FFloatProperty* const Runs = FindFProperty<FFloatProperty>(C->GetClass(), TEXT("DefaultSprintSpeed"));
+	const FBoolProperty* const Is = FindFProperty<FBoolProperty>(C->GetClass(), TEXT("bIsSprinting"));
+	if (!Way)
+	{
+		Paces.bHeld = false;
+		if (Walks) Walks->SetPropertyValue_InContainer(C, Paces.Walk);
+		if (Runs) Runs->SetPropertyValue_InContainer(C, Paces.Sprint);
+		CM->MaxWalkSpeed = Is && Is->GetPropertyValue_InContainer(C) ? Paces.Sprint : Paces.Walk;
+		CM->MaxAcceleration = Paces.Speeds;
+		CM->GroundFriction = Paces.Grip;
+		CM->BrakingFriction = Paces.BrakeGrip;
+		CM->BrakingDecelerationWalking = Paces.Brakes;
+		CM->bUseSeparateBrakingFriction = Paces.bOwnGrip;
+		CM->RotationRate = Paces.Turns;
+		CM->bOrientRotationToMovement = Paces.bOrient;
+		CM->bUseControllerDesiredRotation = Paces.bDesired;
+		C->bUseControllerRotationYaw = Paces.bYaw;
+		return;
+	}
+	if (!Paces.bHeld)
+	{
+		Paces.bHeld = true;
+		Paces.Walk = Walks ? Walks->GetPropertyValue_InContainer(C) : CM->MaxWalkSpeed;
+		Paces.Sprint = Runs ? Runs->GetPropertyValue_InContainer(C) : CM->MaxWalkSpeed;
+		Paces.Speeds = CM->MaxAcceleration;
+		Paces.Grip = CM->GroundFriction;
+		Paces.BrakeGrip = CM->BrakingFriction;
+		Paces.Brakes = CM->BrakingDecelerationWalking;
+		Paces.bOwnGrip = CM->bUseSeparateBrakingFriction;
+		Paces.Turns = CM->RotationRate;
+		Paces.bOrient = CM->bOrientRotationToMovement;
+		Paces.bDesired = CM->bUseControllerDesiredRotation;
+		Paces.bYaw = C->bUseControllerRotationYaw;
+		if (!bToldPaces)
+		{
+			bToldPaces = true;
+			UE_LOG(LogTemp, Log, TEXT("Sunset City: City Sample walks at %.0f, runs at %.0f (now %.0f), speeds up by %.0f, brakes by %.0f, grip %.1f, braking grip %.1f x %.1f, turns at %.0f, turned by its way %d, by the camera %d."),
+				Paces.Walk, Paces.Sprint, CM->MaxWalkSpeed, Paces.Speeds, Paces.Brakes, Paces.Grip, Paces.BrakeGrip, CM->BrakingFrictionFactor, float(Paces.Turns.Yaw), Paces.bOrient ? 1 : 0,
+				Paces.bDesired ? 1 : 0);
+		}
+	}
+	const float Walk = float(Way->Walk * Leg), Run = float((Way->Run > 0.0 ? Way->Run : Way->Walk * 2.2) * Leg), Fast = float(CM->Velocity.Size2D());
+	const float Sprint = Way->Sprint > 0.0 ? float(Way->Sprint * Leg) : Run * 1.25f;
+	const bool bRuns = Is && Is->GetPropertyValue_InContainer(C), bGun = Weapon >= 1 && Weapon <= 4, bAim = bAiming || AimLinger > 0.f;
+	RanFor = bRuns && !bGun && !bAim && !Hostage.IsValid() && Fast > Run * (RanFor > 1.2f ? 0.6f : 0.85f) ? RanFor + Dt : 0.f;
+	const float Goes = bRuns ? (bAim ? Run * 0.75f : RanFor > 1.2f ? Sprint : Run) : bAim ? Walk * 1.15f : Walk;
+	if (Walks) Walks->SetPropertyValue_InContainer(C, bRuns ? Walk : Goes);
+	if (Runs) Runs->SetPropertyValue_InContainer(C, bRuns ? Goes : Run);
+	SunsetSteps::Weigh(CM, *Way, Leg, Goes);
+	CM->RotationRate = FRotator(0.f, 540.f, 0.f);
+	if (!bBodyFacing)
+	{
+		CM->bOrientRotationToMovement = true;
+		CM->bUseControllerDesiredRotation = false;
+		C->bUseControllerRotationYaw = false;
+	}
 }
 
 // While aiming, the character turns to where the camera looks (as it walks, it keeps facing there).
@@ -281,7 +377,8 @@ void ASunsetCityDirector::UpdateBody(float Dt)
 	const UCharacterMovementComponent* Moving = C->GetCharacterMovement();
 	const FVector Going = C->GetVelocity();
 	const float Fast = float(Going.Size2D());
-	const TSharedPtr<const SunsetMoves::FMove> Flat = MoveBook->Find(TEXT("Run_Sprint"));
+	const TSharedPtr<const FSunsetWay> Own = OwnWay();
+	const TSharedPtr<const SunsetMoves::FMove> Flat = Own.IsValid() ? TSharedPtr<const SunsetMoves::FMove>() : MoveBook->Find(TEXT("Run_Sprint"));
 	const bool bSprint = Flat.IsValid() && !bAim && !bDucking && !Hostage.IsValid() && Moving && Moving->IsMovingOnGround()
 		&& Fast > (A && A->bSprinting && A->Sprint == Flat ? 400.f : 460.f) && FVector::DotProduct(Going.GetSafeNormal2D(), C->GetActorForwardVector()) > 0.6;
 
@@ -313,8 +410,8 @@ void ASunsetCityDirector::UpdateBody(float Dt)
 			const TSharedPtr<const SunsetMoves::FMove> Walk = Named(TEXT("Walk") + Quarter), Jog = Named(TEXT("Jog") + Quarter);
 			const TSharedPtr<const SunsetMoves::FRig> Fitted = A ? A->Rig : TSharedPtr<const SunsetMoves::FRig>();
 			const float Leg = Fitted.IsValid() ? float(Fitted->LegLength) : 85.f;
-			const auto Own = [Leg](const TSharedPtr<const SunsetMoves::FMove>& M) { return M.IsValid() && M->Length() > 0.0 ? float(M->Stride / M->Length()) * Leg : 0.f; };
-			const float WalkSpeed = Own(Walk), JogSpeed = Own(Jog);
+			const auto Natural = [Leg](const TSharedPtr<const SunsetMoves::FMove>& M) { return M.IsValid() && M->Length() > 0.0 ? float(M->Stride / M->Length()) * Leg : 0.f; };
+			const float WalkSpeed = Natural(Walk), JogSpeed = Natural(Jog);
 			Gait = Walk.IsValid() ? Walk : Jog;
 			if (Walk.IsValid() && Jog.IsValid() && JogSpeed > WalkSpeed + 10.f && Fast > WalkSpeed)
 			{
@@ -334,8 +431,17 @@ void ASunsetCityDirector::UpdateBody(float Dt)
 	const TSharedPtr<const SunsetMoves::FMove> RunAimed = MoveBook->Find(TEXT("Run_Shoot")), WalkAimed = MoveBook->Find(TEXT("Walk_Shoot"));
 	const bool bAimGoing = !Gait.IsValid() && bAim && bGun && RunAimed.IsValid() && WalkAimed.IsValid() && !bDucking
 		&& Moving && Moving->IsMovingOnGround() && Fast > (A && A->bSprinting ? 50.f : 80.f);
-	if (!A && (bShow || bSprint || Gait.IsValid())) A = StartBody();
+	if (!A && (Own.IsValid() || bShow || bSprint || Gait.IsValid())) A = StartBody();
 	if (!A) return;
+	const bool bOwn = Own.IsValid() && !BodyDriver.IsValid();
+	if (bOwn)
+	{
+		A->Way = Own;
+		if (!A->bOneOff) OwnPace(C, Own.Get(), A->Rig.IsValid() ? A->Rig->LegLength : 85.0, Dt);
+		// the head goes a little to where the camera looks
+		A->bGlances = !bAim && !bDucking && !Hostage.IsValid();
+		A->LooksAt = A->bLooks ? A->LooksAt : CamLoc + CamRot.Vector() * 1500.0;
+	}
 	const bool bAimRun = bAimGoing && Fast > (A->Sprint == RunAimed ? 180.f : 215.f);
 	if (bSprint) A->Sprint = Flat;
 	else if (Gait.IsValid()) A->Sprint = Gait;
@@ -369,7 +475,7 @@ void ASunsetCityDirector::UpdateBody(float Dt)
 		if (APlayerController* PC = GetWorld()->GetFirstPlayerController()) PC->SetIgnoreMoveInput(false);
 	}
 	// nothing held and nothing playing: City Sample's own animation back
-	if (!bShow && !A->bSprinting && !A->IsBusy() && !PlayerDown()) EndBody();
+	if (!bOwn && !bShow && !A->bSprinting && !A->IsBusy() && !PlayerDown()) EndBody();
 }
 
 // Where this character's right hand holds a weapon built from shapes (its barrel along x, its top along z, the middle of its grip at its origin),

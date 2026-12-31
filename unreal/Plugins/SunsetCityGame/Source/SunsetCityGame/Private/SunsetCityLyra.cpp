@@ -273,7 +273,8 @@ USunsetArmedAnim* ASunsetCityDirector::ArmedAnim() const
 void ASunsetCityDirector::UpdateArmed()
 {
 	APlayerController* PC = GetWorld()->GetFirstPlayerController();
-	if (PC && (PC->WasInputKeyJustPressed(EKeys::C) || PC->WasInputKeyJustPressed(EKeys::Gamepad_FaceButton_Top))) ArmedPause = 2.5f;
+	// (with the player's own steps, City Sample's getting into a car goes on over them: SunsetCityBodyAnim.cpp)
+	if (PC && !OwnWay().IsValid() && (PC->WasInputKeyJustPressed(EKeys::C) || PC->WasInputKeyJustPressed(EKeys::Gamepad_FaceButton_Top))) ArmedPause = 2.5f;
 
 	ACharacter* C = Cast<ACharacter>(PlayerPawn.Get());
 	USkeletalMeshComponent* M = C ? C->GetMesh() : nullptr;

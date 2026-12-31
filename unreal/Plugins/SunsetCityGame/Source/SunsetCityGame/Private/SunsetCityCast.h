@@ -24,54 +24,55 @@ namespace SunsetCast
 		char Build;                // n, o or u: normal, over- or underweight
 		EJob Job;                  // what they are, and what else they can be if need be
 		unsigned Also;
-		int Work;                  // City Sample's outfit for their job (each in the colours that have the same number), and for when they are off
+		int Work;                  // what they wear for their job, and when they are off: City Sample's outfit times a hundred, and which of its colours
 		int Off[3];
 	};
 
 	inline constexpr unsigned Bit(EJob J) { return 1u << unsigned(J); }
 
-	// (men: 0 grey suit and tie, 1 shirt and tie, 3 dark roll neck, 4 blazer over a T-shirt, 5 grey jumper and jeans, 6 grey suit without a tie, 7 grey
-	// blazer and jeans, 8 dark shirt, 9 pale shirt, 10 blue jumper and jeans. women: 0 dark suit, 1 blazer and jeans, 2 shirt and grey trousers, 3 navy suit
-	// and roll neck, 4 black roll neck and jeans, 5 dark top and jeans, 6 grey suit, 7 short jacket and brown trousers)
+	// (men: 0 grey suit and tie, 101 shirt and tie, 301 olive roll neck, 302 tan roll neck, 406 grey and 408 dark blazer over a T-shirt, 501 grey, 503 blue
+	// and 504 cream jumper with jeans, 606 grey suit without a tie, 707 grey blazer and jeans, 808 dark shirt, 909 pale shirt. women: 0 dark suit, 101 blazer
+	// and jeans, 202 shirt and grey trousers, 303 navy suit and roll neck, 404 black roll neck and jeans, 505 dark top and jeans, 606 grey suit, 707 short
+	// jacket and brown trousers. Seen in the game, in the street's own light; the others do not go together)
 	static const FMember Members[] = {
-		{ "Ace_M", "Ace", true, 'n', You, 0u, 5, { 5, 3, 7 } },
-		{ "Ace_F", "Sunita", false, 'n', Folk, Bit(Teller) | Bit(Shop), 1, { 4, 7, 1 } },
-		{ "Victor", "Victor, police officer", true, 'n', Police, 0u, 1, { 8, 5, 10 } },
-		{ "Etta", "Etta, police officer", false, 'n', Police, 0u, 2, { 5, 1, 7 } },
-		{ "Cameron", "Cameron, police officer", true, 'n', Police, 0u, 1, { 10, 9, 5 } },
-		{ "Vivian", "Vivian, police officer", false, 'n', Police, 0u, 2, { 1, 4, 5 } },
-		{ "Kelvin", "Kelvin, from the bank", true, 'u', Teller, Bit(Office), 1, { 9, 10, 5 } },
-		{ "Lorenzo", "Lorenzo, the bank's manager", true, 'n', Manager, Bit(Jeweller), 0, { 7, 4, 9 } },
-		{ "Grace", "Grace, the jeweller", false, 'u', Jeweller, Bit(Manager), 6, { 3, 1, 2 } },
-		{ "Mateo", "Mateo, from the shop", true, 'u', Shop, Bit(Liquor), 9, { 5, 10, 8 } },
-		{ "Dominic", "Dominic, the boxing coach", true, 'o', Coach, 0u, 5, { 10, 3, 8 } },
-		{ "Celeste", "Celeste, from the diner", false, 'n', Diner, Bit(Shop), 4, { 7, 5, 1 } },
-		{ "Jorge", "Jorge, from the liquor store", true, 'o', Liquor, Bit(Shop), 8, { 9, 5, 10 } },
-		{ "Tuya", "Tuya, from the office", false, 'u', Office, Bit(Teller), 2, { 3, 5, 1 } },
-		{ "Isaiah", "Isaiah, security guard", true, 'n', Guard, Bit(Police), 1, { 3, 8, 4 } },
-		{ "Walter", "Walter", true, 'n', Folk, Bit(Manager) | Bit(Office), 0, { 6, 9, 7 } },
-		{ "Orlando", "Orlando", true, 'n', Folk, Bit(Police) | Bit(Guard), 1, { 10, 8, 4 } },
-		{ "Asha", "Asha", false, 'n', Folk, Bit(Teller) | Bit(Office), 6, { 1, 5, 7 } },
-		{ "Omari", "Omari", true, 'n', Folk, Bit(Police) | Bit(Office), 1, { 4, 7, 3 } },
-		{ "Zuri", "Zuri", false, 'u', Folk, Bit(Shop) | Bit(Diner), 5, { 7, 4, 1 } },
-		{ "Aera", "Aera", false, 'u', Folk, Bit(Diner) | Bit(Jeweller), 4, { 5, 1, 3 } },
-		{ "Bruce", "Bruce", true, 'o', Folk, Bit(Coach) | Bit(Guard), 3, { 3, 10, 8 } },
-		{ "Ada", "Ada", false, 'n', Folk, Bit(Teller) | Bit(Shop), 2, { 1, 7, 4 } },
-		{ "Bo", "Bo", true, 'o', Folk, Bit(Diner) | Bit(Liquor), 8, { 10, 5, 9 } },
-		{ "Jelena", "Jelena", false, 'u', Folk, Bit(Shop), 5, { 5, 7, 4 } },
-		{ "Mikel", "Mikel", true, 'u', Folk, Bit(Shop) | Bit(Liquor), 10, { 8, 5, 4 } },
-		{ "Aoi", "Aoi", true, 'n', Folk, Bit(Jeweller) | Bit(Office), 6, { 7, 3, 9 } },
-		{ "Lani", "Lani", false, 'o', Folk, Bit(Teller), 6, { 2, 1, 3 } },
-		{ "Sook-ja", "Sook-ja", false, 'u', Folk, 0u, 3, { 3, 6, 2 } },
+		{ "Ace_M", "Ace", true, 'n', You, 0u, 503, { 503, 302, 707 } },
+		{ "Ace_F", "Sunita", false, 'n', Folk, Bit(Teller) | Bit(Shop), 101, { 404, 707, 101 } },
+		{ "Victor", "Victor, police officer", true, 'n', Police, 0u, 101, { 808, 503, 909 } },
+		{ "Etta", "Etta, police officer", false, 'n', Police, 0u, 202, { 505, 101, 707 } },
+		{ "Cameron", "Cameron, police officer", true, 'n', Police, 0u, 101, { 302, 909, 501 } },
+		{ "Vivian", "Vivian, police officer", false, 'n', Police, 0u, 202, { 101, 404, 505 } },
+		{ "Kelvin", "Kelvin, from the bank", true, 'u', Teller, Bit(Office), 101, { 909, 503, 302 } },
+		{ "Lorenzo", "Lorenzo, the bank's manager", true, 'n', Manager, Bit(Jeweller), 0, { 707, 408, 909 } },
+		{ "Grace", "Grace, the jeweller", false, 'u', Jeweller, Bit(Manager), 606, { 303, 101, 202 } },
+		{ "Mateo", "Mateo, from the shop", true, 'u', Shop, Bit(Liquor), 909, { 503, 302, 808 } },
+		{ "Dominic", "Dominic, the boxing coach", true, 'o', Coach, 0u, 501, { 301, 808, 504 } },
+		{ "Celeste", "Celeste, from the diner", false, 'n', Diner, Bit(Shop), 404, { 707, 505, 101 } },
+		{ "Jorge", "Jorge, from the liquor store", true, 'o', Liquor, Bit(Shop), 808, { 909, 501, 302 } },
+		{ "Tuya", "Tuya, from the office", false, 'u', Office, Bit(Teller), 202, { 303, 505, 101 } },
+		{ "Isaiah", "Isaiah, security guard", true, 'n', Guard, Bit(Police), 101, { 301, 808, 408 } },
+		{ "Walter", "Walter", true, 'n', Folk, Bit(Manager) | Bit(Office), 0, { 606, 909, 707 } },
+		{ "Orlando", "Orlando", true, 'n', Folk, Bit(Police) | Bit(Guard), 101, { 504, 808, 406 } },
+		{ "Asha", "Asha", false, 'n', Folk, Bit(Teller) | Bit(Office), 606, { 101, 505, 707 } },
+		{ "Omari", "Omari", true, 'n', Folk, Bit(Police) | Bit(Office), 101, { 408, 707, 302 } },
+		{ "Zuri", "Zuri", false, 'u', Folk, Bit(Shop) | Bit(Diner), 505, { 707, 404, 101 } },
+		{ "Aera", "Aera", false, 'u', Folk, Bit(Diner) | Bit(Jeweller), 404, { 505, 101, 303 } },
+		{ "Bruce", "Bruce", true, 'o', Folk, Bit(Coach) | Bit(Guard), 301, { 302, 503, 808 } },
+		{ "Ada", "Ada", false, 'n', Folk, Bit(Teller) | Bit(Shop), 202, { 101, 707, 404 } },
+		{ "Bo", "Bo", true, 'o', Folk, Bit(Diner) | Bit(Liquor), 808, { 501, 504, 909 } },
+		{ "Jelena", "Jelena", false, 'u', Folk, Bit(Shop), 505, { 505, 707, 404 } },
+		{ "Mikel", "Mikel", true, 'u', Folk, Bit(Shop) | Bit(Liquor), 503, { 808, 504, 406 } },
+		{ "Aoi", "Aoi", true, 'n', Folk, Bit(Jeweller) | Bit(Office), 606, { 707, 301, 909 } },
+		{ "Lani", "Lani", false, 'o', Folk, Bit(Teller), 606, { 202, 101, 303 } },
+		{ "Sook-ja", "Sook-ja", false, 'u', Folk, 0u, 303, { 303, 606, 202 } },
 	};
 	static const int NumMembers = int(sizeof(Members) / sizeof(Members[0]));
 
 	// You are Ace, and only Ace. What he has in his wardrobe (the first is what he starts in).
-	struct FClothes { int Outfit; const char* Called; };
+	struct FClothes { int Worn; const char* Called; };
 	static const FClothes AceWears[] = {
-		{ 5, "Grey jumper and jeans" }, { 3, "Dark roll neck and black jeans" }, { 4, "Dark blazer over a white T-shirt" }, { 7, "Grey blazer, open shirt, black jeans" },
-		{ 8, "Navy shirt and black jeans" }, { 9, "Pale shirt and black jeans" }, { 10, "Blue jumper and blue jeans" }, { 6, "Grey suit, open shirt" }, { 0, "Grey suit and tie" },
-		{ 1, "Dark shirt and tie" },
+		{ 503, "Blue jumper and dark jeans" }, { 501, "Grey jumper and black jeans" }, { 504, "Cream jumper and black jeans" }, { 302, "Tan roll neck and dark jeans" },
+		{ 301, "Olive roll neck and black jeans" }, { 408, "Dark blazer over a white T-shirt" }, { 406, "Grey blazer over a white T-shirt" }, { 707, "Grey blazer, open shirt, black jeans" },
+		{ 808, "Navy shirt and black jeans" }, { 909, "Pale shirt and black jeans" }, { 606, "Grey suit, open shirt" }, { 0, "Grey suit and tie" }, { 101, "Dark shirt and tie" },
 	};
 	static const int NumClothes = int(sizeof(AceWears) / sizeof(AceWears[0]));
 	static const int Ace = 0;          // (the first of Members)
@@ -90,23 +91,23 @@ namespace SunsetCast
 	// (police and guards wear a uniform: a shirt with a tie, or a shirt, in one colour)
 	inline bool Uniformed(EJob Job) { return Job == Police || Job == Guard; }
 
-	// Which of City Sample's outfits they have on for a job: their work clothes, or what they wear when off (Which: the first, the second... again
-	// from the beginning after the last).
+	// What they have on for a job (City Sample's outfit times a hundred, and which of its colours): their work clothes, or what they wear when off (Which:
+	// the first, the second... again from the beginning after the last).
 	inline int OutfitOf(int Member, EJob Job, int Which = 0)
 	{
 		const FMember& M = Members[Member];
-		if (Uniformed(Job)) return M.bMan ? 1 : 2;
-		if (Member == Ace) return AceWears[((Which % NumClothes) + NumClothes) % NumClothes].Outfit;
+		if (Uniformed(Job)) return M.bMan ? 101 : 202;
+		if (Member == Ace) return AceWears[((Which % NumClothes) + NumClothes) % NumClothes].Worn;
 		if (Job == Folk) return M.Off[((Which % 3) + 3) % 3];
 		return M.Work;
 	}
 
 	// ... in the wardrobe's own words.
-	inline std::string OrderOf(int Member, int Outfit)
+	inline std::string OrderOf(int Member, int Worn)
 	{
 		const FMember& M = Members[Member];
-		const std::string N = std::to_string(Outfit);
-		return std::string("Skeleton=") + (M.bMan ? "A" : "B") + ",BodyType=" + (M.Build == 'o' ? "OverWeight" : M.Build == 'u' ? "UnderWeight" : "NormalWeight") + ",OutfitIndex=" + N + ",OutfitMaterialIndex=" + N;
+		return std::string("Skeleton=") + (M.bMan ? "A" : "B") + ",BodyType=" + (M.Build == 'o' ? "OverWeight" : M.Build == 'u' ? "UnderWeight" : "NormalWeight") + ",OutfitIndex=" + std::to_string(Worn / 100)
+			+ ",OutfitMaterialIndex=" + std::to_string(Worn % 100);
 	}
 
 	// (from 0 to 1, the same for the same two numbers)

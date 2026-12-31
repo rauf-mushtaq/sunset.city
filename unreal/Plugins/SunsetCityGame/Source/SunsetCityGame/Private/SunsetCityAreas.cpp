@@ -848,7 +848,7 @@ void ASunsetCityDirector::UpdateTowners(float Dt)
 		if (T.Stuck > 1.5f) { T.Stuck = 0.f; T.Aside = 1.2f; T.AsideWay = FMath::RandBool() ? 1.f : -1.f; }
 		if (T.Aside > 0.f) { T.Aside -= Dt; Dir = (Dir * 0.2f + Rt * T.AsideWay).GetSafeNormal(); }
 		else if (T.Turn != 0.f) Dir = (Dir + Rt * T.Turn).GetSafeNormal();
-		CM->MaxWalkSpeed = Speed;
+		CM->MaxWalkSpeed = PaceOf(B, Speed);
 		B->AddMovementInput(Dir, 1.f);
 	}
 }

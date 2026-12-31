@@ -202,6 +202,7 @@ namespace SunsetMoves
 		FVec Collar[2];
 		FFingers Fingers[2];        // (left, right)
 		FLeft Left;                 // (a reload) where the left hand is on the gun just now
+		double HipsX = 0.0, HipsY = 0.0;          // (someone's own steps) how far the hips are ahead and to the right of where the body is, in leg lengths
 		bool bLow = false;          // it lies, kneels or leans on its hands: Lift is how high the lowest of the whole body is, not of the feet
 	};
 
@@ -223,6 +224,8 @@ namespace SunsetMoves
 		std::vector<double> Travel;       // (a roll) how far forward the body has gone at each frame, as a share of the leg's length
 		std::vector<double> Path;         // (a fall, getting up, a step with a punch) where the hips have gone since the first frame: forward, right, forward,
 		                                  // right..., as shares of the leg's length. The game takes the whole person along; its frames are bLow
+		std::vector<double> Root;         // (someone's own steps: SunsetCityGait.h) where the body has got to at each frame since the first, and how far it has
+		                                  // turned: forward, right (leg lengths), to the right (radians), forward...
 		std::vector<FFrame> Frames;
 		double Length() const { return Frames.size() > 1 ? double(Frames.size() - 1) / Fps : 0.0; }
 	};
@@ -267,6 +270,7 @@ namespace SunsetMoves
 		size_t Pos = 0;
 		int Expect = -1, Line = 0;
 		bool bAimSaid = false;
+		std::vector<double> Hips;
 		while (Pos < Text.size())
 		{
 			size_t End = Text.find('\n', Pos);
@@ -286,9 +290,9 @@ namespace SunsetMoves
 			else if (Key == "loop") Out.bLoop = std::atoi(Rest.c_str()) != 0;
 			else if (Key == "stride") Out.Stride = std::fmax(0.0, std::atof(Rest.c_str()));
 			else if (Key == "rounds") Out.Rounds = std::max(1, std::atoi(Rest.c_str()));
-			else if (Key == "travel" || Key == "blows" || Key == "path")
+			else if (Key == "travel" || Key == "blows" || Key == "path" || Key == "root" || Key == "hips")
 			{
-				std::vector<double>& Into = Key == "blows" ? Out.Blows : Key == "path" ? Out.Path : Out.Travel;
+				std::vector<double>& Into = Key == "blows" ? Out.Blows : Key == "path" ? Out.Path : Key == "root" ? Out.Root : Key == "hips" ? Hips : Out.Travel;
 				const char* C = Rest.c_str();
 				for (char* Next = nullptr; ; C = Next)
 				{
@@ -368,6 +372,12 @@ namespace SunsetMoves
 			}
 			for (FFrame& F : Out.Frames) F.bLow = true;
 		}
+		if ((!Out.Root.empty() && Out.Root.size() != Out.Frames.size() * 3) || (!Hips.empty() && Hips.size() != Out.Frames.size() * 2))
+		{
+			Why = "its root and hips have " + std::to_string(Out.Root.size()) + " and " + std::to_string(Hips.size()) + " numbers for " + std::to_string(Out.Frames.size()) + " frames";
+			return false;
+		}
+		for (size_t K = 0; K * 2 + 1 < Hips.size(); ++K) { Out.Frames[K].HipsX = Hips[K * 2]; Out.Frames[K].HipsY = Hips[K * 2 + 1]; }
 		if (!bAimSaid) Out.Aim = Out.Mode == EMode::Hold ? 1.0 : 0.0;          // (a hold aims, unless it says otherwise)
 		return true;
 	}
@@ -397,6 +407,8 @@ namespace SunsetMoves
 	{
 		FFrame O;
 		O.Lift = F0.Lift + (F1.Lift - F0.Lift) * A;
+		O.HipsX = F0.HipsX + (F1.HipsX - F0.HipsX) * A;
+		O.HipsY = F0.HipsY + (F1.HipsY - F0.HipsY) * A;
 		for (int P = 0; P < NumParts; ++P)
 		{
 			O.First[P] = Unit(F0.First[P] * (1.0 - A) + F1.First[P] * A, F0.First[P]);
@@ -818,7 +830,7 @@ namespace SunsetMoves
 		// on the floor with it: the feet (the lowest of the ankles and balls of the feet, against where they are in the reference pose), or whatever it lies on
 		const double Lowest = LowestOf(Rig, Pose, !F.bLow);
 		const double Want = F.Lift * Rig.LegLength;
-		Pose.MoveBone(Rig, Rig.Bone[Pelvis], Rig.Up * (Want - Lowest));
+		Pose.MoveBone(Rig, Rig.Bone[Pelvis], Rig.Up * (Want - Lowest) + Rig.Fwd * (F.HipsX * Rig.LegLength) + Rig.Right * (F.HipsY * Rig.LegLength));
 	}
 
 	// A move put on over the pose as it is, whatever that is (a shot's kick, a flinch: Added, Torso): each part turned as far as the move has turned it

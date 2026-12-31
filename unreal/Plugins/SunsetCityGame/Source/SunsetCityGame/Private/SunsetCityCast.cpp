@@ -3,7 +3,8 @@
 //
 // They are made ready one after another in the background as the game starts (UpdateCast calls UpdateMade): first loaded, then their clothes made up on
 // someone of City Sample's out of sight, then the two put together (SunsetCityPeople.cpp: MadePerson, BeginCast, Dressed). The one you play is loaded
-// before the game shows. Whoever is needed sooner comes first. On a PC without them nothing changes: everybody is one of City Sample's.
+// before the game shows. Whoever is needed sooner comes first; only so many are held at once (sc.MadeMost), and the one not needed for longest makes room
+// for the next. On a PC without them nothing changes: everybody is one of City Sample's.
 #include "SunsetCityCast.h"
 #include "SunsetCityDirector.h"
 #include "SunsetCityPeople.h"
@@ -13,14 +14,20 @@
 #include "Engine/SkeletalMesh.h"
 #include "Engine/StreamableManager.h"
 #include "Engine/World.h"
+#include "EngineUtils.h"
 #include "GameFramework/Character.h"
 #include "HAL/IConsoleManager.h"
+#include "HAL/PlatformMemory.h"
+#include "HAL/PlatformTime.h"
 #include "Misc/FileHelper.h"
 #include "Misc/PackageName.h"
 #include "Misc/Paths.h"
 
 static TAutoConsoleVariable<int32> CVarScMade(TEXT("sc.Made"), 1,
 	TEXT("The game's own people (Epic's MetaHumans) as you, the police, the clerks and the customers (1), or everybody from City Sample's crowd (0)."));
+
+static TAutoConsoleVariable<int32> CVarScMadeMost(TEXT("sc.MadeMost"), 0,
+	TEXT("How many of the game's own people are held ready at once (0: by how much memory this computer has)."));
 
 namespace SunsetCastGame
 {
@@ -29,10 +36,18 @@ namespace SunsetCastGame
 	const FLinearColor ShoeBlack(0.0060f, 0.0060f, 0.0065f, 1.f);
 
 	// Someone dressed for something, as one number.
-	static int32 KeyOf(int32 Member, int32 Outfit, bool bUniform) { return Member * 64 + Outfit + (bUniform ? 32 : 0); }
-	static int32 MemberOf(int32 Key) { return Key / 64; }
-	static int32 OutfitIn(int32 Key) { return Key % 32; }
-	static bool InUniform(int32 Key) { return (Key % 64) >= 32; }
+	static int32 KeyOf(int32 Member, int32 Outfit, bool bUniform) { return Member * 10000 + Outfit + (bUniform ? 5000 : 0); }
+	static int32 MemberOf(int32 Key) { return Key / 10000; }
+	static int32 OutfitIn(int32 Key) { return Key % 5000; }
+	static bool InUniform(int32 Key) { return (Key % 10000) >= 5000; }
+
+	// How many of them are held ready at once: each takes some hundreds of megabytes.
+	static int32 Holds()
+	{
+		if (CVarScMadeMost.GetValueOnGameThread() > 0) return CVarScMadeMost.GetValueOnGameThread();
+		const uint32 Gb = FPlatformMemory::GetConstants().TotalPhysicalGB;
+		return Gb <= 24u ? 8 : Gb <= 40u ? 14 : SunsetCast::NumMembers;
+	}
 
 	static FString NameOf(int32 Member) { return FString(UTF8_TO_TCHAR(SunsetCast::Members[Member].Name)); }
 	static FString PackageOf(int32 Member) { return TEXT("/Game/MetaHumans/") + NameOf(Member) + TEXT("/BP_") + NameOf(Member); }
@@ -61,10 +76,11 @@ void ASunsetCityDirector::FindMade()
 		MadeHere.Add(bHere);
 		Many += bHere ? 1 : 0;
 	}
+	// (the first ones now; who else is needed is asked for, and comes)
 	if (Many > 0) for (const int i : SunsetCast::Order())
 	{
 		int32 Which = 0;
-		if (MadeHere[i]) MadeQueue.Add(SunsetCastGame::ClothesOf(i, Which));
+		if (MadeHere[i] && MadeQueue.Num() < SunsetCastGame::Holds() - 1) MadeQueue.Add(SunsetCastGame::ClothesOf(i, Which));
 	}
 	UE_LOG(LogTemp, Log, TEXT("Sunset City: %d of the game's own %d people are here%s"), Many, SunsetCast::NumMembers, Many == 0 ? TEXT(" (everybody comes from City Sample's crowd)") : TEXT(""));
 }
@@ -83,6 +99,7 @@ USunsetLook* ASunsetCityDirector::MadeLook(int32 Member, int32 Outfit, bool bUni
 	FindMade();
 	if (!MadeHere.IsValidIndex(Member) || !MadeHere[Member]) return nullptr;
 	const int32 Key = SunsetCastGame::KeyOf(Member, Outfit, bUniform);
+	MadeUsed.Add(Member, FPlatformTime::Seconds());
 	if (const TObjectPtr<USunsetLook>* Had = MadeLooks.Find(Key)) return Had->Get();
 	if (!bNow)
 	{
@@ -131,6 +148,37 @@ USunsetLook* ASunsetCityDirector::KeepMade(int32 Key, USunsetLook* Clothes)
 	return Look;
 }
 
+// Somebody else is coming: when enough of them are held, the one nobody has asked for longest is let go (not you, nor anyone who is about).
+void ASunsetCityDirector::MakeRoom(int32 For)
+{
+	TArray<int32> Held;
+	for (int32 i = 0; i < SunsetCast::NumMembers; ++i)
+	{
+		const TObjectPtr<USunsetLook>* P = MadePeople.Find(SunsetCastGame::NameOf(i));
+		if (P && P->Get()) Held.Add(i);
+	}
+	if (Held.Num() < SunsetCastGame::Holds() || !GetWorld()) return;
+	TSet<int32> Out;
+	Out.Add(SunsetCast::Ace);
+	Out.Add(For);
+	for (TActorIterator<ACharacter> It(GetWorld()); It; ++It) Out.Add(WhoIs(*It));
+	if (PlayerLook) Out.Add(PlayerLook->Member);
+	int32 Goes = -1;
+	double Oldest = TNumericLimits<double>::Max();
+	for (const int32 i : Held)
+	{
+		const double* Used = MadeUsed.Find(i);
+		if (Out.Contains(i) || (Used ? *Used : 0.0) >= Oldest) continue;
+		Oldest = Used ? *Used : 0.0;
+		Goes = i;
+	}
+	if (Goes < 0) return;
+	MadePeople.Remove(SunsetCastGame::NameOf(Goes));
+	for (auto It = MadeLooks.CreateIterator(); It; ++It) if (SunsetCastGame::MemberOf(It.Key()) == Goes) It.RemoveCurrent();
+	MadeQueue.RemoveAll([Goes](int32 Key) { return SunsetCastGame::MemberOf(Key) == Goes; });
+	UE_LOG(LogTemp, Log, TEXT("Sunset City: %s is let go (%d are held)"), *SunsetCastGame::NameOf(Goes), Held.Num() - 1);
+}
+
 // The next one of them made ready. True as long as there is somebody to see to.
 bool ASunsetCityDirector::UpdateMade(float Real)
 {
@@ -153,6 +201,7 @@ bool ASunsetCityDirector::UpdateMade(float Real)
 	const TObjectPtr<USunsetLook>* Person = MadePeople.Find(SunsetCastGame::NameOf(Member));
 	if (!Person)
 	{
+		MakeRoom(Member);
 		MadeWaits = 0.f;
 		MadeLoading = Member;
 		MadeLoad = UAssetManager::GetStreamableManager().RequestAsyncLoad(FSoftObjectPath(SunsetCastGame::ClassOf(Member)));

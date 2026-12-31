@@ -146,7 +146,7 @@ float ASunsetCityDirector::WalkOfficer(FSunsetOfficer& Off, const FVector& Targe
 	if (B->GetVelocity().Size2D() < 40.f) Off.StuckTime += Dt; else Off.StuckTime = FMath::Max(0.f, Off.StuckTime - Dt);
 	if (Off.StuckTime > 1.2f) { Off.StuckTime = 0.f; Off.Strafe = FMath::RandBool() ? 1.f : -1.f; Off.StrafeTime = 1.f; }
 	if (Off.StrafeTime > 0.f) Dir = (Dir * 0.3f + Rt * Off.Strafe).GetSafeNormal();
-	if (UCharacterMovementComponent* CM = B->GetCharacterMovement()) CM->MaxWalkSpeed = Speed;
+	if (UCharacterMovementComponent* CM = B->GetCharacterMovement()) CM->MaxWalkSpeed = PaceOf(B, Speed);
 	B->AddMovementInput(Dir, 1.f);
 	return D;
 }

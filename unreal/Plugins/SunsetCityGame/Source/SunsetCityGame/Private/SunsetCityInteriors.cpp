@@ -1429,7 +1429,7 @@ ACharacter* ASunsetCityDirector::PutInRoom(const FVector& Feet, float Yaw, USuns
 	if (!B) return nullptr;
 	if (USunsetPersonAnim* Anim = PersonAnim(B))
 	{
-		if (TSharedPtr<const SunsetMoves::FMove> Found = MoveBook->Find(Move)) Anim->Moves.Idle = Found;
+		if (TSharedPtr<const SunsetMoves::FMove> Found = MoveBook->Find(Move)) { Anim->Moves.Idle = Found; Anim->bAtPlace = FCString::Strcmp(Move, TEXT("Idle_Stand")) != 0; }
 		Anim->StartAt = StartAt;
 	}
 	if (UCharacterMovementComponent* CM = B->GetCharacterMovement()) CM->DisableMovement();

@@ -4,6 +4,8 @@
 #include "BonePose.h"
 #include "Components/SkeletalMeshComponent.h"
 #include "Engine/SkeletalMesh.h"
+#include "GameFramework/Character.h"
+#include "GameFramework/CharacterMovementComponent.h"
 #include "ReferenceSkeleton.h"
 
 namespace SunsetBody
@@ -79,6 +81,57 @@ TSharedPtr<const SunsetMoves::FRig> FSunsetMoveBook::RigFor(const USkeletalMesh*
 	return Made;
 }
 
+TSharedPtr<const FSunsetWay> FSunsetMoveBook::WayOf(const FString& Who, const TArray<FString>& With)
+{
+	const FString Key = Who + TEXT("+") + FString::Join(With, TEXT("+"));
+	if (const TSharedPtr<const FSunsetWay>* Had = Ways.Find(Key)) return *Had;
+	TSharedPtr<FSunsetWay> Made = MakeShared<FSunsetWay>();
+	Made->Name = Who;
+	TArray<FString> From;
+	for (const TCHAR* What : { TEXT("Stand"), TEXT("Walk"), TEXT("Run"), TEXT("Sprint"), TEXT("Shift") }) From.Add(Who + What);
+	From.Append(With);
+	std::vector<const SunsetMoves::FMove*> Bare;
+	for (const FString& Begins : From)
+	{
+		int32 Cut = INDEX_NONE;
+		const TArray<TSharedPtr<const SunsetMoves::FMove>>* List = Groups.Find(Begins.FindChar(TEXT('_'), Cut) ? Begins.Left(Cut) : Begins);
+		if (!List) continue;
+		for (const TSharedPtr<const SunsetMoves::FMove>& Each : *List)
+		{
+			if (Cut != INDEX_NONE && !FString(UTF8_TO_TCHAR(Each->Name.c_str())).StartsWith(Begins)) continue;
+			TSharedPtr<const SunsetMoves::FMove> Take = Each;
+			if (Each->Root.empty())
+			{
+				// (a way of standing that does not say so: on the spot)
+				if (!Each->bLoop || Each->Stride > 0.0) continue;
+				TSharedPtr<SunsetMoves::FMove> Stands = MakeShared<SunsetMoves::FMove>(*Each);
+				Stands->Root.assign(Stands->Frames.size() * 3, 0.0);
+				Take = Stands;
+			}
+			Made->Moves.Add(Take);
+			Bare.push_back(Take.Get());
+		}
+	}
+	const std::string Name = TCHAR_TO_UTF8(*Who);
+	if (Made->Steps.Build(Bare))
+	{
+		Made->Walk = Made->Steps.PaceOf(Name + "Walk");
+		Made->Run = Made->Steps.PaceOf(Name + "Run_L");
+		if (Made->Run <= 0.0) Made->Run = Made->Steps.PaceOf(Name + "Run");
+		Made->Sprint = Made->Steps.PaceOf(Name + "Sprint_L");
+		for (size_t K = 0; K < Made->Steps.Clips.size(); ++K)
+		{
+			const SunsetGait::FClip& C = Made->Steps.Clips[K];
+			if (C.bAsked || (C.Move->bLoop && Made->Steps.SpeedAt(int(K), 0.5) < 0.1)) Made->Asides.Add(int32(K));
+		}
+	}
+	if (Made->Walk <= 0.0) Made.Reset();
+	else UE_LOG(LogTemp, Log, TEXT("Sunset City: %s has %d recordings of their own (%d moments; walks at %.2f, runs at %.2f, flat out %.2f leg lengths a second)."),
+		*Who, Made->Moves.Num(), Made->Steps.Num(), Made->Walk, Made->Run, Made->Sprint);
+	Ways.Add(Key, Made);
+	return Made;
+}
+
 // ------------------------------------------------------------------------------------------------------------------------ in a conversation
 
 float FSunsetActingPose::Weight() const
@@ -113,11 +166,11 @@ void FSunsetActingPose::Update(FSunsetActing& From, const AActor* Who, float Dt)
 
 	// looking at someone: no further round than a head goes, and not at someone behind them
 	bool bLook = false;
-	if (From.bLooks && Who)
+	if ((From.bLooks || From.bGlances) && Who)
 	{
 		const FVector To = Who->GetActorRotation().UnrotateVector(From.LooksAt - (Who->GetActorLocation() + FVector(0, 0, From.EyeUp)));
 		const float Aside = float(FMath::Atan2(To.Y, To.X)), Up = float(FMath::Atan2(To.Z, To.Size2D()));
-		bLook = FMath::Abs(Aside) < 1.75f && To.Size2D() > 25.0;
+		bLook = FMath::Abs(Aside) < (From.bLooks ? 1.75f : 1.35f) && To.Size2D() > 25.0;
 		if (bLook)
 		{
 			LookYaw = FMath::FInterpTo(LookYaw, FMath::Clamp(Aside, -1.15f, 1.15f), Dt, LookAlpha > 0.05f ? 5.f : 1000.f);
@@ -125,6 +178,7 @@ void FSunsetActingPose::Update(FSunsetActing& From, const AActor* Who, float Dt)
 		}
 	}
 	LookAlpha = FMath::FInterpTo(LookAlpha, bLook ? 1.f : 0.f, Dt, 3.5f);
+	LookShare = FMath::FInterpTo(LookShare, From.bLooks || !bLook ? 1.f : 0.5f, Dt, 3.f);
 
 	// the head goes with the words, a little even when they only listen (no one holds it still), and nods and shakes when told to
 	Clock += Dt;
@@ -158,7 +212,7 @@ void FSunsetActingPose::TurnHead(const SunsetMoves::FRig& Rig, SunsetMoves::FPos
 	const SunsetMoves::FRot Aim = SunsetMoves::AxisAngle(Rig.Up, double(LookYaw + AddYaw)) * SunsetMoves::AxisAngle(Rig.Right, -double(LookPitch + AddPitch));
 	const SunsetMoves::FVec Tip = SunsetMoves::Turn(SunsetMoves::AxisAngle(Rig.Fwd, double(AddRoll)), Rig.Up);
 	const SunsetMoves::FRot Q = SunsetMoves::ToWanted(Rig, Posed, SunsetMoves::Head, SunsetMoves::Turn(Aim, Rig.Fwd), SunsetMoves::Turn(Aim, Tip));
-	const double Each = double(FMath::SmoothStep(0.f, 1.f, LookAlpha)) * 0.9 / double(Rig.Neck.size());
+	const double Each = double(FMath::SmoothStep(0.f, 1.f, LookAlpha) * LookShare) * 0.9 / double(Rig.Neck.size());
 	for (int B : Rig.Neck) Posed.TurnBone(Rig, B, SunsetMoves::Part(Q, Each));
 	Base = Posed.Local;
 }
@@ -287,13 +341,32 @@ void USunsetBodyAnim::Recoil(float Strength)
 	PendingRecoil += Strength;
 }
 
+// City Sample's own one-offs (getting into a car, out of one) go on over all this, in the slot they are made for.
+static const FName SunsetOneOffs(TEXT("DefaultSlot"));
+
+void FSunsetBodyProxy::Initialize(UAnimInstance* InAnimInstance)
+{
+	FAnimInstanceProxy::Initialize(InAnimInstance);
+	bSlot = false;
+}
+
 void FSunsetBodyProxy::PreUpdate(UAnimInstance* InAnimInstance, float DeltaSeconds)
 {
 	FAnimInstanceProxy::PreUpdate(InAnimInstance, DeltaSeconds);
 	USunsetBodyAnim* A = CastChecked<USunsetBodyAnim>(InAnimInstance);
+	if (!bSlot) { bSlot = true; RegisterSlotNodeWithAnimInstance(SunsetOneOffs); }
+	A->bOneOff = A->IsAnyMontagePlaying();
+	{
+		// (said each frame how much of it shows: it moves the character by as much)
+		float Shows = 0.f, Rest = 1.f, Whole1 = 0.f;
+		GetSlotWeight(SunsetOneOffs, Shows, Rest, Whole1);
+		UpdateSlotNodeWeight(SunsetOneOffs, A->bOneOff ? FMath::Max(Shows, 0.001f) : Shows, 1.f);
+	}
 	BodyRig = A->Rig;
 	Driven.Reset();
 	if (const USkeletalMeshComponent* D = A->Driver.Get()) Driven = D->GetComponentSpaceTransforms();
+	Steps.Update(A->Driver.IsValid() ? TSharedPtr<const FSunsetWay>() : A->Way, BodyRig, A->GetSkelMeshComponent(), FMath::Min(DeltaSeconds, 0.1f),
+		A->Does() || A->bWholeBody || A->bSprinting || A->bOneOff);
 
 	// the pose taken over from: held until the driver has a pose, then blended away
 	if (A->TakeOver.Num() > 0)
@@ -302,7 +375,7 @@ void FSunsetBodyProxy::PreUpdate(UAnimInstance* InAnimInstance, float DeltaSecon
 		A->TakeOver.Reset();
 		TakeOverAlpha = 1.f;
 	}
-	else if (Driven.Num() > 0)
+	else if (Driven.Num() > 0 || Steps.IsOn())
 	{
 		TakeOverAlpha = FMath::Max(0.f, TakeOverAlpha - DeltaSeconds / 0.2f);
 		if (TakeOverAlpha <= 0.f) TakeOverPose.Reset();
@@ -460,16 +533,23 @@ bool FSunsetBodyProxy::Evaluate(FPoseContext& Output)
 	const FReferenceSkeleton& RefSkel = Bones.GetReferenceSkeleton();
 	const int32 Num = RefSkel.GetNum();
 
-	// City Sample's own pose, from the driver (blended from the pose taken over at first; that alone until the driver has one)
+	// his own steps; or City Sample's own pose, from the driver (blended from the pose taken over at first; that alone until the driver has one)
 	std::vector<SunsetMoves::FXf> Base;
-	const bool bDriven = Driven.Num() == Num;
+	const bool bStepsOn = Steps.IsOn() && BodyRig.IsValid() && BodyRig->Num() == Num;
+	const bool bDriven = bStepsOn || Driven.Num() == Num;
 	const bool bWas = TakeOverPose.Num() == Num && TakeOverAlpha > 0.f;
 	if (!bDriven && !bWas)
 	{
 		Output.ResetToRefPose();
 		return true;
 	}
-	SunsetBody::Locals(RefSkel, bDriven ? Driven : TakeOverPose, Base);
+	if (bStepsOn)
+	{
+		Base = BodyRig->RefLocal;
+		SunsetMoves::FPose Stepping;
+		Steps.Put(*BodyRig, Stepping, Base);
+	}
+	else SunsetBody::Locals(RefSkel, bDriven ? Driven : TakeOverPose, Base);
 	if (bDriven && bWas)
 	{
 		std::vector<SunsetMoves::FXf> Was;
@@ -698,6 +778,18 @@ bool FSunsetBodyProxy::Evaluate(FPoseContext& Output)
 		const int32 B = Bones.MakeMeshPoseIndex(I).GetInt();
 		if (B >= 0 && B < Num) OutPose[I] = SunsetBody::ToUe(Base[size_t(B)]);
 	}
+
+	// one of City Sample's one-offs, over all of it
+	float Shows = 0.f, Rest = 1.f, Whole1 = 0.f;
+	GetSlotWeight(SunsetOneOffs, Shows, Rest, Whole1);
+	if (Shows > 0.001f)
+	{
+		FPoseContext Under(Output);
+		Under.Pose = Output.Pose;
+		const FAnimationPoseData UnderData(Under);
+		FAnimationPoseData OutData(Output);
+		SlotEvaluatePose(SunsetOneOffs, UnderData, Rest, OutData, Shows, Whole1);
+	}
 	return true;
 }
 
@@ -710,6 +802,10 @@ void FSunsetPersonProxy::PreUpdate(UAnimInstance* InAnimInstance, float DeltaSec
 	BodyRig = A->Rig;
 	Moves = A->Moves;
 	const float Dt = FMath::Min(DeltaSeconds, 0.1f);
+	// (with a pistol in hand they go as someone does who carries one)
+	Steps.Update(Moves.Walks[0].IsValid() && Moves.Runs[0].IsValid() ? TSharedPtr<const FSunsetWay>() : A->Way, BodyRig, A->GetSkelMeshComponent(), Dt, A->Does());
+	if (const ACharacter* Walker = Steps.IsOn() && !A->Does() ? Cast<ACharacter>(A->GetOwningActor()) : nullptr; Walker && Walker->GetCharacterMovement())
+		SunsetSteps::Weigh(Walker->GetCharacterMovement(), *A->Way, BodyRig->LegLength, Walker->GetCharacterMovement()->MaxWalkSpeed);
 
 	// how fast, and which way, from where the body faces: forward, or to a side (the legs turned that way, up to 70 degrees), or back (the
 	// cycle played backwards, the legs turned as far the other way)
@@ -745,6 +841,7 @@ void FSunsetPersonProxy::PreUpdate(UAnimInstance* InAnimInstance, float DeltaSec
 	}
 	LegsYaw = FMath::FInterpTo(LegsYaw, FMath::Clamp(Way, -1.22f, 1.22f), Dt, 6.f);
 	WalkShare = FMath::SmoothStep(15.f, 80.f, Speed);
+	PlaceShare = FMath::FInterpConstantTo(PlaceShare, A->bAtPlace && Ground < 20.f && Moves.Idle.IsValid() ? 1.f : 0.f, Dt, 2.2f);
 	RunShare = FMath::SmoothStep(190.f, 300.f, Speed);
 	SprintShare = Moves.Sprint.IsValid() && !bBack && !bFour ? FMath::SmoothStep(400.f, 620.f, Speed) : 0.f;
 
@@ -833,8 +930,15 @@ bool FSunsetPersonProxy::Evaluate(FPoseContext& Output)
 		const float Times = float(FMath::Max(1, M.Rounds));
 		return SunsetMoves::SampleRound(M, double(FMath::Fmod(Round, Times) / Times));
 	};
-	if (Moves.Idle.IsValid()) Layer(SunsetMoves::SampleRound(*Moves.Idle, double(IdlePhase)), SunsetMoves::EMode::Full, SunsetMoves::FHow(), 1.f);
-	if (Moves.Walks[0].IsValid() && Moves.Runs[0].IsValid())
+	if (Steps.IsOn())
+	{
+		Steps.Put(R, Posed, Base);
+		if (PlaceShare > 0.001f && Moves.Idle.IsValid())
+			Layer(SunsetMoves::SampleRound(*Moves.Idle, double(IdlePhase)), SunsetMoves::EMode::Full, SunsetMoves::FHow(), FMath::SmoothStep(0.f, 1.f, PlaceShare));
+	}
+	else if (Moves.Idle.IsValid()) Layer(SunsetMoves::SampleRound(*Moves.Idle, double(IdlePhase)), SunsetMoves::EMode::Full, SunsetMoves::FHow(), 1.f);
+	if (Steps.IsOn()) {}
+	else if (Moves.Walks[0].IsValid() && Moves.Runs[0].IsValid())
 	{
 		const auto Four = [&](int32 Q, SunsetMoves::FFrame& Out)
 		{

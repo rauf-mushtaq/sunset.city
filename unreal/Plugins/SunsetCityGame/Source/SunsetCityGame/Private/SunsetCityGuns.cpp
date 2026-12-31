@@ -1,6 +1,7 @@
 // The weapon in the player's hand: the real model put together from its parts (SunsetCityGunModel.cpp); where that is not there (the rooms' and
 // guns' models could not be downloaded), a mesh built here from the shapes in SunsetCityGunMesh.h, in the weapon's own skin.
 #include "SunsetCityDirector.h"
+#include "SunsetCityBodyAnim.h"
 #include "SunsetCityGunMesh.h"
 #include "SunsetCityGunModel.h"
 
@@ -221,7 +222,8 @@ namespace SunsetGuns
 
 void ASunsetCityDirector::UpdateGunModel()
 {
-	const bool bShow = bOnFoot && Weapon != 0 && CVarScGunModel.GetValueOnGameThread() != 0;
+	const USunsetBodyAnim* Mine = BodyAnim();
+	const bool bShow = bOnFoot && Weapon != 0 && !(Mine && Mine->bOneOff) && CVarScGunModel.GetValueOnGameThread() != 0;          // (put away to get into a car)
 	USkeletalMeshComponent* Hand = nullptr;
 	if (bShow && PlayerPawn.Get())
 	{
