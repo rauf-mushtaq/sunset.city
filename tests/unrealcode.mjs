@@ -282,6 +282,10 @@ fs.rmSync(bin, { recursive: true, force: true });
 console.log('includes');
 const missing = includes();
 check('each .cpp includes the header of every Unreal class it uses whole', missing.length === 0, missing.join('\n         '));
+// (Unreal's build stops at a .cpp that has a header of its own name and does not include it before any other)
+const late = fs.readdirSync(path.join(src, 'Private')).filter(f => f.endsWith('.cpp') && ['Private', 'Public'].some(d => fs.existsSync(path.join(src, d, f.replace(/cpp$/, 'h')))))
+  .filter(f => (/^#include "([^"]+)"/m.exec(fs.readFileSync(path.join(src, 'Private', f), 'utf8')) || [])[1] !== f.replace(/cpp$/, 'h'));
+check('and one with a header of its own includes that first', late.length === 0, late.join(' '));
 
 console.log('the car radio');
 if (!cxx) console.log('  (skipped: no C++ compiler here)');

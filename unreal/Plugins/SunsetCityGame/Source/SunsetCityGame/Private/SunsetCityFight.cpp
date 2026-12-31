@@ -45,7 +45,7 @@ namespace SunsetFight
 
 	const std::vector<SunsetMoves::FStrike>& StrikesFor(FSunsetBodies& In, const SunsetMoves::FMove& Move, const SunsetMoves::FRig& Rig, bool bFeet)
 	{
-		const FName Key(*FString::Printf(TEXT("%s %d"), UTF8_TO_TCHAR(Move.Name.c_str()), FMath::RoundToInt(Rig.LegLength)));
+		const FName Key(*FString::Printf(TEXT("%s %d"), UTF8_TO_TCHAR(Move.Name.c_str()), int32(FMath::RoundToInt(Rig.LegLength))));
 		if (const std::vector<SunsetMoves::FStrike>* Had = In.Strikes.Find(Key)) return *Had;
 		return In.Strikes.Add(Key, SunsetMoves::StrikesOf(Rig, Move, bFeet));
 	}

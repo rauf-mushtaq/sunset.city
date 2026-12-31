@@ -4,12 +4,13 @@
 // The jolts and the falls are recorded from real people (the plugin's Moves folder; Saved\SunsetCity\Moves for Epic's). A body that goes limp is
 // handed to the engine's physics with the speed each part of it had, so a fall runs on into the road without a break; when it lies still, it is
 // taken back from exactly how it lies: off their back or off their face, by the recording that fits.
+#include "SunsetCityHurt.h"
 #include "SunsetCityDirector.h"
 #include "SunsetCityBlast.h"
 #include "SunsetCityBodyAnim.h"
 #include "SunsetCityGunModel.h"
-#include "SunsetCityHurt.h"
 #include "SunsetCityMass.h"
+#include "SunsetCityPeople.h"
 
 #include "Animation/AnimInstance.h"
 #include "ChaosVehicleMovementComponent.h"
@@ -69,7 +70,8 @@ namespace SunsetHurtGame
 		if (!CM || By.IsNearlyZero(0.001)) return;
 		FHitResult Hit;
 		CM->SafeMoveUpdatedComponent(By, C->GetActorQuat(), true, Hit);
-		if (Hit.IsValidBlockingHit()) CM->SlideAlongSurface(By, 1.f - Hit.Time, Hit.Normal, Hit, false);
+		UMovementComponent* Slides = CM;          // (a character's own version of it is not open to others; the general one is, and calls it)
+		if (Hit.IsValidBlockingHit()) Slides->SlideAlongSurface(By, 1.f - Hit.Time, Hit.Normal, Hit, false);
 	}
 
 	// How much of a push the whole body takes, and how much more the part that is hit.

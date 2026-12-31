@@ -21,6 +21,7 @@
 #include "SunsetCityCast.h"
 #include "SunsetCityDoorPath.h"
 #include "SunsetCityHurt.h"
+#include "SunsetCityPeople.h"
 #include "SunsetCityRooms.h"
 #include "SunsetCitySynth.h"
 
@@ -756,7 +757,7 @@ bool ASunsetCityDirector::AddTowner(bool bUnseen)
 	TArray<USunsetLook*> Worn;
 	for (const FSunsetTowner& T : Towners)
 	{
-		const int32 Who = WhoIs(T.Body);
+		const int32 Who = WhoIs(T.Body.Get());
 		if (Who >= 0) for (const TPair<int32, TObjectPtr<USunsetLook>>& P : MadeLooks) if (P.Value && P.Value->Member == Who) { Worn.Add(P.Value); break; }
 	}
 	bool bComing = false;
