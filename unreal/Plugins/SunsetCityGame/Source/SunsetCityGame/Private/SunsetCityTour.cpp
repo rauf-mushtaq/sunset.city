@@ -25,6 +25,9 @@
 //   fx 0 300 0 0 0 0 1              one of the effects (SunsetCityBlast.h) there, its pitch and yaw from the way the player faces, its size
 //   car 1                           the nearest car blown up (0.2: set alight; nothing: which cars there are); camcar 500 500 120 60: a camera by it
 //   officer 300 0 180               a police officer there (ahead, right), turned this far from the way the player faces
+//   put /Game/a/BP_a 300 0 0        something from a blueprint there (ahead, right), turned this far from facing the player; put: all of them away
+//   person Ace_M 300 0 0 [options]  one of the game's own people there, moved by the game, in their own clothes or in City Sample's (its options, in
+//                                   one word: Skeleton=A,OutfitIndex=3); a person of City Sample's: person - 300 0 0 options; face it: the last one
 //   fps name 5                      how fast it runs over the next seconds, in the log
 //   show /Game/a/Mesh.Mesh 0 0 1    a mesh on its own, up over the city, front on (its turn, how high from, how near); show: away again
 //   find text / near metres / where what is in the world, in the log
@@ -37,7 +40,9 @@
 #include "SunsetCityDirector.h"
 #include "SunsetCityAreaData.h"
 #include "SunsetCityBlast.h"
+#include "SunsetCityBodyAnim.h"
 #include "SunsetCityFace.h"
+#include "SunsetCityPeople.h"
 #include "SunsetCityRooms.h"
 #include "Camera/CameraActor.h"
 #include "Camera/CameraComponent.h"
@@ -310,6 +315,49 @@ bool ASunsetCityDirector::TourLine(APlayerController* PC, const FString& Line)
 		UE_LOG(LogSunsetTour, Display, TEXT("officer: %s"), !bMade ? TEXT("no") : Pistol.IsValid() ? TEXT("with a pistol") : TEXT("without a pistol"));
 		return true;
 	}
+	if (Is(TEXT("put")) || Is(TEXT("person")))
+	{
+		if (A.Num() == 0)
+		{
+			for (const TWeakObjectPtr<AActor>& Each : T.Put) if (AActor* X = Each.Get()) X->Destroy();
+			T.Put.Reset();
+			return true;
+		}
+		const FRotator Facing(0.f, P ? P->GetActorRotation().Yaw : 0.f, 0.f);
+		const FVector At = Here + Facing.RotateVector(FVector(Num(A, 1, 300.f), Num(A, 2), 0.f));
+		FVector Ground = At - FVector(0, 0, 90);
+		GroundAt(At, Ground);
+		const float Yaw = Facing.Yaw + 180.f + Num(A, 3);
+		const double From = FPlatformTime::Seconds();
+		AActor* Made = nullptr;
+		if (Is(TEXT("put")))
+		{
+			FString Path = A[0];
+			if (!Path.Contains(TEXT("."))) Path += TEXT(".") + FPaths::GetBaseFilename(Path);
+			if (!Path.EndsWith(TEXT("_C"))) Path += TEXT("_C");
+			FActorSpawnParameters SP;
+			SP.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
+			if (UClass* Class = LoadClass<AActor>(nullptr, *Path)) Made = GetWorld()->SpawnActor<AActor>(Class, FTransform(FRotator(0.f, Yaw - 90.f, 0.f), Ground), SP);          // (Epic's people face their own +Y)
+		}
+		else
+		{
+			USunsetLook* Look = A[0] == TEXT("-") ? nullptr : MadePerson(A[0]);
+			if (A.IsValidIndex(4))
+			{
+				USunsetLook* Clothes = FromWardrobe(A[4]);
+				Look = Look ? Dressed(Look, Clothes) : Clothes;
+			}
+			if (ACharacter* B = SpawnPerson(Ground, Yaw, Look, TEXT("SunsetShown"), true))
+			{
+				if (USunsetPersonAnim* Anim = PersonAnim(B)) { Anim->bLooks = true; Anim->LooksAt = PlayerEye; }
+				SunsetPeople::BestDetail(B);
+				Made = B;
+			}
+		}
+		UE_LOG(LogSunsetTour, Display, TEXT("%s %s: %s (%.2f s)"), Is(TEXT("put")) ? TEXT("put") : TEXT("person"), *A[0], Made ? *Made->GetName() : TEXT("no"), FPlatformTime::Seconds() - From);
+		if (Made) { T.Put.Add(Made); SunsetPeople::Tell(Made, TEXT("shown")); }
+		return true;
+	}
 	if (Is(TEXT("camcar")))
 	{
 		// from beside the last car that was hit: camcar <ahead> <right> <up> <fov>
@@ -372,7 +420,8 @@ bool ASunsetCityDirector::TourLine(APlayerController* PC, const FString& Line)
 	{
 		const bool bMe = A.Num() > 0 && A[0].Equals(TEXT("me"), ESearchCase::IgnoreCase);
 		const int32 n = int32(Num(A, 0));
-		const AActor* Who = bMe ? static_cast<const AActor*>(P) : n == 0 ? Clerk.Get() : Folk.IsValidIndex(n - 1) ? Folk[n - 1].Get() : nullptr;
+		const bool bIt = A.Num() > 0 && A[0].Equals(TEXT("it"), ESearchCase::IgnoreCase);
+		const AActor* Who = bMe ? static_cast<const AActor*>(P) : bIt ? (T.Put.Num() > 0 ? T.Put.Last().Get() : nullptr) : n == 0 ? Clerk.Get() : Folk.IsValidIndex(n - 1) ? Folk[n - 1].Get() : nullptr;
 		const USkeletalMeshComponent* Face = nullptr;
 		if (IsValid(Who))
 		{

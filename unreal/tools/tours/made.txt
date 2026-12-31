@@ -1,0 +1,67 @@
+# The game's own people (Epic's MetaHumans, made with unreal/tools/workshop) in the street, near and nearer: as they were made, moved by the
+# game, and in City Sample's clothes.
+wait 4
+wanted 0
+weapon 0
+hud 0
+go -29900 -900 165 0
+ready 200
+sheet made_1 3 860
+put /Game/MetaHumans/Ace_M/BP_Ace_M 330 -45 0
+put /Game/MetaHumans/Ace_F/BP_Ace_F 330 45 0
+wait 6
+ready 200
+camp 60 0 60 -3 0 45
+wait 2
+shot m_1
+camp 230 -45 74 0 0 26
+wait 2
+shot m_2
+camp 230 45 70 0 0 26
+wait 2
+shot m_3
+put
+person Ace_M 330 -45 0
+person Ace_F 330 45 0
+wait 4
+ready 200
+camp 60 0 60 -3 0 45
+wait 2
+shot m_4
+camp 230 -45 74 0 0 26
+wait 2
+shot m_5
+camp 230 45 70 0 0 26
+wait 2
+shot m_6
+sheetend
+put
+sheet made_2 4 640
+person Ace_M 330 -110 0 Skeleton=A,BodyType=NormalWeight,OutfitIndex=0,OutfitMaterialIndex=0
+person Ace_F 330 -35 0 Skeleton=B,BodyType=NormalWeight,OutfitIndex=0,OutfitMaterialIndex=0
+person - 330 35 0 Skeleton=A,BodyType=NormalWeight,HeadIndex=1,OutfitIndex=0,OutfitMaterialIndex=0
+person - 330 110 0 Skeleton=B,BodyType=NormalWeight,HeadIndex=1,OutfitIndex=0,OutfitMaterialIndex=0
+wait 5
+ready 200
+camp 0 0 60 -3 0 48
+wait 2
+shot n_1
+camp 200 -110 74 0 0 26
+wait 2
+shot n_2
+camp 200 -35 70 0 0 26
+wait 2
+shot n_3
+camp 200 35 74 0 0 26
+wait 2
+shot n_4
+fps made 6
+exec r.Shadow.Virtual.ResolutionLodBiasDirectional -0.5
+camp 200 -110 74 0 0 26
+wait 2
+shot n_5
+exec r.Shadow.Virtual.ResolutionLodBiasDirectional -1.5
+wait 2
+shot n_6
+sheetend
+stay

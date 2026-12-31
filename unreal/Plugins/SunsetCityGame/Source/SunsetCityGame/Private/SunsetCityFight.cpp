@@ -599,7 +599,7 @@ void ASunsetCityDirector::TheirBlow(FSunsetBody& B, double Reach, double High)
 	{
 		Hurts *= 0.15f;
 		if (USunsetBodyAnim* Mine = StartBody())
-			if (const TSharedPtr<const SunsetMoves::FMove> Block = MoveBook->Find(FMath::RandBool() ? TEXT("Block_Left") : TEXT("Block_Right")); Block.IsValid() && !Mine->Does()) Mine->Do(Block, 0.07f, 0.4f, 1.3f, false, 0.2f);
+			if (const TSharedPtr<const SunsetMoves::FMove> Parry = MoveBook->Find(FMath::RandBool() ? TEXT("Block_Left") : TEXT("Block_Right")); Parry.IsValid() && !Mine->Does()) Mine->Do(Parry, 0.07f, 0.4f, 1.3f, false, 0.2f);
 	}
 	if (Effects.IsValid()) Effects->Play(FSunsetBlasts::Thump, At, bGuards ? 0.55f : B.bSwingFoot ? 1.1f : 0.9f, bGuards ? 1.25f : FMath::FRandRange(0.88f, 1.05f));
 	HurtMe(Hurts, To * (B.bSwingFoot ? 330.0 : 210.0), At, B.bSwingFoot ? SunsetHurt::Foot : SunsetHurt::Fist);

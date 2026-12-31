@@ -35,6 +35,7 @@
 #include "Materials/MaterialInstanceDynamic.h"
 #include "Materials/MaterialInterface.h"
 #include "Misc/FileHelper.h"
+#include "Misc/PackageName.h"
 #include "Misc/Paths.h"
 #include "ProceduralMeshComponent.h"
 #include "UObject/Package.h"
@@ -366,7 +367,21 @@ namespace SunsetPeople
 USunsetLook* ASunsetCityDirector::CaptureLook(ACharacter* From, bool bUnseen)
 {
 	USkeletalMeshComponent* Shape = From ? From->GetMesh() : nullptr;
-	if (!Shape || !Shape->GetSkeletalMeshAsset() || (From->IsHidden() && !bUnseen)) return nullptr;
+	if (!Shape || (From->IsHidden() && !bUnseen)) return nullptr;
+	USunsetLook* Look = LookOf(From, Shape);
+	if (const UCapsuleComponent* Cap = Look ? From->GetCapsuleComponent() : nullptr)
+	{
+		Look->Radius = Cap->GetUnscaledCapsuleRadius();
+		Look->HalfHeight = Cap->GetUnscaledCapsuleHalfHeight();
+		Look->MeshPlace = Shape->GetComponentTransform().GetRelativeTransform(Cap->GetComponentTransform());
+	}
+	return Look;
+}
+
+// ... of anyone at all whose body is Shape.
+USunsetLook* ASunsetCityDirector::LookOf(AActor* From, USkeletalMeshComponent* Shape)
+{
+	if (!From || !Shape || !Shape->GetSkeletalMeshAsset()) return nullptr;
 	TArray<USceneComponent*> Order;
 	Order.Add(Shape);
 	for (int32 i = 0; i < Order.Num() && Order.Num() < SunsetPeople::MaxParts; ++i)
@@ -386,10 +401,7 @@ USunsetLook* ASunsetCityDirector::CaptureLook(ACharacter* From, bool bUnseen)
 
 	USunsetLook* Look = NewObject<USunsetLook>(GetTransientPackage());          // (not under an actor: its parts belong to no one)
 	const FTransform BodyAt = Shape->GetComponentTransform();
-	const UCapsuleComponent* Cap = From->GetCapsuleComponent();
-	Look->Radius = Cap ? Cap->GetUnscaledCapsuleRadius() : 34.f;
-	Look->HalfHeight = Cap ? Cap->GetUnscaledCapsuleHalfHeight() : 88.f;
-	Look->MeshPlace = Cap ? BodyAt.GetRelativeTransform(Cap->GetComponentTransform()) : Shape->GetRelativeTransform();
+	Look->MeshPlace = Shape->GetRelativeTransform();
 	for (int32 i = 0; i < Order.Num(); ++i)
 	{
 		USceneComponent* Src = Order[i];
@@ -440,6 +452,121 @@ USunsetLook* ASunsetCityDirector::CaptureLook(ACharacter* From, bool bUnseen)
 	for (const FString& N : SunsetPeople::AssetNames(Look)) Names.push_back(std::string(TCHAR_TO_UTF8(*N)));
 	Look->Name = UTF8_TO_TCHAR(SunsetLookText::Describe(Names).c_str());
 	Look->bFits = MoveBook.IsValid() && MoveBook->RigFor(Shape->GetSkeletalMeshAsset()).IsValid();
+	return Look;
+}
+
+// One of the people made for the game with Epic's MetaHuman Creator (unreal/tools/workshop/make_people.py), in the clothes they were made with.
+// Null if they are not in the project.
+USunsetLook* ASunsetCityDirector::MadePerson(const FString& Name)
+{
+	if (const TObjectPtr<USunsetLook>* Had = MadePeople.Find(Name)) return *Had;
+	MadePeople.Add(Name, nullptr);
+	const FString Pack = FString::Printf(TEXT("/Game/MetaHumans/%s/BP_%s"), *Name, *Name);
+	UClass* Class = FPackageName::DoesPackageExist(Pack) ? LoadClass<AActor>(nullptr, *FString::Printf(TEXT("%s.BP_%s_C"), *Pack, *Name)) : nullptr;
+	if (!Class || !GetWorld())
+	{
+		UE_LOG(LogTemp, Log, TEXT("Sunset City: %s is not here."), *Name);
+		return nullptr;
+	}
+	FActorSpawnParameters SP;
+	SP.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
+	SP.ObjectFlags |= RF_Transient;
+	AActor* A = GetWorld()->SpawnActor<AActor>(Class, FTransform(PlayerLoc + FVector(0.0, 0.0, 60000.0)), SP);
+	if (!A) return nullptr;
+	TArray<USkeletalMeshComponent*> Meshes;
+	A->GetComponents<USkeletalMeshComponent>(Meshes);
+	USkeletalMeshComponent* Body = nullptr;
+	for (USkeletalMeshComponent* M : Meshes) if (M->GetName() == TEXT("Body")) Body = M;
+	USunsetLook* Look = LookOf(A, Body);
+	A->Destroy();
+	if (!Look) return nullptr;
+	Look->Radius = 34.f;
+	Look->HalfHeight = 92.f;
+	Look->Name = Name;
+	// (facing ahead, whichever way the mesh faces; its feet on the ground)
+	double Turned = -90.0;
+	if (const TSharedPtr<const SunsetMoves::FRig> Rig = MoveBook.IsValid() ? MoveBook->RigFor(Body->GetSkeletalMeshAsset()) : nullptr; Rig.IsValid())
+		Turned = -FMath::RadiansToDegrees(FMath::Atan2(Rig->Fwd.Y, Rig->Fwd.X));
+	Look->MeshPlace = FTransform(FRotator(0.0, Turned, 0.0), FVector(0.0, 0.0, -double(Look->HalfHeight)));
+	MadePeople.Add(Name, Look);
+	UE_LOG(LogTemp, Log, TEXT("Sunset City: %s, one of the game's own people: %d parts, turned %.0f%s"), *Name, Look->Parts.Num(), Turned, Look->bFits ? TEXT("") : TEXT(" (the moves do not fit their body)"));
+	return Look;
+}
+
+// Someone out of City Sample's wardrobe, made up as Options say, there and then (its own words for them: who, what build, which outfit in which
+// colours). Null if it cannot be asked.
+USunsetLook* ASunsetCityDirector::FromWardrobe(const FString& Options)
+{
+	if (!CastClass) CastClass = LoadClass<ACharacter>(nullptr, TEXT("/Game/Crowd/Blueprints/BP_CrowdCharacter.BP_CrowdCharacter_C"));
+	UFunction* Build = CastClass ? CastClass->FindFunctionByName(TEXT("BuildCharacter")) : nullptr;
+	const FProperty* Asked = CastClass ? FindFProperty<FProperty>(CastClass, TEXT("CharacterOptions")) : nullptr;
+	if (!Build || Build->ParmsSize != 0 || !Asked || !GetWorld()) return nullptr;
+	const FTransform At(FRotator::ZeroRotator, PlayerLoc + FVector(0.0, 0.0, 60000.0));
+	ACharacter* B = GetWorld()->SpawnActorDeferred<ACharacter>(CastClass, At, nullptr, nullptr, ESpawnActorCollisionHandlingMethod::AlwaysSpawn);
+	if (!B) return nullptr;
+	B->SetFlags(RF_Transient);
+	B->Tags.Add(TEXT("SunsetMade"));
+	B->AutoPossessAI = EAutoPossessAI::Disabled;
+	B->SetActorHiddenInGame(true);
+	SunsetPeople::Switch(B, TEXT("bShouldBuildOnConstruct"), false);
+	SunsetPeople::Switch(B, TEXT("bShouldAsyncLoad"), false);
+	B->FinishSpawning(At);
+	B->SetActorEnableCollision(false);
+	B->SetActorTickEnabled(false);
+	TArray<UActorComponent*> Parts;
+	B->GetComponents(Parts);
+	for (UActorComponent* P : Parts) if (P->GetClass()->GetName().Contains(TEXT("MassAgent"))) P->UnregisterComponent();
+	const bool bRead = Asked->ImportText_InContainer(*(TEXT("(") + Options + TEXT(")")), B, B, PPF_None) != nullptr;
+	if (!bRead) UE_LOG(LogTemp, Warning, TEXT("Sunset City: the wardrobe does not know what \"%s\" is."), *Options);
+	B->ProcessEvent(Build, nullptr);
+	USunsetLook* Look = CaptureLook(B, true);
+	B->Destroy();
+	return Look;
+}
+
+// Person's body, face and hair, in what In has on (the clothes, the shoes, a bag). City Sample's clothes are cut for the same bodies as the game's
+// own people have (Epic's tall ones), so one of the same build fits.
+USunsetLook* ASunsetCityDirector::Dressed(USunsetLook* Person, USunsetLook* In)
+{
+	if (!Person || !In || Person->Parts.Num() == 0) return Person;
+	USunsetLook* Look = NewObject<USunsetLook>(GetTransientPackage());
+	Look->Radius = Person->Radius;
+	Look->HalfHeight = Person->HalfHeight;
+	Look->MeshPlace = Person->MeshPlace;
+	Look->Name = Person->Name;
+	Look->bFits = Person->bFits;
+	for (UMaterialInstanceDynamic* M : Person->Made) Look->Made.Add(M);
+	for (UMaterialInstanceDynamic* M : In->Made) Look->Made.Add(M);
+	const auto Add = [Look](USunsetLook* From, int32 i, int32 Up, int32 Lead)
+	{
+		Look->Parent.Add(Up);
+		Look->Leader.Add(Lead);
+		Look->Socket.Add(From->Socket[i]);
+		Look->Hidden.Add(From->Hidden[i]);
+		Look->Place.Add(From->Place[i]);
+		return Look->Parts.Add(From->Parts[i]);
+	};
+	TArray<int32> Now;
+	Now.Init(INDEX_NONE, Person->Parts.Num());
+	for (int32 i = 0; i < Person->Parts.Num(); ++i)
+	{
+		// (their own clothes stay behind: cloth, on the body)
+		const USkinnedMeshComponent* S = Cast<USkinnedMeshComponent>(Person->Parts[i]);
+		if (i > 0 && S && !SunsetFaces::IsFace(S)) continue;
+		const int32 Up = Person->Parent[i], Lead = Person->Leader[i];
+		if (i > 0 && (!Now.IsValidIndex(Up) || Now[Up] == INDEX_NONE)) continue;
+		Now[i] = Add(Person, i, i == 0 ? -1 : Now[Up], Now.IsValidIndex(Lead) ? Now[Lead] : -1);
+	}
+	for (int32 i = 1; i < In->Parts.Num(); ++i)
+	{
+		USceneComponent* P = In->Parts[i];
+		const USkinnedMeshComponent* S = Cast<USkinnedMeshComponent>(P);
+		const FString Called = S && S->GetSkinnedAsset() ? S->GetSkinnedAsset()->GetName().ToLower() : FString();
+		const bool bClothes = S && !SunsetFaces::IsFace(S) && !Called.EndsWith(TEXT("_base")) && !Called.Contains(TEXT("_body"));
+		const bool bCarried = Cast<UStaticMeshComponent>(P) && In->Parent[i] == 0;
+		if (bClothes || bCarried) Add(In, i, 0, bClothes ? 0 : -1);
+	}
+	Look->Key = UTF8_TO_TCHAR(SunsetLookText::KeyOf(SunsetPeople::ToText(Look)).c_str());
 	return Look;
 }
 

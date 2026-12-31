@@ -427,6 +427,10 @@ private:
 	void UpdateLooks(float Real);
 	void UpdateCast(float Real);
 	USunsetLook* CaptureLook(ACharacter* From, bool bUnseen = false);
+	USunsetLook* LookOf(AActor* From, USkeletalMeshComponent* Shape);          // (the same, of anyone whose body is Shape)
+	USunsetLook* MadePerson(const FString& Name);                              // one of Epic's MetaHumans made for the game (/Game/MetaHumans/<Name>)
+	USunsetLook* FromWardrobe(const FString& Options);                         // someone of City Sample's made up as asked ("Skeleton=A,OutfitIndex=3")
+	USunsetLook* Dressed(USunsetLook* Person, USunsetLook* In);                // the one in the other's clothes
 	USunsetLook* KeepLook(USunsetLook* Look);
 	USunsetLook* PickLook(const USunsetLook* Avoid = nullptr) const;
 	USunsetLook* PickLookFor(bool bSmart, const TArray<USunsetLook*>& Worn) const;
@@ -630,6 +634,7 @@ private:
 	int32 FolkLooks = -1;                                                // (how many looks there were when the room was last filled)
 	UPROPERTY() TArray<TObjectPtr<USunsetLook>> Looks;                   // the people seen in the street (their looks), the first seen first
 	UPROPERTY() TObjectPtr<USunsetLook> PlayerLook = nullptr;            // the one the player wears (none: their own)
+	UPROPERTY() TMap<FString, TObjectPtr<USunsetLook>> MadePeople;       // (the MetaHumans asked for so far, by their names; null: not there)
 	TArray<TWeakObjectPtr<USceneComponent>> WornParts;                   // (what wearing it put on the player)
 	TArray<TWeakObjectPtr<USceneComponent>> HiddenOwn;                   // (the player's own parts, hidden under it)
 	TWeakObjectPtr<USkeletalMeshComponent> WornMesh;                     // (the player's mesh the parts follow)

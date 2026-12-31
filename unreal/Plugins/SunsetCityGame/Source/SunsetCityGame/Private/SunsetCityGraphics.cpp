@@ -43,15 +43,16 @@ namespace
 	// the fronts of the houses, with the shadows of the trees; and the sky, which is all that lights the shade, gives more.
 	TAutoConsoleVariable<float> CVarScSunHigh(TEXT("sc.SunHigh"), 35.f, TEXT("How high the city's sun stands, in degrees (0: where City Sample has it)."), ECVF_Default);
 	TAutoConsoleVariable<float> CVarScSunLight(TEXT("sc.SunLight"), 0.47f, TEXT("How strong the sun is against City Sample's own (1), where sc.SunHigh has moved it."), ECVF_Default);
+	TAutoConsoleVariable<float> CVarScSunWarm(TEXT("sc.SunWarm"), 5450.f, TEXT("The colour of the sun, in kelvin (0: City Sample's own, 4500, which turns skin orange once the sun is high)."), ECVF_Default);
 	TAutoConsoleVariable<float> CVarScSkyLight(TEXT("sc.SkyLight"), 2.15f, TEXT("How strong the light of the sky is against City Sample's own (1)."), ECVF_Default);
 
 	struct FCityDay
 	{
 		TWeakObjectPtr<UDirectionalLightComponent> Sun;
 		TWeakObjectPtr<USkyLightComponent> Sky;
-		float SunWas = 0.f, SkyWas = 0.f;                       // (as City Sample has them)
+		float SunWas = 0.f, SkyWas = 0.f, WarmWas = 0.f;        // (as City Sample has them)
 		FRotator TurnWas = FRotator::ZeroRotator;
-		float High = -1.f, SunBy = -1.f, SkyBy = -1.f;          // (as they are set now)
+		float High = -1.f, SunBy = -1.f, SkyBy = -1.f, Warm = -1.f;          // (as they are set now)
 		double Looked = -10.0;
 	};
 	FCityDay CityDay;
@@ -71,6 +72,7 @@ namespace
 					if (!L || L->Intensity <= CityDay.SunWas * 0.01f || (CityDay.Sun.IsValid() && L->Intensity <= CityDay.SunWas)) continue;
 					CityDay.Sun = L;
 					CityDay.SunWas = L->Intensity;
+					CityDay.WarmWas = L->Temperature;
 					CityDay.TurnWas = L->GetComponentRotation();
 					CityDay.High = -1.f;
 				}
@@ -88,12 +90,15 @@ namespace
 				}
 			}
 		}
-		const float High = CVarScSunHigh.GetValueOnGameThread(), SunBy = CVarScSunLight.GetValueOnGameThread(), SkyBy = CVarScSkyLight.GetValueOnGameThread();
+		const float High = CVarScSunHigh.GetValueOnGameThread(), SunBy = CVarScSunLight.GetValueOnGameThread(), SkyBy = CVarScSkyLight.GetValueOnGameThread(), Warm = CVarScSunWarm.GetValueOnGameThread();
 		UDirectionalLightComponent* Sun = CityDay.Sun.Get();
-		if (Sun && (High != CityDay.High || SunBy != CityDay.SunBy))
+		if (Sun && (High != CityDay.High || SunBy != CityDay.SunBy || Warm != CityDay.Warm))
 		{
 			CityDay.High = High;
 			CityDay.SunBy = SunBy;
+			CityDay.Warm = Warm;
+			Sun->SetUseTemperature(true);
+			Sun->SetTemperature(Warm > 1500.f ? Warm : CityDay.WarmWas);
 			if (Sun->Mobility != EComponentMobility::Movable) Sun->SetMobility(EComponentMobility::Movable);
 			FRotator Turn = CityDay.TurnWas;
 			if (High > 0.f) Turn.Pitch = -FMath::Clamp(High, 1.f, 89.f);
