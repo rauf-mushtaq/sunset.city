@@ -163,7 +163,7 @@ namespace SunsetHurt
 	{
 		if (Speed < 280.0) return 0.0;
 		const double Metres = Speed / 100.0;
-		return Metres < 5.0 ? 8.0 : 8.0 + (Metres - 5.0) * (Metres < 12.0 ? 7.0 : 9.5);
+		return Metres < 5.0 ? 8.0 : Metres < 12.0 ? 8.0 + (Metres - 5.0) * 7.0 : 57.0 + (Metres - 12.0) * 12.0;
 	}
 	// ... and what it does to their body: along with it, and up over it if it is fast.
 	inline double CarThrows(double Speed) { return Speed * 0.92; }
@@ -217,7 +217,7 @@ namespace SunsetHurt
 		for (size_t I = 0; I < Reach.size(); ++I)
 		{
 			const double Off = Away - Reach[I];
-			const double Score = std::fabs(Off < 0.0 ? Off * 0.6 : Off) + 45.0 * Roll(Dice + unsigned(I) * 977u, 41) + (int(I) == Last && Reach.size() > 1 ? 60.0 : 0.0);
+			const double Score = std::fabs(Off < 0.0 ? Off * 0.9 : Off) + 30.0 * Roll(Dice + unsigned(I) * 977u, 41) + (int(I) == Last && Reach.size() > 1 ? 60.0 : 0.0);
 			if (Score < BestScore) { BestScore = Score; Best = int(I); }
 		}
 		return Best;

@@ -3,6 +3,7 @@
 #include "SunsetCityTour.h"
 #include "SunsetCityGraphics.h"
 #include "SunsetCityHud.h"
+#include "SunsetCityHurt.h"
 #include "SunsetCityPad.h"
 #include "SunsetCityPadHid.h"
 #include "SunsetCityRadio.h"

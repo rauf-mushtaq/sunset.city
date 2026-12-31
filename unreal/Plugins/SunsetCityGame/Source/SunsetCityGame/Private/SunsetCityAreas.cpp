@@ -19,6 +19,7 @@
 #include "SunsetCityAreaData.h"
 #include "SunsetCityBodyAnim.h"
 #include "SunsetCityDoorPath.h"
+#include "SunsetCityHurt.h"
 #include "SunsetCityRooms.h"
 #include "SunsetCitySynth.h"
 

@@ -24,6 +24,8 @@
 //  11. The conversations (SunsetCityTalkLogic.h and the table made of src/talk.js) and what an honest life is made of (SunsetCityLife.h: the bank account,
 //      pay checks, a loan, wages, how places remember you) compiled and checked (unreal/Tests/cpp/talk_test.cpp and life_test.cpp).
 //  12. What a face does (SunsetCityFaceLogic.h: the mouth on what is said, the eyes on who is looked at) compiled and checked (unreal/Tests/cpp/face_test.cpp).
+//  13. What being hurt does to someone and what they do about it (SunsetCityHurtLogic.h: a flinch, a fall, limp; hit back, run, cower; block, dodge) compiled
+//      and checked (unreal/Tests/cpp/hurt_test.cpp).
 import fs from 'node:fs';
 import path from 'node:path';
 import os from 'node:os';
@@ -305,14 +307,14 @@ else {
     check('there are moves for kicks, punches, the knife and holding a gun', ['Kick_', 'Punch_', 'Stab_', 'PistolAim.txt'].every(p => moves.some(m => m.startsWith(p))), moves.join(' '));
     // every move the game asks for by name is there: each weapon held (and someone as a shield), drawn, reloaded and (the pump, the launcher)
     // fired, grenades thrown, hits taken; and the game asks for each of them
-    const src = ['SunsetCityBody.cpp', 'SunsetCityCombat.cpp', 'SunsetCityDirector.cpp']
+    const src = ['SunsetCityBody.cpp', 'SunsetCityCombat.cpp', 'SunsetCityDirector.cpp', 'SunsetCityHurtLogic.h']
       .map(f => fs.readFileSync(path.join(ROOT, 'unreal/Plugins/SunsetCityGame/Source/SunsetCityGame/Private', f), 'utf8')).join('\n');
     const holds = ['Hold_Fists', 'Hold_Pistol', 'Hold_SMG', 'Hold_Shotgun', 'Hold_Rocket', 'Hold_Knife', 'Hold_HostagePistol', 'Hold_HostageKnife', 'Hold_HostageHands'];
     const groups = ['EquipPistol', 'EquipRifle', 'EquipShotgun', 'EquipRocket', 'EquipKnife', 'ReloadPistol', 'ReloadRifle', 'ReloadShotgun', 'ReloadRocket',
       'FireShotgun', 'FireRocket', 'Throw', 'Hit'];
     const missing = holds.filter(h => !moves.includes(h + '.txt')).concat(groups.filter(g => !moves.some(m => m.startsWith(g + '_'))));
     check('each weapon has its hold, its draw and its reload, and there are throws and hits', missing.length === 0, missing.join(' '));
-    const unasked = holds.concat(groups).filter(n => !src.includes('TEXT("' + n + '")'));
+    const unasked = holds.concat(groups).filter(n => !src.includes('TEXT("' + n + '")') && !src.includes('"' + n + '_'));
     check('and the game asks for each of them', unasked.length === 0, unasked.join(' '));
     // the moves made from key poses are made by unreal/tools/make_moves.py: what it would write now is what is in the folder
     const made = spawnSync('python3', [path.join(ROOT, 'unreal/tools/make_moves.py'), '--check'], { encoding: 'utf8' });
@@ -372,6 +374,7 @@ for (const [what, file, says] of [
   ['the conversations', 'talk_test', 'the table is whole, the right beginning is found, no line is said twice running, and six thousand conversations at random come to an end'],
   ['the bank account, pay checks and what places remember', 'life_test', 'money is never made or lost on its way in and out of the bank, and all of it is kept and read back as it was'],
   ['a face', 'face_test', 'the lips close for a p and round for an o, the mouth runs from sound to sound without a jump, and the eyes are on what they look at'],
+  ['being hurt', 'hurt_test', 'the dead stay down and the others get up, there is a move for every jolt and fall, and people hit back, run, cower, block and dodge as they should'],
 ]) {
   console.log(what);
   if (!cxx) { console.log('  (skipped: no C++ compiler here)'); continue; }
@@ -379,7 +382,8 @@ for (const [what, file, says] of [
   const cc = spawnSync(cxx, ['-std=c++17', '-O1', '-Wall', '-Wextra', '-Wshadow', '-Wconversion', '-Werror', '-o', exe, path.join(ROOT, `unreal/Tests/cpp/${file}.cpp`)], { encoding: 'utf8' });
   check('it compiles with warnings as errors (' + cxx + ')', cc.status === 0, (cc.stderr || '').split('\n').slice(0, 12).join('\n'));
   if (cc.status === 0) {
-    const run = spawnSync(exe, [], { encoding: 'utf8', timeout: 60000 });
+    const names = file === 'hurt_test' ? fs.readdirSync(path.join(ROOT, 'unreal/Plugins/SunsetCityGame/Moves')).filter(f => f.endsWith('.txt')) : [];
+    const run = spawnSync(exe, names, { encoding: 'utf8', timeout: 60000 });
     check(says, run.status === 0, (run.stdout || '').split('\n').filter(l => l.includes('FAIL')).join('\n') + (run.stderr || ''));
   }
   fs.rmSync(dir, { recursive: true, force: true });

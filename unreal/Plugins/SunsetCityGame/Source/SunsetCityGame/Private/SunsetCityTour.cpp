@@ -28,6 +28,12 @@
 //   put /Game/a/BP_a 300 0 0        something from a blueprint there (ahead, right), turned this far from facing the player; put: all of them away
 //   person Ace_M 300 0 0 [options]  one of the game's own people there, moved by the game, in their own clothes or in City Sample's (its options, in
 //                                   one word: Skeleton=A,OutfitIndex=3); a person of City Sample's: person - 300 0 0 options; face it: the last one
+//   hit punch left 1 [crowd]        the last one put there (crowd, or nobody put: the nearest person) is hit: shot, head, leg, shotgun, punch, kick,
+//                                   stab, blast, car (the number: its metres a second), drop; from the front, back, left or right; how hard.
+//                                   hurtme punch left 1: the player is. camwho 300 0 40 60: a camera by whoever was hit (ahead, right, up, fov)
+//   mind fights [armed]             ... and what they are up to from then on (calm, fights, runs, cowers)
+//   swing 0 / swing 1 / jump        the player punches, kicks, jumps, as their own keys would
+//   strip name 8 0.15 [300 0 40 60] so many pictures this far apart in the game's time, slowed down, on one page (from beside whoever was hit)
 //   fps name 5                      how fast it runs over the next seconds, in the log
 //   show /Game/a/Mesh.Mesh 0 0 1    a mesh on its own, up over the city, front on (its turn, how high from, how near); show: away again
 //   find text / near metres / where what is in the world, in the log
@@ -42,6 +48,8 @@
 #include "SunsetCityBlast.h"
 #include "SunsetCityBodyAnim.h"
 #include "SunsetCityFace.h"
+#include "SunsetCityHurt.h"
+#include "SunsetCityHurtLogic.h"
 #include "SunsetCityPeople.h"
 #include "SunsetCityRooms.h"
 #include "Camera/CameraActor.h"
@@ -358,6 +366,115 @@ bool ASunsetCityDirector::TourLine(APlayerController* PC, const FString& Line)
 		if (Made) { T.Put.Add(Made); SunsetPeople::Tell(Made, TEXT("shown")); }
 		return true;
 	}
+	if (Is(TEXT("hit")) || Is(TEXT("hurtme")))
+	{
+		struct FKind { const TCHAR* Name; SunsetHurt::EHow How; float Damage, Speed, Up, High; };
+		static const FKind Kinds[] = {
+			{ TEXT("shot"), SunsetHurt::Shot, 34.f, 350.f, 0.f, 0.72f }, { TEXT("head"), SunsetHurt::Shot, 102.f, 350.f, 0.f, 0.94f }, { TEXT("leg"), SunsetHurt::Shot, 34.f, 350.f, 0.f, 0.3f },
+			{ TEXT("shotgun"), SunsetHurt::Shot, 128.f, 650.f, 0.f, 0.7f }, { TEXT("punch"), SunsetHurt::Fist, 14.f, 210.f, 25.f, 0.88f }, { TEXT("kick"), SunsetHurt::Foot, 20.f, 330.f, 60.f, 0.6f },
+			{ TEXT("stab"), SunsetHurt::Blade, 45.f, 150.f, 0.f, 0.65f }, { TEXT("blast"), SunsetHurt::Blast, 70.f, 850.f, 330.f, 0.5f }, { TEXT("drop"), SunsetHurt::Drop, 40.f, 0.f, 0.f, 0.f } };
+		const bool bMe = Is(TEXT("hurtme"));
+		const FString Kind = A.Num() > 0 ? A[0].ToLower() : FString(TEXT("shot")), Side = A.Num() > 1 ? A[1].ToLower() : FString(TEXT("front"));
+		const float Hard = Num(A, 2, 1.f);
+		ACharacter* Who = bMe ? Cast<ACharacter>(PlayerPawn.Get()) : nullptr;
+		const bool bCrowd = A.IsValidIndex(3) && A[3].Equals(TEXT("crowd"), ESearchCase::IgnoreCase);
+		if (!bMe && !bCrowd && T.Put.Num() > 0) Who = Cast<ACharacter>(T.Put.Last().Get());
+		if (!bMe && !Who)
+		{
+			double Nearest = 4000.0;
+			for (TActorIterator<ACharacter> It(GetWorld()); It; ++It)
+			{
+				ACharacter* C = *It;
+				const double D = FVector::Dist(C->GetActorLocation(), Here);
+				if (D < Nearest && IsPerson(C) && !C->IsHidden() && !IsDown(C) && !C->Tags.Contains(TEXT("SunsetShown"))) { Nearest = D; Who = C; }
+			}
+			// (taken out of the crowd first, so that it is known who to look at)
+			if (ACharacter* Ours = Who && !OfficerOf(Who) ? StandIn(Who) : nullptr) Who = Ours;
+		}
+		if (!Who) { UE_LOG(LogSunsetTour, Warning, TEXT("%s: nobody there"), *Line); return true; }
+		const FVector Fwd = Who->GetActorForwardVector().GetSafeNormal2D(), Rt = Who->GetActorRightVector().GetSafeNormal2D();
+		const FVector Way = Side == TEXT("back") ? Fwd : Side == TEXT("left") ? Rt : Side == TEXT("right") ? -Rt : -Fwd;
+		const FVector Feet = Who->GetActorLocation() - FVector(0, 0, 90);
+		SunsetHurt::EHow How = SunsetHurt::Shot;
+		float Damage = 0.f, High = 0.5f;
+		FVector Push = FVector::ZeroVector;
+		if (Kind == TEXT("car"))
+		{
+			const double Speed = 100.0 * (A.IsValidIndex(2) ? Hard : 9.f);
+			How = SunsetHurt::Car;
+			Damage = float(SunsetHurt::CarHurts(Speed));
+			Push = Way * SunsetHurt::CarThrows(Speed) + FVector(0, 0, SunsetHurt::CarLifts(Speed));
+			High = 0.3f;
+		}
+		else for (const FKind& K : Kinds)
+		{
+			if (Kind != K.Name) continue;
+			How = K.How;
+			Damage = K.Damage * Hard;
+			Push = Way * K.Speed + FVector(0, 0, K.Up);
+			High = K.High;
+		}
+		const FVector At = Feet + FVector(0, 0, 180.0 * High) - Way * 12.0;
+		if (bMe) HurtMe(Damage, Push, At, How);
+		else HurtPerson(Who, Damage, Push, At, How == SunsetHurt::Fist || How == SunsetHurt::Foot, How, false);
+		T.Who = Who;
+		const FSunsetBody* B = BodyFor(Who);
+		const FSunsetWhole* W = WholeOf(Who);
+		UE_LOG(LogSunsetTour, Display, TEXT("%s: %s, %.0f off, pushed %.0f; now %s, mind %d, move %s"), *Line, *Who->GetName(), Damage, Push.Size(), !B ? TEXT("not hurt") : B->IsDown() ? TEXT("down") : TEXT("up"),
+			B ? int32(B->Mind) : -1, W && W->Doing.IsValid() ? UTF8_TO_TCHAR(W->Doing->Name.c_str()) : TEXT("none"));
+		return true;
+	}
+	if (Is(TEXT("mind")))
+	{
+		ACharacter* Who = Cast<ACharacter>(T.Who.Get());
+		if (!Who && T.Put.Num() > 0) Who = Cast<ACharacter>(T.Put.Last().Get());
+		static const TCHAR* const Minds[] = { TEXT("calm"), TEXT("fights"), TEXT("runs"), TEXT("cowers") };
+		if (Who && A.IsValidIndex(1) && A[1].Equals(TEXT("armed"), ESearchCase::IgnoreCase)) Who = DrawOn(Who);
+		if (FSunsetBody* B = Who ? BodyFor(Who, true) : nullptr)
+			for (int32 i = 0; i < int32(UE_ARRAY_COUNT(Minds)); ++i) if (A.Num() > 0 && A[0].Equals(Minds[i], ESearchCase::IgnoreCase)) { B->Mind = SunsetHurt::EMind(i); B->MindFor = 0.f; B->Cowered = 0.f; }
+		T.Who = Who;
+		UE_LOG(LogSunsetTour, Display, TEXT("mind %s: %s"), *Rest, *GetNameSafe(Who));
+		return true;
+	}
+	if (Is(TEXT("camwho")))
+	{
+		const AActor* Who = T.Who.Get();
+		if (!Who && T.Put.Num() > 0) Who = T.Put.Last().Get();
+		if (!Who) { UE_LOG(LogSunsetTour, Warning, TEXT("camwho: nobody was hit")); return true; }
+		const FVector L = Who->GetActorLocation(), From = L + FRotator(0.f, Who->GetActorRotation().Yaw, 0.f).RotateVector(FVector(Num(A, 0, 300.f), Num(A, 1), Num(A, 2, 40.f)));
+		TourCamera(PC, From, Toward(From, L), Num(A, 3, 60.f));
+		// (and how they are)
+		static const TCHAR* const States[] = { TEXT("up"), TEXT("falling"), TEXT("limp"), TEXT("lying"), TEXT("rising") };
+		const FSunsetBody* B = BodyFor(Who);
+		const FSunsetWhole* W = WholeOf(Who);
+		const ACharacter* C = Cast<ACharacter>(Who);
+		UE_LOG(LogSunsetTour, Display, TEXT("%s is %s (%.2f s), mind %d, move %s at %.2f, hips %.0f above their feet's place"), *Who->GetName(), B ? States[int32(B->State)] : TEXT("untouched"), B ? B->For : 0.f,
+			B ? int32(B->Mind) : -1, W && W->Doing.IsValid() ? UTF8_TO_TCHAR(W->Doing->Name.c_str()) : TEXT("none"), W ? W->DoingAt : 0.f,
+			C && C->GetMesh() ? C->GetMesh()->GetSocketLocation(TEXT("pelvis")).Z - L.Z + 90.0 : 0.0);
+		return true;
+	}
+	if (Is(TEXT("swing"))) { UE_LOG(LogSunsetTour, Display, TEXT("swing %s: %s"), *Rest, SwingAt(Num(A, 0) > 0.5f) ? TEXT("yes") : TEXT("NO")); return true; }
+	if (Is(TEXT("jump"))) { JumpKey(PC); return true; }
+	if (Is(TEXT("strip")))
+	{
+		// (a tenth of the speed: a picture takes a moment)
+		TArray<FString> More;
+		const FString Name = A.Num() > 0 ? A[0] : FString(TEXT("strip"));
+		const int32 Many = FMath::Clamp(int32(Num(A, 1, 8.f)), 1, 40);
+		const float Every = FMath::Max(0.02f, Num(A, 2, 0.15f));
+		More.Add(TEXT("exec slomo 0.1"));
+		More.Add(FString::Printf(TEXT("sheet %s %d 640"), *Name, FMath::Min(4, Many)));
+		for (int32 i = 0; i < Many; ++i)
+		{
+			if (A.IsValidIndex(3)) More.Add(FString::Printf(TEXT("camwho %.0f %.0f %.0f %.0f"), Num(A, 3), Num(A, 4), Num(A, 5, 40.f), Num(A, 6, 60.f)));
+			More.Add(FString::Printf(TEXT("shot %s_%d"), *Name, i + 1));
+			More.Add(FString::Printf(TEXT("wait %.2f"), FMath::Max(0.05f, Every * 10.f - 0.15f)));
+		}
+		More.Add(TEXT("sheetend"));
+		More.Add(TEXT("exec slomo 1"));
+		T.Lines.Insert(More, T.At);
+		return true;
+	}
 	if (Is(TEXT("camcar")))
 	{
 		// from beside the last car that was hit: camcar <ahead> <right> <up> <fov>
@@ -606,6 +723,14 @@ bool ASunsetCityDirector::TourLine(APlayerController* PC, const FString& Line)
 	if (Is(TEXT("do"))) { const bool bOk = PlayMove(*Rest); if (!bOk) UE_LOG(LogSunsetTour, Warning, TEXT("could not play %s"), *Rest); return true; }
 	if (Is(TEXT("menu"))) { OpenMenu(PC, int32(Num(A, 0, 1.f))); return true; }
 	if (Is(TEXT("closemenu"))) { CloseMenu(PC); return true; }
+	if (Is(TEXT("wear")) && A.Num() > 0 && !A[0].IsNumeric())
+	{
+		// (one of the game's own people, in their own clothes or City Sample's)
+		USunsetLook* Look = MadePerson(A[0]);
+		if (Look && A.IsValidIndex(1)) Look = Dressed(Look, FromWardrobe(A[1]));
+		UE_LOG(LogSunsetTour, Display, TEXT("wear %s: %s"), *Rest, WearLook(Look) ? TEXT("on") : TEXT("NO"));
+		return true;
+	}
 	if (Is(TEXT("wear"))) { const int32 n = int32(Num(A, 0)); if (Looks.IsValidIndex(n)) WearLook(Looks[n]); else UE_LOG(LogSunsetTour, Warning, TEXT("only %d looks"), Looks.Num()); return true; }
 	if (Is(TEXT("hud"))) { Hud.bHidden = Num(A, 0) < 0.5f; return true; }
 	if (Is(TEXT("fps")))

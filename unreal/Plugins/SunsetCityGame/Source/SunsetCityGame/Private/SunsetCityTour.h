@@ -30,6 +30,7 @@ struct FSunsetTour
 	TWeakObjectPtr<ACameraActor> Camera;
 	TWeakObjectPtr<AActor> Shown;          // (a mesh shown on its own, up in the air)
 	TArray<TWeakObjectPtr<AActor>> Put;    // (whoever was put there to be looked at, the last one last)
+	TWeakObjectPtr<AActor> Who;            // (whoever was hit last)
 	// a page of pictures: each shot goes on it, small, as well as in a file of its own
 	FString Sheet;
 	int32 SheetCols = 3, SheetWide = 640;

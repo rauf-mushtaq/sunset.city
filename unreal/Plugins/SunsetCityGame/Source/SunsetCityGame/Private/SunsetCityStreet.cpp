@@ -379,6 +379,7 @@ void ASunsetCityDirector::UpdateJob(float Dt)
 			P.bFighting = true;
 			P.Since = 0.f;
 			Note(TEXT("The mark has seen you!"));
+			DrawOn(Cast<ACharacter>(A));                                 // (from here on they are somebody of our own, with a gun in the hand: P is gone)
 		}
 		State = FString::Printf(TEXT("%d m away"), FMath::RoundToInt(D / 100.f));
 		break;

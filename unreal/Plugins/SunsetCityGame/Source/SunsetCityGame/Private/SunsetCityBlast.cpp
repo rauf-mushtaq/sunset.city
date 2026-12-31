@@ -7,6 +7,7 @@
 #include "SunsetCityBlast.h"
 #include "SunsetCityDirector.h"
 #include "SunsetCityGunModel.h"
+#include "SunsetCityHurt.h"
 #include "SunsetCityMass.h"
 #include "SunsetCitySynth.h"
 
