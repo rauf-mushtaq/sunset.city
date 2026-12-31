@@ -17,7 +17,12 @@ the PC's browser, once.
 Each step that is done is kept in the workshop's own copy (/Game/Workshop/<name>), so a run that is stopped goes on where it was; somebody who is already
 put together is only finished off (the skin under the clothes drawn in, the hair's colour). To make somebody again, write "again" behind the quality. It
 stops by itself while there is still room on the disk (SC_ROOM, GB). The report has a line for each step, and ends with "END".
+
+The editor keeps hold of some gigabytes for everybody it makes, and runs out of memory after five or so: SC_MOST=3 makes three and ends with "MORE", and
+"dev.ps1 batch" with a line "people" starts it again until there is nobody left (SC_GOES_ON=1: the report goes on where it was). Who is done, and how
+often somebody was tried (twice at most), is kept beside the report, in people-done.json.
 """
+import json
 import os
 import shutil
 import time
@@ -30,6 +35,7 @@ PRESETS = "/MetaHumanCharacter/Optional/Presets/"
 WARDROBE = "/MetaHumanCharacter/Optional/Grooms/Bindings/"
 OUT = "/Game/MetaHumans"
 ROOM = float(os.environ.get("SC_ROOM", "18"))
+MOST = int(os.environ.get("SC_MOST", "0"))                # (0: everybody in one go)
 SLOTS = {"hair": "Hair", "brows": "Eyebrows", "beard": "Beard", "mustache": "Mustache", "lashes": "Eyelashes", "fuzz": "Peachfuzz"}
 
 lib = unreal.EditorAssetLibrary
@@ -188,7 +194,18 @@ def main():
     people = os.environ.get("SC_PEOPLE") or os.path.join(here, "people.txt")
     to = os.path.join(here, "out", "people.txt")
     os.makedirs(os.path.dirname(to), exist_ok=True)
-    report = open(to, "w", encoding="utf-8")
+    report = open(to, "a" if os.environ.get("SC_GOES_ON") else "w", encoding="utf-8")
+    kept = os.path.join(os.path.dirname(to), "people-done.json")
+    try:
+        book = json.load(open(kept, encoding="utf-8"))
+    except Exception:
+        book = {}
+
+    def keep():
+        with open(kept, "w", encoding="utf-8") as f:
+            json.dump(book, f, indent=1)
+
+    made, more = 0, False
     try:
         for line in open(people, encoding="utf-8"):
             line = line.split("#")[0].strip()
@@ -201,23 +218,40 @@ def main():
             melanin, redness = (float(wears.pop(x)) if x in wears else None for x in ("melanin", "redness"))
             quality, again = (f[3] or "signin").split()[0], f[3].endswith("again")
             left = room()
+            there = lib.does_asset_exist("%s/%s/BP_%s" % (OUT, f[0], f[0]))
+            mine = book.setdefault(f[0], {"tries": 0, "done": False, "again": False})
+            wants = [melanin, redness]
+            if there and mine["done"] and mine.get("hair") == wants and (mine["again"] or not again):
+                continue                                 # (done, in this run or an earlier one)
             if left < ROOM:
                 say("%s: not made, only %.0f GB are free" % (f[0], left))
                 continue
             try:
-                there = lib.does_asset_exist("%s/%s/BP_%s" % (OUT, f[0], f[0]))
-                if there and not again:
+                if there and not (again and not mine["again"]):
                     say("%s: put together before" % f[0])
                 else:
-                    one(f[0], f[1], f[2], quality, wears, f[5])
+                    if mine["tries"] >= 2:
+                        say("%s: tried twice, left out" % f[0])
+                        continue
+                    if MOST and made >= MOST:
+                        more = True
+                        break
+                    made += 1
+                    mine["tries"] += 1
+                    keep()
+                    if not one(f[0], f[1], f[2], quality, wears, f[5]):
+                        continue
+                    mine["again"] = again
                 if quality != "signin":
                     finish(f[0], melanin, redness)
+                    mine.update(done=True, hair=wants, tries=0)
+                    keep()
             except Exception:
                 say("%s: %s" % (f[0], traceback.format_exc()))
             say("  %.1f GB free" % room())
             unreal.SystemLibrary.collect_garbage()
     finally:
-        say("END")
+        say("MORE" if more else "END")
         report.close()
         unreal.SystemLibrary.quit_editor()
 

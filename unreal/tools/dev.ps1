@@ -11,7 +11,9 @@
 #   dev.ps1 go     -Ref <commit> -Tour <file>      update, then run: one step from a change to its pictures (stops there if the build fails)
 #   dev.ps1 python -Script <file>                  a Python script in the editor without a window
 #   dev.ps1 batch  -List <file>                    several of these one after another, one to a line: "tour <file>", "live <file>", "python <file>", "pythongpu <file>",
-#                                                  "build" (what follows  --  on a line is added to the game's or the editor's own command); a second tour's log is run-game2.log...
+#                                                  "build" (what follows  --  on a line is added to the game's or the editor's own command); a second tour's log is run-game2.log...;
+#                                                  "update" (as above, of -Ref), "people [GB]" (the people workshop, started again until everybody in people.txt is made
+#                                                  or no more than so many GB are free), "links" (those people into the game's project, as hard links: no room taken twice)
 #   dev.ps1 get    -List <file>                    downloads (lines of: folder-or-file<TAB>https address[<TAB>md5]) into out\get, or -To <folder>
 #   dev.ps1 status [-Lines n] [-Wait seconds]      what is running and the end of its log (-Wait: until it ends, or that long)
 #   dev.ps1 stop                                   stops what this file started, nothing else
@@ -264,6 +266,24 @@ switch ($Do) {
                     $body += (Get-PythonLine $File ($p[0] -eq 'pythongpu') (Join-Path $Out ('python-editor' + $(if ($scripts -gt 1) { [string]$scripts } else { '' }) + '.log')) $More)
                 }
                 'build' { $body += (Get-BuildLine $More); $body += 'if errorlevel 1 (echo [the build failed: the rest is left out] & exit /b 1)' }
+                'update' { $body += (Get-UpdateLines); $body += 'if errorlevel 1 (echo [the update failed: the rest is left out] & exit /b 1)' }
+                'people' {
+                    # (three people an editor: it does not let go of what it needed for them)
+                    $log = Join-Path $Out 'run-editorpeople.log'
+                    $told = Join-Path $Out 'people.txt'
+                    $exe = Join-Path (Get-EngineRoot) 'Engine\Binaries\Win64\UnrealEditor.exe'
+                    $shop = Join-Path (Split-Path -Parent $Here) 'Packs\Packs.uproject'
+                    $body += @(('del /q "' + $told + '" 2>nul'), 'set "SC_MOST=3"', 'set "SC_GOES_ON=1"', ('set "SC_ROOM=' + $(if ($File -match '^[0-9]+$') { $File } else { '18' }) + '"'),
+                        'for /L %%i in (1,1,14) do (', ('del /q "' + $log + '" 2>nul'),
+                        ('start "" /wait "' + $exe + '" "' + $shop + '" -RenderOffscreen -nosplash -nosound -nop4 -unattended -abslog="' + $log + '" -ExecutePythonScript="' + (Join-Path $Here 'make_people.py').Replace('\', '/') + '"'),
+                        ('findstr /R /C:" END$" "' + $told + '" >nul && goto people_made'), ')', ':people_made')
+                }
+                'links' {
+                    $cp = Join-Path (Split-Path -Parent (Split-Path -Parent (Get-Command git).Source)) 'usr\bin\cp.exe'
+                    $from = Join-Path (Split-Path -Parent $Here) 'Packs\Content\MetaHumans'
+                    $into = Join-Path (Split-Path -Parent (Get-Project)) 'Content\MetaHumans'
+                    $body += @(('if not exist "' + $into + '" mkdir "' + $into + '"'), ('"' + $cp + '" -alf "' + $from.Replace('\', '/') + '/." "' + $into.Replace('\', '/') + '/"'), 'echo [people linked into the game, code %errorlevel%]')
+                }
                 default { throw ('a strange line in the list: ' + $l) }
             }
         }
