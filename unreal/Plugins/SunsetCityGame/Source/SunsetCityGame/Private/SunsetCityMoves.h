@@ -169,8 +169,9 @@ namespace SunsetMoves
 	inline bool OneWay(int P) { return P == LowerArmL || P == LowerArmR || P == CalfL || P == CalfR; }
 
 	// Full: the whole body. Upper: the spine, the head and the arms, over the legs as they go. Torso: the spine and the head only (the arms go
-	// with the chest as they are: a flinch while a gun is aimed). Hold: a gun held (the first frame aimed, the second low and ready).
-	enum class EMode { Full, Upper, Hold, Torso };
+	// with the chest as they are: a flinch while a gun is aimed). Hold: a gun held (the first frame aimed, the second low and ready). Added: the
+	// spine, the head and the arms turned as far as the move turns them from its first frame, whatever they were doing (a shot, someone hit).
+	enum class EMode { Full, Upper, Hold, Torso, Added };
 
 	// What a hold's ready frame moves: Turned (a hold of one frame: that frame turned down, the right arm only), Right (the second frame's
 	// right arm), Arms (both arms) or None (nothing: the hold shows only while aiming).
@@ -277,7 +278,7 @@ namespace SunsetMoves
 			const std::string Rest = Sp == std::string::npos ? std::string() : L.substr(Sp + 1);
 			if (Key == "move") Out.Name = Rest;
 			else if (Key == "fps") Out.Fps = std::atof(Rest.c_str());
-			else if (Key == "mode") Out.Mode = Rest == "upper" ? EMode::Upper : Rest == "hold" ? EMode::Hold : Rest == "torso" ? EMode::Torso : EMode::Full;
+			else if (Key == "mode") Out.Mode = Rest == "upper" ? EMode::Upper : Rest == "hold" ? EMode::Hold : Rest == "torso" ? EMode::Torso : Rest == "added" ? EMode::Added : EMode::Full;
 			else if (Key == "aim") { Out.Aim = std::fmin(1.0, std::fmax(0.0, std::atof(Rest.c_str()))); bAimSaid = true; }
 			else if (Key == "loop") Out.bLoop = std::atoi(Rest.c_str()) != 0;
 			else if (Key == "stride") Out.Stride = std::fmax(0.0, std::atof(Rest.c_str()));
@@ -763,6 +764,37 @@ namespace SunsetMoves
 		Pose.MoveBone(Rig, Rig.Bone[Pelvis], Rig.Up * (Want - Lowest));
 	}
 
+	// A move put on over the pose as it is, whatever that is (a shot's kick, a flinch: Added, Torso): each part turned as far as the move has turned it
+	// since its first frame, Weight (0..1) of the way. So a gun kicks up from where it is aimed, and someone hit goes on walking. Torso: the chest and
+	// the head only, the arms carried along with them.
+	inline void AddMove(const FRig& Rig, FPose& Pose, const FMove& M, double Time, double Weight, const FHow& How = FHow())
+	{
+		if (M.Frames.size() < 2 || Weight <= 0.0) return;
+		const FFrame Now = Sample(M, Time);
+		const FFrame& First = M.Frames.front();
+		const FRot Aim = AxisAngle(Rig.Up, How.Yaw) * AxisAngle(Rig.Right, -How.Pitch);
+		const FRot HalfAim = AxisAngle(Rig.Up, How.Yaw * 0.5) * AxisAngle(Rig.Right, -How.Pitch * 0.5);
+		const int Last = M.Mode == EMode::Torso ? int(Head) : int(HandR);
+		FRot Want[NumParts];
+		for (int P = Chest; P <= Last; ++P)
+		{
+			const FVec A1 = InBody(Rig, First.First[P]), B1 = InBody(Rig, Now.First[P]);
+			const FRot Since = OneWay(P) ? Between(A1, B1)
+				: FromAxes(B1, InBody(Rig, Now.Second[P])) * Inverse(FromAxes(A1, InBody(Rig, First.Second[P])));
+			const FRot& By = P == Chest ? HalfAim : Aim;
+			Want[P] = Part(By * Since * Inverse(By), std::fmin(1.0, Weight)) * PartNow(Rig, Pose, P);
+		}
+		const auto Go = [&](int P, const std::vector<int>& Along)
+		{
+			const FRot Q = Want[P] * Inverse(PartNow(Rig, Pose, P));
+			const double Share = 1.0 / double(Along.size());
+			for (int B : Along) Pose.TurnBone(Rig, B, Part(Q, Share));
+		};
+		Go(Chest, Rig.Spine);
+		Go(Head, Rig.Neck);
+		for (int P = UpperArmL; P <= Last; ++P) Pose.TurnBone(Rig, Rig.Bone[P], Want[P] * Inverse(PartNow(Rig, Pose, P)));
+	}
+
 	// Bone From and every bone that hangs from it, added to Mask (which has a place for every bone).
 	inline void MarkFrom(const FRig& Rig, int From, std::vector<char>& Mask)
 	{
@@ -858,7 +890,8 @@ namespace SunsetMoves
 
 	// The left hand put on the gun in the right hand: its palm at Spot (in the gun's frame: x along the barrel, y right, z up, from the middle
 	// of its grip), its knuckles and its index finger's side pointing Knuckles and Side (also the gun's), the arm bent to reach it with the
-	// elbow on the side it is on now. False if the hands have no fingers to tell by. (Too far away: the arm straight towards it.)
+	// elbow on the side it is on now, the shoulder brought forward if the arm alone does not get there. False if the hands have no fingers to
+	// tell by. (Too far away: the arm straight towards it.)
 	inline bool ReachLeftHand(const FRig& Rig, FPose& Pose, const FVec& Spot, const FVec& Knuckles, const FVec& Side, const FMove* Hold = nullptr)
 	{
 		FVec O, X, Y, Z;
@@ -869,9 +902,22 @@ namespace SunsetMoves
 		const double Palm = PalmOf(Rig, 0) * 0.55;
 		const FVec Wrist = O + X * Spot.X + Y * Spot.Y + Z * Spot.Z - K * Palm;
 
-		const FVec Sh = Pose.At(Ua), El = Pose.At(La), Wr = Pose.At(Hl);
-		const double A = Length(El - Sh), B = Length(Wr - El);
+		const double A = Length(Pose.At(La) - Pose.At(Ua)), B = Length(Pose.At(Hl) - Pose.At(La));
 		if (A < 1e-3 || B < 1e-3) return false;
+		if (const int Cb = Rig.CollarBone[0]; Cb >= 0)
+		{
+			// (the collar bone turned towards it just as far as it needs, up to 25 degrees)
+			const FVec Root = Pose.At(Cb), Bone = Pose.At(Ua) - Root, To = Wrist - Root;
+			const double C = Length(Bone), W = Length(To), Reach = (A + B) * 0.985;
+			const FVec Axis = Unit(Cross(Bone, To));
+			if (C > 1e-3 && W > 1e-3 && Length(Axis) > 0.5 && Length(Wrist - Pose.At(Ua)) > Reach)
+			{
+				const double Between0 = std::acos(std::fmin(1.0, std::fmax(-1.0, Dot(Bone, To) / (C * W))));
+				const double Needs = std::acos(std::fmin(1.0, std::fmax(-1.0, (W * W + C * C - Reach * Reach) / (2.0 * W * C))));
+				Pose.TurnBone(Rig, Cb, AxisAngle(Axis, std::fmin(0.436, std::fmax(0.0, Between0 - Needs))));
+			}
+		}
+		const FVec Sh = Pose.At(Ua), El = Pose.At(La);
 		const FVec U = Unit(Wrist - Sh, Rig.Fwd);
 		const double D = std::fmin(A + B - 1e-3, std::fmax(std::fabs(A - B) + 1e-3, Length(Wrist - Sh)));
 		const FVec Pole = Unit(Flat(El - Sh, U), Unit(Flat(Rig.Up * -1.0, U), Rig.Right * -1.0));
@@ -883,6 +929,12 @@ namespace SunsetMoves
 		Pose.TurnBone(Rig, La, Between(Unit(Pose.At(Hl) - ElNow), Unit(Sh + U * D - ElNow)));
 		Pose.TurnBone(Rig, Hl, ToWanted(Rig, Pose, HandL, K, S));
 		return true;
+	}
+
+	// The bones of an arm (its shoulder with it) added to Mask.
+	inline void MarkArm(const FRig& Rig, int Side, std::vector<char>& Mask)
+	{
+		MarkFrom(Rig, Rig.CollarBone[Side] >= 0 ? Rig.CollarBone[Side] : Rig.Bone[Side ? UpperArmR : UpperArmL], Mask);
 	}
 
 	// A hand's fingers closed (or opened) as F says, Weight (0..1) of the way from how they are. The hand stays where it is.

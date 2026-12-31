@@ -55,6 +55,7 @@ class ACharacter;
 class USunsetCityRadio;
 class UAnimSequenceBase;
 struct FHitResult;
+struct FSunsetGunModel;
 struct FSunsetTour;
 
 USTRUCT()
@@ -86,7 +87,9 @@ struct FSunsetOfficer
 	GENERATED_BODY()
 
 	UPROPERTY() TObjectPtr<ACharacter> Body = nullptr;
-	UPROPERTY() TObjectPtr<USceneComponent> Gun = nullptr;          // (the pistol, built: SunsetCityGunMesh.h)
+	UPROPERTY() TObjectPtr<USceneComponent> Gun = nullptr;          // (the pistol)
+	TSharedPtr<FSunsetGunModel> Pistol;                      // (from its real parts, if they are there)
+	float SinceShot = 100.f;
 	FVector Muzzle = FVector::ZeroVector;                    // (where a shot leaves it, in its own space)
 	UPROPERTY() TObjectPtr<APawn> Car = nullptr;            // the car they came in (they go back to it)
 	float Health = 100.f;
@@ -104,6 +107,18 @@ struct FSunsetTracer
 	UPROPERTY() TObjectPtr<UPointLightComponent> Light = nullptr;
 	FVector From = FVector::ZeroVector, To = FVector::ZeroVector;
 	float Life = 0.f;
+};
+
+// Something small that has fallen from a gun: a spent case, a magazine.
+USTRUCT()
+struct FSunsetDropped
+{
+	GENERATED_BODY()
+
+	UPROPERTY() TObjectPtr<UStaticMeshComponent> Mesh = nullptr;
+	FVector Vel = FVector::ZeroVector, Spin = FVector::ZeroVector;
+	float Life = 0.f;
+	bool bLies = false;
 };
 
 // Someone in the street the player has hurt, or who has a gun and fights back (City Sample's crowd: the people near the camera are actors).
@@ -331,8 +346,12 @@ private:
 	void BuildGun(USkeletalMeshComponent* Hand);
 	// (a weapon's model into a mesh, each paint a section: the rounds' sections into Rounds; false if it is not a gun, else its muzzle)
 	bool FillWeaponMesh(UProceduralMeshComponent* Into, int32 ForWeapon, TArray<int32>* Rounds, FVector& OutMuzzle);
-	void SkinLyraGun(USkeletalMeshComponent* LyraGun, int32 ForWeapon);
 	bool BuiltMuzzle(FVector& Out) const;
+	// the real models, put together from their parts (SunsetCityGunModel.cpp), and what falls from them
+	bool UpdateHandGun(USkeletalMeshComponent* Hand);
+	void SkinHandGun();
+	void DropPiece(UStaticMesh* Mesh, const FTransform& From, const FVector& Vel, float Life);
+	void UpdateDropped(float Dt);
 	void ResetCombat();
 	bool IsPerson(const AActor* A) const;
 	FSunsetPerson& PersonOf(AActor* A);
@@ -350,7 +369,6 @@ private:
 	void LoadMyMoves();
 	void PlayAction(const TCHAR* Key, const TCHAR* Fallback = nullptr, float Seconds = 0.f);
 	void UpdateAnims(float Dt);
-	bool LyraGunModel(USkeletalMeshComponent* Hand);
 	USunsetArmedAnim* ArmedAnim() const;
 	void UpdateArmed();
 	void Disarm();
@@ -367,7 +385,7 @@ private:
 	void FaceCamera(ACharacter* C, bool bFace);
 	void BodyShot(float Strength);
 	bool PlayerCanUse(const UAnimSequenceBase* Anim) const;
-	bool GunGrip(USkeletalMeshComponent* Hand, const USkeletalMesh* Gun, float Ahead, FTransform& Out) const;
+	bool GunGrip(USkeletalMeshComponent* Hand, int32 ForWeapon, FTransform& Out) const;
 
 	// jumping, over things, rolling and diving (SunsetCityJump.cpp)
 	void JumpKey(APlayerController* PC);
@@ -378,7 +396,7 @@ private:
 	// police on foot (SunsetCityOfficers.cpp): out of a car that has stopped near you; at one star they come to arrest you, from two they shoot
 	void UpdateOfficers(float Dt);
 	void DropOfficers(FSunsetCop& Cop);
-	ACharacter* SpawnOfficer(const FVector& Ground, float Yaw, USceneComponent*& OutGun, FVector& OutMuzzle);
+	ACharacter* SpawnOfficer(const FVector& Ground, float Yaw, USceneComponent*& OutGun, FVector& OutMuzzle, TSharedPtr<FSunsetGunModel>& OutPistol);
 	float WalkOfficer(FSunsetOfficer& Off, const FVector& Target, float Speed, float Dt);
 	void OfficerShoots(FSunsetOfficer& Off, float Dist);
 	bool HurtOfficer(AActor* A, float Damage, const FVector& Push, const FVector& At);
@@ -572,7 +590,6 @@ private:
 	int32 LyraListed = 0, LyraNotLoaded = 0, LyraWrongKind = 0;
 	FString StartNote;                           // what is missing, said on screen a few seconds after the start (Lyra's models, the rooms)
 	float StartNoteIn = -1.f;
-	UPROPERTY() TObjectPtr<USkeletalMeshComponent> GunSkel = nullptr;
 	UPROPERTY() TObjectPtr<UAnimMontage> HoldMontage = nullptr;
 	UPROPERTY() TObjectPtr<UAnimMontage> ProbeMontage = nullptr;
 	UPROPERTY() TSubclassOf<UAnimInstance> OriginalAnimClass;
@@ -659,6 +676,14 @@ private:
 	TArray<int32> GunRounds;                     // (the built model's sections that are its round: the rocket)
 	FVector GunMuzzleAt = FVector::ZeroVector;   // (where a shot leaves the built model, in its own space, if it is a gun)
 	bool bGunMuzzleAt = false;
+	TSharedPtr<FSunsetGunModel> HandGun;         // the weapon in hand, from its real parts
+	TSet<int32> NoParts;                         // (weapons whose real models are not there: the built one instead)
+	UPROPERTY() TArray<FSunsetDropped> Dropped;  // spent cases, empty magazines
+	float SinceShot = 100.f;                     // (seconds since this weapon's last shot)
+	float ReloadLasts = 0.f, WasReloading = -1.f;          // (how long this reload takes; how far through it was a moment ago, 0 to 1)
+	bool bCaseOwed = false;                      // (a shot's case has yet to come out)
+	int32 GoingQuarter = 0;                      // (which way the legs go with a gun in hand: 0 ahead, 1 right, 2 back, 3 left; and whether they do)
+	bool bGaitGoes = false;
 	int32 SlotTry = 0;                           // (which of the slot names the character's animation has: found by trying them, see UpdateAnims)
 	float SlotProbe = -1.f;
 	bool bNoSlot = false;

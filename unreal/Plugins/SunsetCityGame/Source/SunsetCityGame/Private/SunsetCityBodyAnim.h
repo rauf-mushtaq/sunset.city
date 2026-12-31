@@ -11,6 +11,7 @@
 #include "Animation/AnimInstance.h"
 #include "Animation/AnimInstanceProxy.h"
 #include "SunsetCityFaceLogic.h"
+#include "SunsetCityGunParts.h"
 #include "SunsetCityMoves.h"
 #include "SunsetCityBodyAnim.generated.h"
 
@@ -67,6 +68,15 @@ struct FSunsetActingPose
 	void TurnHead(const SunsetMoves::FRig& Rig, SunsetMoves::FPose& Posed, std::vector<SunsetMoves::FXf>& Base) const;
 };
 
+// A shot or a flinch: put on over whatever the body does at the moment, and gone again; several can be on at once.
+struct FSunsetJolt
+{
+	TSharedPtr<const SunsetMoves::FMove> Move;
+	float Time = 0.f, Speed = 1.f, Weight = 1.f;
+	bool bGoing = false;          // (another of its kind has started: this one fades quickly)
+	float Now() const { return Weight * FMath::Clamp((float(Move->Length()) - Time) / 0.25f, 0.f, 1.f); }
+};
+
 struct FSunsetBodyProxy : public FAnimInstanceProxy
 {
 	FSunsetBodyProxy() {}
@@ -83,12 +93,19 @@ struct FSunsetBodyProxy : public FAnimInstanceProxy
 	float TakeOverAlpha = 0.f;
 	TSharedPtr<const SunsetMoves::FMove> PlayingMove, FadingMove, HoldMove, OldHold;          // (OldHold: the hold before, blended away)
 	float MoveTime = 0.f, MoveSpeed = 1.f, OldTime = 0.f, OldSpeed = 1.f, OldWeight = 0.f;
+	TArray<FSunsetJolt> Jolts;
 	float HoldAlpha = 0.f, OldHoldAlpha = 0.f, AimAlpha = 0.f, Pitch = 0.f, Yaw = 0.f, Kick = 0.f;
 	bool bPlayingUnder = false, bFadingUnder = false;          // (a jump: the weapon's hold goes on over it, so a gun stays up)
-	// going round and round over City Sample's own legs: running flat out, or walking or running with a gun aimed (and the one before it,
-	// blended away: they all start as the right foot comes down, so one phase does for both)
-	TSharedPtr<const SunsetMoves::FMove> SprintMove, OldSprint;
-	float SprintAlpha = 0.f, SprintPhase = 0.f, OldSprintShare = 0.f, LegsYaw = 0.f;
+	// going round and round over City Sample's own legs: running flat out, or walking or running with a gun in hand (and the one before it,
+	// blended away: they all start with the right foot ahead, so one count of the times round does for both)
+	TSharedPtr<const SunsetMoves::FMove> SprintMove, SprintMate, OldSprint, OldMate;
+	float SprintAlpha = 0.f, SprintRound = 0.f, OldSprintShare = 0.f, LegsYaw = 0.f;
+	float MateShare = 0.f, OldMateShare = 0.f;            // (another cycle mixed in: a walk and a jog, by how fast they go)
+	float CycleArms = 0.f;                                // (how far the arms go with it too: a gun carried low as they walk or run)
+	bool bBareArms = false;                               // (nothing in hand: the arms stay as they are)
+	const SunsetGunParts::FKit* Kit = nullptr;            // the weapon in hand (its reload moves the left hand from part to part)
+	float SlidBack = 0.f;                                 // (cm: how far back the left hand has pulled the pump)
+	float SwayPitch = 0.f, SwayYaw = 0.f, SwayClock = 0.f;          // (nobody holds a gun quite still)
 	FSunsetActingPose Acting;          // (in a conversation)
 };
 
@@ -107,7 +124,13 @@ public:
 	TSharedPtr<const SunsetMoves::FMove> Sprint;          // running flat out (Run_Sprint), or on the move with a gun aimed (Run_Shoot, Walk_Shoot)
 	bool bSprinting = false;
 	float GroundSpeed = 0.f;                              // (cm a second)
-	float GoingWay = 0.f;                                 // (radians to the right of the way the body faces: which way it goes, with a gun aimed)
+	float GoingWay = 0.f;                                 // (radians to the right of the way the cycle goes: which way the body goes, with a gun in hand)
+	TSharedPtr<const SunsetMoves::FMove> SprintMate;      // another cycle mixed in, and how much of it (a walk and a jog, by how fast they go)
+	float MateShare = 0.f;
+	bool bCycleArms = false;                              // (the arms go with it too: a gun carried low, both hands on it)
+	bool bBareArms = false;                               // (only the legs and the body: nothing in hand)
+	const SunsetGunParts::FKit* Kit = nullptr;            // the weapon in hand, and how far back its pump is pulled (cm)
+	float SlidBack = 0.f;
 	float SlowestRound = 1.45f, FastestRound = 2.4f;      // (times round a second)
 
 	// (bUnder: under the weapon's hold, which goes on over it: a jump)
@@ -121,11 +144,12 @@ public:
 	bool bHoldShown = false;                              // the gun pose is not all blended away yet
 	bool bSprintShown = false;                            // (nor the sprint)
 	bool bActing = false;                                 // (nor what they do in a conversation)
-	bool IsBusy() const { return bMoving || bHoldShown || bSprintShown || bActing || bLooks; }
+	bool bJolting = false;                                // (nor a shot or a flinch)
+	bool IsBusy() const { return bMoving || bHoldShown || bSprintShown || bActing || bLooks || bJolting; }
 
 	// (handed to the proxy)
-	TSharedPtr<const SunsetMoves::FMove> PendingMove;
-	float PendingSpeed = 1.f, PendingRecoil = 0.f;
+	TSharedPtr<const SunsetMoves::FMove> PendingMove, PendingJolt;
+	float PendingSpeed = 1.f, PendingRecoil = 0.f, PendingJoltSpeed = 1.f;
 	bool bPendingUnder = false;
 	TArray<FTransform> TakeOver;
 
@@ -141,6 +165,8 @@ protected:
 struct FSunsetPersonMoves
 {
 	TSharedPtr<const SunsetMoves::FMove> Idle, Walk, Run, Sprint, Hold, Raise;
+	// (walking and running ahead, to the right, back and to the left, if they have them: with a pistol in hand; in place of Walk and Run)
+	TSharedPtr<const SunsetMoves::FMove> Walks[4], Runs[4];
 };
 
 struct FSunsetPersonProxy : public FAnimInstanceProxy
@@ -155,7 +181,9 @@ struct FSunsetPersonProxy : public FAnimInstanceProxy
 	FSunsetPersonMoves Moves;
 	TSharedPtr<const SunsetMoves::FMove> Once;          // a move played once over the rest (a flinch)
 	float OnceTime = 0.f;
-	float Phase = 0.f, IdlePhase = 0.f, RaisePhase = 0.f;          // (how far round each cycle)
+	float Round = 0.f, IdlePhase = 0.f, RaisePhase = 0.f;          // (how many times round the legs have gone, up to twelve; how far round the others)
+	int32 Quarter = 0, OldQuarter = 0;                              // (which of Walks and Runs, and the one before, blended away)
+	float OldQuarterShare = 0.f;
 	float Speed = 0.f, LegsYaw = 0.f, WalkShare = 0.f, RunShare = 0.f, SprintShare = 0.f;
 	float HoldAlpha = 0.f, AimAlpha = 0.f, RaiseAlpha = 0.f, Pitch = 0.f, Yaw = 0.f, Kick = 0.f;
 	FSunsetActingPose Acting;          // (the head turned to someone; gestures)

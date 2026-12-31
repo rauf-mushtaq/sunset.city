@@ -13,34 +13,34 @@ import os
 import re
 import unreal
 
-VERSION = 2
+VERSION = 3
 HOME = '/Game/Characters/Heroes/Mannequin/Animations/'
 PARTS = ['pelvis', 'chest', 'head', 'upperarm_l', 'lowerarm_l', 'hand_l', 'upperarm_r', 'lowerarm_r', 'hand_r',
          'thigh_l', 'calf_l', 'foot_l', 'thigh_r', 'calf_r', 'foot_r']
 FINGERS = ['thumb', 'index', 'middle', 'ring', 'pinky']
 FPS = 30.0
 
-# name, mode, the animation(s) it is made from (a hold: aimed, then ready), more lines
+# name, mode, the animation(s) it is made from (a hold: aimed, then ready), more lines (aim: how far it turns with where the camera looks)
 WANTS = [
     ('Hold_Pistol', 'hold', ['Locomotion/Pistol/MM_Pistol_Idle_ADS', 'Locomotion/Pistol/MM_Pistol_Idle_Hipfire'], {'ready': 'arms'}),
     ('Hold_SMG', 'hold', ['Locomotion/Rifle/MM_Rifle_Idle_ADS', 'Locomotion/Rifle/MM_Rifle_Idle_Hipfire'], {'ready': 'arms'}),
     ('Hold_Shotgun', 'hold', ['Locomotion/Shotgun/MM_Shotgun_Idle_ADS', 'Locomotion/Shotgun/MM_Shotgun_Idle_Hipfire'], {'ready': 'arms'}),
-    ('ReloadPistol_Lyra', 'upper', ['Actions/MM_Pistol_Reload'], {}),
-    ('ReloadRifle_Lyra', 'upper', ['Actions/MM_Rifle_Reload'], {}),
-    ('ReloadShotgun_Lyra', 'upper', ['Actions/MM_Shotgun_Reload'], {}),
-    ('EquipPistol_Lyra', 'upper', ['Actions/MM_Pistol_Equip'], {}),
-    ('EquipRifle_Lyra', 'upper', ['Actions/MM_Rifle_Equip'], {}),
-    ('FirePistol_Lyra', 'upper', ['Actions/MM_Pistol_Fire'], {}),
-    ('FireRifle_Lyra', 'upper', ['Actions/MM_Rifle_Fire'], {}),
-    ('FireShotgun_Lyra', 'upper', ['Actions/MM_Shotgun_Fire'], {}),
-    ('ButtPistol_Lyra', 'upper', ['Actions/MM_Pistol_Melee'], {}),
-    ('ButtRifle_Lyra', 'upper', ['Actions/MM_Rifle_Melee'], {}),
-    ('ButtShotgun_Lyra', 'upper', ['Actions/MM_Shotgun_Melee'], {}),
-    ('Throw_Lyra', 'upper', ['Actions/MM_Rifle_GrenadeToss'], {}),
+    ('ReloadPistol_Lyra', 'upper', ['Actions/MM_Pistol_Reload'], {'aim': 0.5}),
+    ('ReloadRifle_Lyra', 'upper', ['Actions/MM_Rifle_Reload'], {'aim': 0.5}),
+    ('ReloadShotgun_Lyra', 'upper', ['Actions/MM_Shotgun_Reload'], {'aim': 0.5}),
+    ('EquipPistol_Lyra', 'upper', ['Actions/MM_Pistol_Equip'], {'aim': 0.5}),
+    ('EquipRifle_Lyra', 'upper', ['Actions/MM_Rifle_Equip'], {'aim': 0.5}),
+    ('FirePistol_Lyra', 'added', ['Actions/MM_Pistol_Fire'], {'aim': 1}),
+    ('FireRifle_Lyra', 'added', ['Actions/MM_Rifle_Fire'], {'aim': 1}),
+    ('FireShotgun_Lyra', 'added', ['Actions/MM_Shotgun_Fire'], {'aim': 1}),
+    ('ButtPistol_Lyra', 'upper', ['Actions/MM_Pistol_Melee'], {'aim': 0.4}),
+    ('ButtRifle_Lyra', 'upper', ['Actions/MM_Rifle_Melee'], {'aim': 0.4}),
+    ('ButtShotgun_Lyra', 'upper', ['Actions/MM_Shotgun_Melee'], {'aim': 0.4}),
+    ('Throw_Lyra', 'upper', ['Actions/MM_Rifle_GrenadeToss'], {'aim': 0.7}),
 ]
 for w in ('Back_Lgt_01', 'Back_Med_01', 'Front_Hvy_01', 'Front_Lgt_01', 'Front_Lgt_02', 'Front_Lgt_03', 'Front_Lgt_04', 'Front_Med_01',
           'Front_Med_02', 'Left_Lgt_01', 'Left_Med_01', 'Right_Lgt_01', 'Right_Med_01'):
-    WANTS.append(('React%s' % w.replace('_', '', 1).replace('_01', '_A').replace('_02', '_B').replace('_03', '_C').replace('_04', '_D'), 'upper',
+    WANTS.append(('React%s' % w.replace('_', '', 1).replace('_01', '_A').replace('_02', '_B').replace('_03', '_C').replace('_04', '_D'), 'added',
                   ['Actions/MM_HitReact_' + w], {}))
 for w, n in (('Back_01', 'Back_A'), ('Front_01', 'Front_A'), ('Front_02', 'Front_B'), ('Front_03', 'Front_C'), ('Left_01', 'Left_A'), ('Right_01', 'Right_A')):
     WANTS.append(('Die' + n, 'full', ['Actions/MM_Death_' + w], {}))
@@ -52,6 +52,9 @@ for gun, short in (('Pistol', 'Pistol'), ('Rifle', 'Rifle'), ('Unarmed', 'Free')
     WANTS.append(('IdleLook_' + short, 'full', ['Locomotion/%s/%s' % (gun, {'Pistol': 'MM_Pistol_IdleBreak_Scan', 'Rifle': 'MM_Rifle_IdleBreak_Scan',
                                                                               'Unarmed': 'MF_Unarmed_Idle_Break'}[gun])], {}))
 WANTS.append(('IdleFidget_Rifle', 'full', ['Locomotion/Rifle/MM_Rifle_IdleBreak_Fidget'], {}))
+for gun in ('Pistol', 'Rifle', 'Shotgun'):
+    WANTS.append(('Stand_' + gun, 'full', ['Locomotion/%s/MM_%s_Idle_Hipfire' % (gun, gun)], {'loop': 1}))          # (standing with it, low and ready; and aiming)
+    WANTS.append(('Aimed_' + gun, 'full', ['Locomotion/%s/MM_%s_Idle_ADS' % (gun, gun)], {'loop': 1}))
 for gun in ('Pistol', 'Rifle'):
     WANTS.append(('CrouchIdle_' + gun, 'full', ['Locomotion/%s/MM_%s_Crouch_Idle' % (gun, gun)], {'loop': 1}))
     for way in ('Fwd', 'Bwd', 'Left', 'Right'):
@@ -319,7 +322,7 @@ def make(folder):
                 n, first = rounds(frames, body, unit(over))
                 more['rounds'] = str(n)
                 frames = frames[first:-1] + frames[:first + 1]
-        elif mode == 'upper' or mode == 'full':
+        elif mode in ('upper', 'full', 'added'):
             for fr in frames:
                 l, r = body.fingers(fr, 'l'), body.fingers(fr, 'r')
                 if l and r:

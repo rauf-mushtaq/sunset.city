@@ -1,7 +1,8 @@
-// The weapon in the player's hand: Lyra's model where there is one (SunsetCityLyra.cpp), otherwise a mesh built here from the models in
-// SunsetCityGunMesh.h (the rocket launcher always, as Lyra has none), and every weapon in its own skin, Lyra's models too.
+// The weapon in the player's hand: the real model put together from its parts (SunsetCityGunModel.cpp); where that is not there (the rooms' and
+// guns' models could not be downloaded), a mesh built here from the shapes in SunsetCityGunMesh.h, in the weapon's own skin.
 #include "SunsetCityDirector.h"
 #include "SunsetCityGunMesh.h"
+#include "SunsetCityGunModel.h"
 
 #include "Components/SkeletalMeshComponent.h"
 #include "Engine/Texture.h"
@@ -30,8 +31,8 @@
 #endif
 
 static TAutoConsoleVariable<int32> CVarScGunModel(TEXT("sc.GunModel"), 1, TEXT("Show the gun or knife in the player's right hand (1) or not (0)."));
-static TAutoConsoleVariable<int32> CVarScGunSkins(TEXT("sc.GunSkins"), 1,
-	TEXT("Lyra's gun models in Sunset City's skins (1) or as Lyra made them (0). Takes effect when the weapon is next changed."));
+static TAutoConsoleVariable<int32> CVarScGunSkins(TEXT("sc.GunSkins"), 0,
+	TEXT("The guns in Sunset City's painted skins (1) or in their own real finish (0). Takes effect when the weapon is next changed."));
 
 namespace SunsetGuns
 {
@@ -215,24 +216,6 @@ namespace SunsetGuns
 		Dyn->SetScalarParameterValue(TEXT("Wear"), Coat.Wear);
 		return Dyn;
 	}
-
-	// A material's normal map, if it has one this material can take (a plain one: not streamed as a virtual texture).
-	UTexture* NormalMapOf(UMaterialInterface* Was)
-	{
-		if (!Was) return nullptr;
-		TArray<FMaterialParameterInfo> Infos;
-		TArray<FGuid> Ids;
-		Was->GetAllTextureParameterInfo(Infos, Ids);
-		for (const FMaterialParameterInfo& Info : Infos)
-		{
-			UTexture* Tex = nullptr;
-			if (Was->GetTextureParameterValue(FHashedMaterialParameterInfo(Info), Tex) && Tex && Tex->CompressionSettings == TC_Normalmap && !Tex->IsCurrentlyVirtualTextured())
-			{
-				return Tex;
-			}
-		}
-		return nullptr;
-	}
 }
 
 void ASunsetCityDirector::UpdateGunModel()
@@ -252,9 +235,9 @@ void ASunsetCityDirector::UpdateGunModel()
 			if (M && !M->ComponentHasTag(TEXT("SunsetBodyDriver")) && !M->ComponentHasTag(TEXT("SunsetLook")) && M->DoesSocketExist(TEXT("hand_r"))) { Hand = M; break; }
 		}
 	}
-	const bool bLyra = Hand && LyraGunModel(Hand);
-	if (!bLyra && GunSkel) GunSkel->SetVisibility(false);
-	if (bLyra || !Hand)
+	const bool bReal = Hand && UpdateHandGun(Hand);
+	if (!bReal && HandGun.IsValid()) HandGun->Show(false);
+	if (bReal || !Hand)
 	{
 		if (GunMesh && GunMesh->IsVisible()) GunMesh->SetVisibility(false);
 		return;
@@ -286,7 +269,7 @@ void ASunsetCityDirector::BuildGun(USkeletalMeshComponent* Hand)
 	bGunMuzzleAt = false;
 	GunMesh->AttachToComponent(Hand, FAttachmentTransformRules::SnapToTargetNotIncludingScale, TEXT("hand_r"));
 	FTransform Grip;
-	GunMesh->SetRelativeTransform(GunGrip(Hand, nullptr, 0.f, Grip) ? Grip : FTransform::Identity);
+	GunMesh->SetRelativeTransform(GunGrip(Hand, Weapon, Grip) ? Grip : FTransform::Identity);
 	FVector Muzzle = FVector::ZeroVector;
 	bGunMuzzleAt = FillWeaponMesh(GunMesh, Weapon, &GunRounds, Muzzle);
 	GunMuzzleAt = Muzzle;
@@ -340,24 +323,20 @@ bool ASunsetCityDirector::FillWeaponMesh(UProceduralMeshComponent* Into, int32 F
 	return true;
 }
 
-// A Lyra gun in the skin of the weapon it stands for (its model's first paint, on all of it), over Lyra's own normal maps.
-void ASunsetCityDirector::SkinLyraGun(USkeletalMeshComponent* LyraGun, int32 ForWeapon)
+// The real model in the weapon's painted skin instead of its own finish: each part's own material, tinted (its worn edges and its marks stay).
+void ASunsetCityDirector::SkinHandGun()
 {
-	if (!LyraGun) return;
-	LyraGun->EmptyOverrideMaterials();
-	const SunsetGunMesh::FPaint* Coat = SunsetGunMesh::SkinOf(ForWeapon);
+	const SunsetGunMesh::FPaint* Coat = HandGun.IsValid() ? SunsetGunMesh::SkinOf(HandGun->Weapon) : nullptr;
 	if (!Coat || CVarScGunSkins.GetValueOnGameThread() == 0) return;
-	if (!GunSkin) GunSkin = SunsetGuns::MakeSkinMaterial();
-	for (int32 i = 0; i < LyraGun->GetNumMaterials(); ++i)
+	for (UStaticMeshComponent* Part : HandGun->All())
 	{
-		UMaterialInterface* Was = LyraGun->GetMaterial(i);
-		UMaterialInstanceDynamic* Dyn = SunsetGuns::PaintOf(GunSkin, LyraGun, *Coat);
-		if (!Dyn) continue;
-		// (Lyra's models are not marked as ours are: no worn edges, no dark bores)
-		Dyn->SetScalarParameterValue(TEXT("Marks"), 0.f);
-		Dyn->SetScalarParameterValue(TEXT("Wear"), 0.f);
-		if (UTexture* Bumps = SunsetGuns::NormalMapOf(Was)) Dyn->SetTextureParameterValue(TEXT("NormalMap"), Bumps);
-		LyraGun->SetMaterial(i, Dyn);
+		for (int32 i = 0; Part && i < Part->GetNumMaterials(); ++i)
+		{
+			UMaterialInstanceDynamic* Dyn = Part->CreateDynamicMaterialInstance(i, Part->GetMaterial(i));
+			if (!Dyn) continue;
+			Dyn->SetVectorParameterValue(TEXT("Tint"), FLinearColor(Coat->Base.R * 3.f, Coat->Base.G * 3.f, Coat->Base.B * 3.f, 1.f));
+			Dyn->SetScalarParameterValue(TEXT("Shade"), 0.6f);
+		}
 	}
 }
 

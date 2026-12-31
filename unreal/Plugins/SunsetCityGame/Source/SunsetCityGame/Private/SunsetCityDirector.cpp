@@ -275,7 +275,9 @@ void ASunsetCityDirector::Tick(float Dt)
 	UpdateProjectiles(Dt);
 	if (!bInside) UpdatePeople(Dt);
 	UpdateLooks(Real);          // (people's looks copied as you pass them; the one the player wears kept on: SunsetCityPeople.cpp)
+	SinceShot = FMath::Min(100.f, SinceShot + Dt);
 	UpdateGunModel();
+	UpdateDropped(Dt);
 	UpdateAnims(Dt);
 
 	bAnySees = false;

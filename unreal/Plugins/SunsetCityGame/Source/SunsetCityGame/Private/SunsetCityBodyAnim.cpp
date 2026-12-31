@@ -174,6 +174,14 @@ void USunsetBodyAnim::NativeInitializeAnimation()
 
 void USunsetBodyAnim::PlayMove(const TSharedPtr<const SunsetMoves::FMove>& NewMove, float Speed, bool bUnder)
 {
+	// a shot, a flinch: over whatever else goes on
+	if (NewMove.IsValid() && (NewMove->Mode == SunsetMoves::EMode::Added || NewMove->Mode == SunsetMoves::EMode::Torso))
+	{
+		PendingJolt = NewMove;
+		PendingJoltSpeed = FMath::Clamp(Speed, 0.25f, 4.f);
+		bJolting = true;
+		return;
+	}
 	PendingMove = NewMove;
 	bPendingUnder = bUnder;
 	bUnderHold = bUnder && NewMove.IsValid();
@@ -238,6 +246,25 @@ void FSunsetBodyProxy::PreUpdate(UAnimInstance* InAnimInstance, float DeltaSecon
 		OldWeight -= DeltaSeconds / 0.15f;
 		if (OldWeight <= 0.f) FadingMove.Reset();
 	}
+	// the shots and the flinches over them (another of the same kind: the one before fades at once)
+	for (int32 i = Jolts.Num() - 1; i >= 0; --i)
+	{
+		FSunsetJolt& J = Jolts[i];
+		J.Time += DeltaSeconds * J.Speed;
+		if (J.bGoing) J.Weight -= DeltaSeconds / 0.07f;
+		if (J.Weight <= 0.f || J.Time >= float(J.Move->Length())) Jolts.RemoveAt(i);
+	}
+	if (A->PendingJolt.IsValid())
+	{
+		const bool bShot = A->PendingJolt->Name.compare(0, 4, "Fire") == 0;
+		for (FSunsetJolt& J : Jolts) if ((J.Move->Name.compare(0, 4, "Fire") == 0) == bShot) J.bGoing = true;
+		FSunsetJolt& New = Jolts.AddDefaulted_GetRef();
+		New.Move = A->PendingJolt;
+		New.Speed = A->PendingJoltSpeed;
+		A->PendingJolt.Reset();
+	}
+	A->bJolting = Jolts.Num() > 0;
+
 	A->bMoving = PlayingMove.IsValid();
 	A->bWholeBody = PlayingMove.IsValid() && PlayingMove->Mode == SunsetMoves::EMode::Full;
 	A->bUnderHold = PlayingMove.IsValid() && bPlayingUnder;
@@ -260,33 +287,46 @@ void FSunsetBodyProxy::PreUpdate(UAnimInstance* InAnimInstance, float DeltaSecon
 	Pitch = A->AimPitch;
 	Yaw = A->AimYaw;
 	A->bHoldShown = HoldAlpha > 0.f || OldHold.IsValid();
+	Kit = A->Kit;
+	SlidBack = A->SlidBack;
+	SwayClock = FMath::Fmod(SwayClock + FMath::Min(DeltaSeconds, 0.1f), 1000.f);
+	SwayPitch = 0.0085f * FMath::Sin(SwayClock * 1.71f) + 0.0040f * FMath::Sin(SwayClock * 1.07f + 1.f);
+	SwayYaw = 0.0060f * FMath::Sin(SwayClock * 0.83f + 2.f) + 0.0030f * FMath::Sin(SwayClock * 1.93f);
 
 	// running flat out, or on the move with a gun aimed: round its cycle as far as the body has gone over the stride (never slower than such
 	// legs go)
 	if (A->Sprint.IsValid() && A->Sprint != SprintMove)
 	{
-		if (SprintMove.IsValid() && SprintAlpha > 0.f) { OldSprint = SprintMove; OldSprintShare = 1.f; }
+		if (SprintMove.IsValid() && SprintAlpha > 0.f) { OldSprint = SprintMove; OldMate = SprintMate; OldMateShare = MateShare; OldSprintShare = 1.f; }
 		SprintMove = A->Sprint;
 	}
+	SprintMate = A->SprintMate;
+	MateShare = A->MateShare;
+	bBareArms = A->bBareArms;
 	if (OldSprint.IsValid())
 	{
 		OldSprintShare -= DeltaSeconds / 0.25f;
-		if (OldSprintShare <= 0.f || SprintAlpha <= 0.f) { OldSprint.Reset(); OldSprintShare = 0.f; }
+		if (OldSprintShare <= 0.f || SprintAlpha <= 0.f) { OldSprint.Reset(); OldMate.Reset(); OldSprintShare = 0.f; }
 	}
 	// (which way the legs go: forward, or to a side by up to 70 degrees, or back, the cycle played backwards with the legs turned the other way)
 	float Way = A->GoingWay;
 	const bool bBackwards = FMath::Abs(Way) > 1.92f;
 	if (bBackwards) Way -= FMath::Sign(Way) * PI;
 	LegsYaw = FMath::FInterpTo(LegsYaw, FMath::Clamp(Way, -1.22f, 1.22f), FMath::Min(DeltaSeconds, 0.1f), 8.f);
-	const bool bRun = A->bSprinting && SprintMove.IsValid() && SprintMove->Stride > 0.0 && BodyRig.IsValid();
-	if (bRun && SprintAlpha <= 0.f) SprintPhase = 0.f;
+	const bool bRun = A->bSprinting && SprintMove.IsValid() && (SprintMove->Stride > 0.0 || SprintMove->bLoop) && BodyRig.IsValid();
+	if (bRun && SprintAlpha <= 0.f) SprintRound = 0.f;
 	SprintAlpha = FMath::FInterpConstantTo(SprintAlpha, bRun ? 1.f : 0.f, DeltaSeconds, 4.f);
 	if (SprintAlpha > 0.f && SprintMove.IsValid() && BodyRig.IsValid())
 	{
-		const float Around = FMath::Max(1.f, float(SprintMove->Stride * BodyRig->LegLength));
-		const float Rate = FMath::Clamp(A->GroundSpeed / Around, A->SlowestRound, A->FastestRound);
-		SprintPhase = FMath::Fmod(SprintPhase + (bBackwards ? -1.f : 1.f) * FMath::Min(DeltaSeconds, 0.1f) * Rate + 1.f, 1.f);
+		// (counted in times round, up to twelve: a cycle holds one, two, three or four of them)
+		// (one that goes nowhere, standing or crouching, takes its own time)
+		const auto Round = [&](const SunsetMoves::FMove& M) { return float(M.Stride * BodyRig->LegLength / double(FMath::Max(1, M.Rounds))); };
+		const float Around = FMath::Lerp(Round(*SprintMove), SprintMate.IsValid() ? Round(*SprintMate) : 0.f, SprintMate.IsValid() ? MateShare : 0.f);
+		const float Rate = SprintMove->Stride > 0.0 ? FMath::Clamp(A->GroundSpeed / FMath::Max(1.f, Around), A->SlowestRound, A->FastestRound)
+			: 1.f / FMath::Max(0.2f, float(SprintMove->Length()));
+		SprintRound = FMath::Fmod(SprintRound + (bBackwards ? -1.f : 1.f) * FMath::Min(DeltaSeconds, 0.1f) * Rate + 12.f, 12.f);
 	}
+	CycleArms = FMath::FInterpConstantTo(CycleArms, bRun && A->bCycleArms ? 1.f : 0.f, DeltaSeconds, 5.f);
 	A->bSprintShown = SprintAlpha > 0.f;
 
 	// the kick of a shot: at once, gone in a moment
@@ -348,6 +388,18 @@ bool FSunsetBodyProxy::Evaluate(FPoseContext& Output)
 			SunsetMoves::Blend(Base, Posed.Local, double(FMath::Min(Weight, 1.f)), Mask);
 		};
 
+		// one of the cycles, as many times round as the legs have gone
+		const auto Cycle = [&](const SunsetMoves::FMove& M, const SunsetMoves::FMove* Mate, float Share)
+		{
+			const auto Now = [&](const SunsetMoves::FMove& Of)
+			{
+				const float Times = float(FMath::Max(1, Of.Rounds));
+				return SunsetMoves::SampleRound(Of, double(FMath::Fmod(SprintRound, Times) / Times));
+			};
+			const SunsetMoves::FFrame F = Now(M);
+			return Mate && Share > 0.001f ? SunsetMoves::Mix(F, Now(*Mate), double(FMath::Min(Share, 1.f))) : F;
+		};
+
 		// a move, turned where the camera looks as far as the move says (a shot, a throw)
 		const auto TurnedBy = [&](const SunsetMoves::FMove& M)
 		{
@@ -362,9 +414,19 @@ bool FSunsetBodyProxy::Evaluate(FPoseContext& Output)
 		{
 			SunsetMoves::FHow Going;
 			Going.LegsYaw = double(LegsYaw);
-			SunsetMoves::FFrame Round = SunsetMoves::SampleRound(*SprintMove, double(SprintPhase));
-			if (OldSprint.IsValid()) Round = SunsetMoves::Mix(Round, SunsetMoves::SampleRound(*OldSprint, double(SprintPhase)), double(OldSprintShare));
-			Layer(Round, SunsetMoves::EMode::Full, Going, FMath::SmoothStep(0.f, 1.f, SprintAlpha));
+			SunsetMoves::FFrame Round = Cycle(*SprintMove, SprintMate.Get(), MateShare);
+			if (OldSprint.IsValid()) Round = SunsetMoves::Mix(Round, Cycle(*OldSprint, OldMate.Get(), OldMateShare), double(OldSprintShare));
+			Posed.From(R, Base);
+			SunsetMoves::Apply(R, Posed, Round, SunsetMoves::EMode::Full, Going);
+			SunsetMoves::Changes(R, SunsetMoves::EMode::Full, Mask, Going);
+			if (bBareArms)
+			{
+				std::vector<char> Arms(size_t(Num), 0);
+				SunsetMoves::MarkFrom(R, R.Bone[SunsetMoves::UpperArmL], Arms);
+				SunsetMoves::MarkFrom(R, R.Bone[SunsetMoves::UpperArmR], Arms);
+				for (size_t b = 0; b < Mask.size(); ++b) if (Arms[b]) Mask[b] = 0;
+			}
+			SunsetMoves::Blend(Base, Posed.Local, double(FMath::SmoothStep(0.f, 1.f, SprintAlpha)), Mask);
 		}
 
 		// a jump, under the weapon's hold
@@ -378,8 +440,11 @@ bool FSunsetBodyProxy::Evaluate(FPoseContext& Output)
 			if (HoldShare <= 0.001f) return;
 			const SunsetMoves::FFrame& AimedFrame = H.Frames.front();
 			const SunsetMoves::FFrame& ReadyFrame = H.Frames.size() > 1 ? H.Frames[1] : H.Frames.front();
-			const float ReadyWeight = HoldShare * (1.f - AimAlpha);
+			// (carried low as they walk or run: the cycle's own arms, which go with the legs)
+			const float ReadyWeight = HoldShare * (1.f - AimAlpha) * (1.f - CycleArms * FMath::SmoothStep(0.f, 1.f, SprintAlpha));
 			SunsetMoves::FHow ReadyHow;
+			ReadyHow.Pitch = double(SwayPitch) * 0.7;
+			ReadyHow.Yaw = double(SwayYaw) * 0.7;
 			switch (H.Ready)
 			{
 			case SunsetMoves::EReady::Turned:          // (a hold of one frame, as PistolAim: it turned down, the right arm only)
@@ -399,48 +464,113 @@ bool FSunsetBodyProxy::Evaluate(FPoseContext& Output)
 				break;
 			}
 			SunsetMoves::FHow AimHow;
-			AimHow.Pitch = double(Pitch) * H.Aim;
-			AimHow.Yaw = double(Yaw) * H.Aim;
+			AimHow.Pitch = double(Pitch) * H.Aim + double(SwayPitch);
+			AimHow.Yaw = double(Yaw) * H.Aim + double(SwayYaw);
 			Layer(AimedFrame, SunsetMoves::EMode::Hold, AimHow, HoldShare * AimAlpha);
 		};
 		if (OldHold.IsValid()) HoldWeapon(*OldHold, OldHoldAlpha);
 		if (HoldMove.IsValid()) HoldWeapon(*HoldMove, HoldAlpha);
 
-		// the kick of a shot: the muzzle up, the arm and the chest a little with it
+		// the kick of a shot: the muzzle up, the arm and the chest a little with it (a third of it, where the shot has a move of its own)
 		if (Kick > 0.01f)
 		{
 			Posed.From(R, Base);
 			const SunsetMoves::FVec Side = SunsetMoves::Turn(SunsetMoves::AxisAngle(R.Up, double(Yaw * AimAlpha)), R.Right);
-			const double K = double(Kick);
+			bool bOwn = false;
+			for (const FSunsetJolt& J : Jolts) bOwn |= J.Move->Name.compare(0, 4, "Fire") == 0;
+			const double K = double(Kick) * (bOwn ? 0.35 : 1.0);
 			Posed.TurnBone(R, R.Spine.back(), SunsetMoves::AxisAngle(Side, -0.03 * K));
 			Posed.TurnBone(R, R.Bone[SunsetMoves::UpperArmR], SunsetMoves::AxisAngle(Side, -0.09 * K));
 			Posed.TurnBone(R, R.Bone[SunsetMoves::HandR], SunsetMoves::AxisAngle(Side, -0.32 * K));
 			Base = Posed.Local;
 		}
 
-		// the left hand on the gun (where the hold says), wherever the aim and the kick have put it: while aimed, and while ready too if both
-		// hands hold it then; not while a move has the arms (a reload, a throw: the move's own left hand)
-		const auto HasArms = [](const TSharedPtr<const SunsetMoves::FMove>& M) { return M.IsValid() && M->Mode != SunsetMoves::EMode::Torso; };
-		const float MoveBusy = FMath::Max(HasArms(PlayingMove) && !bPlayingUnder ? MoveWeight() : 0.f, HasArms(FadingMove) && !bFadingUnder ? OldWeight : 0.f);
-		if (HoldMove.IsValid() && HoldMove->bLeftHand)
+		// a punch, a kick, the knife, a reload, a throw, a roll; and over whatever the body does, a shot or a flinch
+		// (the end of a reload is done with the gun held as it is again: the move lets go of the body before the left hand is through)
+		const auto Reloads = [](const TSharedPtr<const SunsetMoves::FMove>& M) { return M.IsValid() && M->Name.compare(0, 6, "Reload") == 0 && M->Length() > 0.0; };
+		const float OldShown = OldWeight * (Kit && Reloads(FadingMove) ? float(SunsetGunParts::BodyShare(*Kit, double(OldTime) / FadingMove->Length())) : 1.f);
+		const float Shown = MoveWeight() * (Kit && Reloads(PlayingMove) ? float(SunsetGunParts::BodyShare(*Kit, double(MoveTime) / PlayingMove->Length())) : 1.f);
+		if (FadingMove.IsValid() && !bFadingUnder) Layer(SunsetMoves::Sample(*FadingMove, double(OldTime)), FadingMove->Mode, TurnedBy(*FadingMove), OldShown);
+		if (PlayingMove.IsValid() && !bPlayingUnder) Layer(SunsetMoves::Sample(*PlayingMove, double(MoveTime)), PlayingMove->Mode, TurnedBy(*PlayingMove), Shown);
+		for (const FSunsetJolt& J : Jolts)
 		{
-			const float HandsShare = HoldMove->Ready == SunsetMoves::EReady::Arms ? 1.f : AimAlpha;
-			const float SupportWeight = HoldAlpha * HandsShare * (1.f - FMath::Clamp(MoveBusy, 0.f, 1.f));
-			if (SupportWeight > 0.001f)
+			Posed.From(R, Base);
+			SunsetMoves::AddMove(R, Posed, *J.Move, double(J.Time), double(J.Now()), TurnedBy(*J.Move));
+			Base = Posed.Local;
+		}
+
+		// the left hand on the gun, wherever the aim and the kick have put it: where the hold says, while aimed and (if both hands hold it then
+		// too) while ready, but not while a move has the arms; and through a reload from one part of the gun to the next
+		SunsetMoves::FLeft Hand;
+		float HandWeight = 0.f;
+		const auto Reach = [&](const SunsetMoves::FLeft& To, float Weight)
+		{
+			if (!To.bAny || Weight <= 0.001f) return;
+			Hand = HandWeight > 0.f ? SunsetMoves::Mix(Hand, To, double(Weight / (HandWeight + Weight))) : To;
+			HandWeight += Weight;
+		};
+		const auto Busy = [](const TSharedPtr<const SunsetMoves::FMove>& M, bool bUnder)
+		{
+			return M.IsValid() && !bUnder && M->Name.compare(0, 4, "Butt") != 0;
+		};
+		const float MoveBusy = FMath::Clamp(FMath::Max(Busy(PlayingMove, bPlayingUnder) ? Shown : 0.f, Busy(FadingMove, bFadingUnder) ? OldShown : 0.f), 0.f, 1.f);
+		float Support = HoldMove.IsValid() ? HoldAlpha * (HoldMove->Ready == SunsetMoves::EReady::Arms ? 1.f : AimAlpha) * (1.f - MoveBusy) : 0.f;
+		if (HoldMove.IsValid())
+		{
+			SunsetMoves::FLeft On;
+			double Sure = 0.0;
+			float KeyWeight = 0.f;
+			if (Kit && Reloads(PlayingMove) && SunsetGunParts::ReloadHand(*Kit, double(MoveTime) / PlayingMove->Length(), On, Sure)) KeyWeight = float(Sure) * MoveWeight();
+			else if (Kit && Reloads(FadingMove) && SunsetGunParts::ReloadHand(*Kit, double(OldTime) / FadingMove->Length(), On, Sure)) KeyWeight = float(Sure) * OldWeight;
+			Reach(On, KeyWeight);
+			SunsetMoves::FLeft At = HoldMove->Left;
+			At.Spot.X -= double(SlidBack);
+			Support *= 1.f - KeyWeight;
+			Reach(At, Support);
+		}
+		if (HandWeight > 0.001f)
+		{
+			Posed.From(R, Base);
+			if (SunsetMoves::ReachLeftHand(R, Posed, Hand.Spot, Hand.Knuckles, Hand.Side, HoldMove.Get()))
 			{
-				Posed.From(R, Base);
-				if (SunsetMoves::ReachLeftHand(R, Posed, HoldMove->LeftSpot, HoldMove->LeftKnuckles, HoldMove->LeftSide))
-				{
-					Mask.assign(size_t(Num), 0);
-					SunsetMoves::MarkFrom(R, R.Bone[SunsetMoves::UpperArmL], Mask);
-					SunsetMoves::Blend(Base, Posed.Local, double(FMath::Min(SupportWeight, 1.f)), Mask);
-				}
+				Mask.assign(size_t(Num), 0);
+				SunsetMoves::MarkArm(R, 0, Mask);
+				SunsetMoves::Blend(Base, Posed.Local, double(FMath::Min(HandWeight, 1.f)), Mask);
 			}
 		}
 
-		// a punch, a kick, the knife, a reload, a throw, a flinch, a roll
-		if (FadingMove.IsValid() && !bFadingUnder) Layer(SunsetMoves::Sample(*FadingMove, double(OldTime)), FadingMove->Mode, TurnedBy(*FadingMove), OldWeight);
-		if (PlayingMove.IsValid() && !bPlayingUnder) Layer(SunsetMoves::Sample(*PlayingMove, double(MoveTime)), PlayingMove->Mode, TurnedBy(*PlayingMove), MoveWeight());
+		// the fingers: round the gun, the first one pulling the trigger with each shot; or as the move has them (a fist, a magazine in the hand)
+		{
+			Posed.From(R, Base);
+			bool bClosed = false;
+			const auto Fingers = [&](int Which, const SunsetMoves::FFingers& F, float Weight)
+			{
+				if (!F.bAny || Weight <= 0.001f) return;
+				SunsetMoves::PoseFingers(R, Posed, Which, F, double(FMath::Min(Weight, 1.f)));
+				bClosed = true;
+			};
+			const auto MoveFingers = [&](const TSharedPtr<const SunsetMoves::FMove>& M, float Time, float Weight, bool bUnder)
+			{
+				if (!M.IsValid() || bUnder || Weight <= 0.001f) return;
+				const SunsetMoves::FFrame Now = SunsetMoves::Sample(*M, double(Time));
+				Fingers(0, Now.Fingers[0].bAny ? Now.Fingers[0] : SunsetMoves::FingersFor(M->Name, 0), Weight);
+				if (HoldAlpha < 0.5f || !HoldMove.IsValid()) Fingers(1, Now.Fingers[1].bAny ? Now.Fingers[1] : SunsetMoves::FingersFor(M->Name, 1), Weight);
+			};
+			if (HoldMove.IsValid() && HoldAlpha > 0.f)
+			{
+				SunsetMoves::FFingers Grip = HoldMove->Fingers[1].bAny ? HoldMove->Fingers[1] : SunsetMoves::FingersFor(HoldMove->Name, 1);
+				if (Grip.bAny && Kick > 0.01f && Kit && Kit->Travel > 0.0)
+				{
+					Grip.Way[4] = SunsetMoves::Unit(Grip.Way[4] + SunsetMoves::Make(0.0, 0.0, 0.16 * double(Kick)));
+					Grip.Way[5] = SunsetMoves::Unit(Grip.Way[5] + SunsetMoves::Make(-0.10 * double(Kick), 0.0, 0.24 * double(Kick)));
+				}
+				Fingers(1, Grip, HoldMove->Ready == SunsetMoves::EReady::None ? HoldAlpha * AimAlpha : HoldAlpha);
+				Fingers(0, HoldMove->Fingers[0].bAny ? HoldMove->Fingers[0] : SunsetMoves::FingersFor(HoldMove->Name, 0), HoldMove->Left.bAny ? Support : HoldAlpha * AimAlpha * (1.f - MoveBusy));
+			}
+			MoveFingers(FadingMove, OldTime, OldShown, bFadingUnder);
+			MoveFingers(PlayingMove, MoveTime, Shown, bPlayingUnder);
+			if (bClosed) Base = Posed.Local;
+		}
 
 		// in a conversation: the gestures, and the head turned to who you talk with
 		if (Acting.Before.IsValid()) Layer(SunsetMoves::Sample(*Acting.Before, double(Acting.BeforeTime)), Acting.Before->Mode, SunsetMoves::FHow(), Acting.BeforeWeight);
@@ -479,21 +609,49 @@ void FSunsetPersonProxy::PreUpdate(UAnimInstance* InAnimInstance, float DeltaSec
 	const float Ground = float(Rel.Size2D());
 	Speed = FMath::FInterpTo(Speed, Ground, Dt, 10.f);
 	float Way = Ground > 20.f ? float(FMath::Atan2(Rel.Y, Rel.X)) : 0.f;
-	const bool bBack = FMath::Abs(Way) > 1.92f;
-	if (bBack) Way -= FMath::Sign(Way) * PI;
+	// (with a walk and a run for each way, the nearest of the four, kept until it is well past the corner between two)
+	const bool bFour = Moves.Walks[0].IsValid() && Moves.Runs[0].IsValid();
+	bool bBack = false;
+	if (bFour)
+	{
+		if (Ground > 20.f && FMath::Abs(FMath::UnwindRadians(Way - HALF_PI * float(Quarter))) > 1.f)
+		{
+			OldQuarter = Quarter;
+			OldQuarterShare = 1.f;
+			Quarter = (FMath::RoundToInt(Way / HALF_PI) + 4) % 4;
+		}
+		Way = Ground > 20.f ? FMath::UnwindRadians(Way - HALF_PI * float(Quarter)) : 0.f;
+		OldQuarterShare = FMath::Max(0.f, OldQuarterShare - Dt / 0.25f);
+	}
+	else
+	{
+		bBack = FMath::Abs(Way) > 1.92f;
+		if (bBack) Way -= FMath::Sign(Way) * PI;
+	}
 	LegsYaw = FMath::FInterpTo(LegsYaw, FMath::Clamp(Way, -1.22f, 1.22f), Dt, 6.f);
 	WalkShare = FMath::SmoothStep(15.f, 80.f, Speed);
 	RunShare = FMath::SmoothStep(190.f, 300.f, Speed);
-	SprintShare = Moves.Sprint.IsValid() && !bBack ? FMath::SmoothStep(400.f, 620.f, Speed) : 0.f;
+	SprintShare = Moves.Sprint.IsValid() && !bBack && !bFour ? FMath::SmoothStep(400.f, 620.f, Speed) : 0.f;
 
 	// round the cycles: the walk, the run and the sprint together (each starts as the right foot comes down), as far as the body has gone over the stride
 	if (BodyRig.IsValid())
 	{
 		const double Leg = BodyRig->LegLength;
-		const double WalkStride = Moves.Walk.IsValid() ? Moves.Walk->Stride : 0.0, RunStride = Moves.Run.IsValid() ? Moves.Run->Stride : 0.0;
+		const auto Per = [](const TSharedPtr<const SunsetMoves::FMove>& M) { return M.IsValid() ? M->Stride / double(FMath::Max(1, M->Rounds)) : 0.0; };
+		const TSharedPtr<const SunsetMoves::FMove>& WalkNow = bFour ? Moves.Walks[Quarter] : Moves.Walk;
+		const TSharedPtr<const SunsetMoves::FMove>& RunNow = bFour ? Moves.Runs[Quarter] : Moves.Run;
+		const double WalkStride = Per(WalkNow), RunStride = Per(RunNow);
+		if (bFour && WalkNow.IsValid() && RunNow.IsValid() && WalkNow->Length() > 0.0 && RunNow->Length() > 0.0)
+		{
+			// (a walk at its own speed, a run at its own, mixed between; slower than the walk, shorter steps)
+			const float WalkSpeed = float(WalkNow->Stride / WalkNow->Length() * Leg), RunSpeed = float(RunNow->Stride / RunNow->Length() * Leg);
+			WalkShare = FMath::Clamp(Speed / FMath::Max(60.f, WalkSpeed * 0.8f), 0.f, 1.f);
+			RunShare = FMath::Clamp((Speed - WalkSpeed) / FMath::Max(30.f, RunSpeed - WalkSpeed), 0.f, 1.f);
+		}
 		double Stride = FMath::Lerp(WalkStride > 0.0 ? WalkStride : RunStride, RunStride > 0.0 ? RunStride : WalkStride, double(RunShare)) * Leg;
-		if (SprintShare > 0.f && Moves.Sprint->Stride > 0.0) Stride = FMath::Lerp(Stride, Moves.Sprint->Stride * Leg, double(SprintShare));
-		if (Stride > 1.0) Phase = FMath::Fmod(Phase + (bBack ? -1.f : 1.f) * Dt * Speed / float(Stride) + 1.f, 1.f);
+		if (bFour) Stride *= FMath::Max(0.35, double(WalkShare));
+		if (SprintShare > 0.f && Moves.Sprint->Stride > 0.0) Stride = FMath::Lerp(Stride, Per(Moves.Sprint) * Leg, double(SprintShare));
+		if (Stride > 1.0) Round = FMath::Fmod(Round + (bBack ? -1.f : 1.f) * Dt * Speed / float(Stride) + 12.f, 12.f);
 	}
 	if (A->StartAt >= 0.f) { IdlePhase = FMath::Frac(A->StartAt); A->StartAt = -1.f; }
 	if (Moves.Idle.IsValid() && Moves.Idle->Length() > 0.0) IdlePhase = FMath::Fmod(IdlePhase + Dt / float(Moves.Idle->Length()), 1.f);
@@ -552,10 +710,34 @@ bool FSunsetPersonProxy::Evaluate(FPoseContext& Output)
 	// standing, then walking, then running over it, as fast as they go (the legs turned the way they go)
 	SunsetMoves::FHow Going;
 	Going.LegsYaw = double(LegsYaw);
+	const auto At = [&](const SunsetMoves::FMove& M)
+	{
+		const float Times = float(FMath::Max(1, M.Rounds));
+		return SunsetMoves::SampleRound(M, double(FMath::Fmod(Round, Times) / Times));
+	};
 	if (Moves.Idle.IsValid()) Layer(SunsetMoves::SampleRound(*Moves.Idle, double(IdlePhase)), SunsetMoves::EMode::Full, SunsetMoves::FHow(), 1.f);
-	if (Moves.Walk.IsValid()) Layer(SunsetMoves::SampleRound(*Moves.Walk, double(Phase)), SunsetMoves::EMode::Full, Going, Moves.Idle.IsValid() ? WalkShare : 1.f);
-	if (Moves.Run.IsValid()) Layer(SunsetMoves::SampleRound(*Moves.Run, double(Phase)), SunsetMoves::EMode::Full, Going, RunShare);
-	if (Moves.Sprint.IsValid()) Layer(SunsetMoves::SampleRound(*Moves.Sprint, double(Phase)), SunsetMoves::EMode::Full, Going, SprintShare);
+	if (Moves.Walks[0].IsValid() && Moves.Runs[0].IsValid())
+	{
+		const auto Four = [&](int32 Q, SunsetMoves::FFrame& Out)
+		{
+			const TSharedPtr<const SunsetMoves::FMove>& W = Moves.Walks[Q].IsValid() ? Moves.Walks[Q] : Moves.Walks[0];
+			const TSharedPtr<const SunsetMoves::FMove>& J = Moves.Runs[Q].IsValid() ? Moves.Runs[Q] : Moves.Runs[0];
+			Out = RunShare <= 0.001f ? At(*W) : SunsetMoves::Mix(At(*W), At(*J), double(RunShare));
+		};
+		if (WalkShare > 0.001f)
+		{
+			SunsetMoves::FFrame Now, Was;
+			Four(Quarter, Now);
+			if (OldQuarterShare > 0.f) { Four(OldQuarter, Was); Now = SunsetMoves::Mix(Now, Was, double(OldQuarterShare)); }
+			Layer(Now, SunsetMoves::EMode::Full, Going, Moves.Idle.IsValid() ? WalkShare : 1.f);
+		}
+	}
+	else
+	{
+		if (Moves.Walk.IsValid()) Layer(At(*Moves.Walk), SunsetMoves::EMode::Full, Going, Moves.Idle.IsValid() ? WalkShare : 1.f);
+		if (Moves.Run.IsValid()) Layer(At(*Moves.Run), SunsetMoves::EMode::Full, Going, RunShare);
+		if (Moves.Sprint.IsValid()) Layer(At(*Moves.Sprint), SunsetMoves::EMode::Full, Going, SprintShare);
+	}
 
 	// hands up
 	if (Moves.Raise.IsValid()) Layer(SunsetMoves::SampleRound(*Moves.Raise, double(RaisePhase)), Moves.Raise->Mode, SunsetMoves::FHow(), RaiseAlpha);
@@ -596,23 +778,36 @@ bool FSunsetPersonProxy::Evaluate(FPoseContext& Output)
 
 		// the left hand on the gun (while aimed, or all the time if both hands hold it)
 		const float Both = HoldAlpha * (H.Ready == SunsetMoves::EReady::Arms ? 1.f : AimAlpha);
-		if (H.bLeftHand && Both > 0.001f)
+		if (H.Left.bAny && Both > 0.001f)
 		{
 			Posed.From(R, Base);
-			if (SunsetMoves::ReachLeftHand(R, Posed, H.LeftSpot, H.LeftKnuckles, H.LeftSide))
+			if (SunsetMoves::ReachLeftHand(R, Posed, H.Left.Spot, H.Left.Knuckles, H.Left.Side, &H))
 			{
 				Mask.assign(size_t(Num), 0);
-				SunsetMoves::MarkFrom(R, R.Bone[SunsetMoves::UpperArmL], Mask);
+				SunsetMoves::MarkArm(R, 0, Mask);
 				SunsetMoves::Blend(Base, Posed.Local, double(FMath::Min(Both, 1.f)), Mask);
 			}
 		}
+
+		// the fingers round it
+		Posed.From(R, Base);
+		SunsetMoves::PoseFingers(R, Posed, 1, H.Fingers[1].bAny ? H.Fingers[1] : SunsetMoves::FingersFor(H.Name, 1), double(HoldAlpha));
+		SunsetMoves::PoseFingers(R, Posed, 0, H.Fingers[0].bAny ? H.Fingers[0] : SunsetMoves::FingersFor(H.Name, 0), double(Both));
+		Base = Posed.Local;
 	}
 
 	// a flinch
 	if (Once.IsValid())
 	{
-		const float In = FMath::Clamp(OnceTime / 0.06f, 0.f, 1.f), Out = FMath::Clamp((float(Once->Length()) - OnceTime) / 0.2f, 0.f, 1.f);
-		Layer(SunsetMoves::Sample(*Once, double(OnceTime)), Once->Mode, SunsetMoves::FHow(), FMath::Min(In, Out));
+		const bool bAdded = Once->Mode == SunsetMoves::EMode::Added || Once->Mode == SunsetMoves::EMode::Torso;
+		const float In = bAdded ? 1.f : FMath::Clamp(OnceTime / 0.06f, 0.f, 1.f), Out = FMath::Clamp((float(Once->Length()) - OnceTime) / 0.2f, 0.f, 1.f);
+		if (bAdded)
+		{
+			Posed.From(R, Base);
+			SunsetMoves::AddMove(R, Posed, *Once, double(OnceTime), double(FMath::Min(In, Out)));
+			Base = Posed.Local;
+		}
+		else Layer(SunsetMoves::Sample(*Once, double(OnceTime)), Once->Mode, SunsetMoves::FHow(), FMath::Min(In, Out));
 	}
 
 	for (FCompactPoseBoneIndex I : OutPose.ForEachBoneIndex())

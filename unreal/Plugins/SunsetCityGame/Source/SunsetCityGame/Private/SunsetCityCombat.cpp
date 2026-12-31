@@ -5,6 +5,7 @@
 // Someone killed or knocked out falls as a ragdoll (their own physics body); a few people far off are not actors and cannot be hit.
 // How the player moves while doing it: SunsetCityBody.cpp (the moves) and SunsetCityJump.cpp (jumping, going over things, rolling).
 #include "SunsetCityDirector.h"
+#include "SunsetCityGunModel.h"
 #include "SunsetCitySynth.h"
 
 #include "Camera/PlayerCameraManager.h"
@@ -140,6 +141,9 @@ void ASunsetCityDirector::SelectWeapon(int32 Slot)
 	if (Hostage.IsValid() && Slot >= 2 && Slot <= 4) { Note(TEXT("With a hostage you can only use the pistol or the knife.")); return; }
 	Weapon = Slot;
 	Reload = 0.f;
+	SinceShot = 100.f;
+	WasReloading = -1.f;
+	bCaseOwed = false;
 	Cooldown = 0.25f;
 	static const TCHAR* Names[6] = { TEXT("Fists"), TEXT("Pistol"), TEXT("Submachine gun"), TEXT("Shotgun"), TEXT("Rocket launcher"), TEXT("Knife") };
 	Note(Names[Slot]);
@@ -171,7 +175,8 @@ void ASunsetCityDirector::StartReload()
 	const FGunDef& G = Guns[Weapon];
 	if (Mag[Weapon] >= G.MagSize) return;
 	if (Spare[Weapon] == 0) { Note(TEXT("No ammunition left for this one.")); return; }
-	Reload = G.ReloadTime;
+	Reload = ReloadLasts = G.ReloadTime;
+	WasReloading = -1.f;
 	// the gun's own reload, as long as the reload takes
 	static const TCHAR* Reloads[5] = { nullptr, TEXT("ReloadPistol"), TEXT("ReloadRifle"), TEXT("ReloadShotgun"), TEXT("ReloadRocket") };
 	PlayAction(Reloads[Weapon], Weapon == 4 ? TEXT("ReloadRifle") : nullptr, G.ReloadTime);
@@ -219,13 +224,7 @@ FVector ASunsetCityDirector::Muzzle(const FVector& Toward) const
 {
 	const APawn* P = PlayerPawn.Get();
 	if (!P) return PlayerEye;
-	if (GunSkel && GunSkel->IsVisible())
-	{
-		for (const TCHAR* S : { TEXT("Muzzle"), TEXT("MuzzleFlash"), TEXT("muzzle") })
-		{
-			if (GunSkel->DoesSocketExist(S)) return GunSkel->GetSocketLocation(S);
-		}
-	}
+	if (HandGun.IsValid() && HandGun->IsShown()) return HandGun->Muzzle();
 	FVector Built;
 	if (BuiltMuzzle(Built)) return Built;          // (the model built from shapes: SunsetCityGuns.cpp)
 	const FVector Chest = PlayerEye - FVector(0, 0, 40) + P->GetActorForwardVector() * 40.f + P->GetActorRightVector() * 20.f;
@@ -240,6 +239,8 @@ void ASunsetCityDirector::FireGun(APlayerController* PC)
 	if (Mag[Weapon] <= 0) { StartReload(); return; }
 	--Mag[Weapon];
 	Cooldown = G.Rate;
+	SinceShot = 0.f;
+	bCaseOwed = true;
 	PlayAction(Weapon == 1 ? TEXT("FirePistol") : Weapon == 3 ? TEXT("FireShotgun") : TEXT("FireRifle"));
 	BodyShot(Weapon == 3 ? 1.f : Weapon == 1 ? 0.7f : 0.45f);          // (the gun up where the camera looks, and its kick)
 

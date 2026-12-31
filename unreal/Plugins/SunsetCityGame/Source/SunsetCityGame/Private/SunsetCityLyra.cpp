@@ -260,55 +260,6 @@ void ASunsetCityDirector::UpdateAnims(float Dt)
 	if (HoldMontage && SlotProbe < 0.f) { ProbeMontage = HoldMontage; SlotProbe = 0.2f; }
 }
 
-// Lyra's gun for the weapon in hand, held where Lyra's mannequin holds it (its weapon_r socket, copied onto this character's hand).
-bool ASunsetCityDirector::LyraGunModel(USkeletalMeshComponent* Hand)
-{
-	const TCHAR* Key = Weapon == 1 ? TEXT("GunPistol") : Weapon == 2 ? TEXT("GunRifle") : Weapon == 3 ? TEXT("GunShotgun") : nullptr;
-	USkeletalMesh* Mesh = Key ? Cast<USkeletalMesh>(LyraAsset(Key)) : nullptr;
-	if (!Mesh || !Hand) return false;
-	if (!GunSkel)
-	{
-		GunSkel = NewObject<USkeletalMeshComponent>(this);
-		GunSkel->SetMobility(EComponentMobility::Movable);
-		GunSkel->SetCollisionEnabled(ECollisionEnabled::NoCollision);
-		GunSkel->SetCastShadow(true);
-		GunSkel->RegisterComponent();
-	}
-	if (GunSkel->GetAttachParent() != Hand || GunSkel->GetSkeletalMeshAsset() != Mesh)
-	{
-		GunSkel->SetSkeletalMeshAsset(Mesh);
-		SkinLyraGun(GunSkel, Weapon);          // (in the weapon's own skin: SunsetCityGuns.cpp)
-		// where Lyra's mannequin holds a gun, relative to its hand
-		FName Bone = TEXT("hand_r");
-		FTransform Rel = FTransform::Identity;
-		for (const TCHAR* K : { TEXT("FirePistol"), TEXT("FireRifle"), TEXT("HoldPistol"), TEXT("ReloadPistol") })
-		{
-			const UAnimSequenceBase* A = Cast<UAnimSequenceBase>(LyraAsset(K));
-			const USkeleton* S = A ? A->GetSkeleton() : nullptr;
-			const USkeletalMeshSocket* Sock = S ? S->FindSocket(TEXT("weapon_r")) : nullptr;
-			if (Sock && Hand->DoesSocketExist(Sock->BoneName))
-			{
-				Bone = Sock->BoneName;
-				Rel = FTransform(Sock->RelativeRotation, Sock->RelativeLocation, Sock->RelativeScale);
-				break;
-			}
-		}
-		if (Hand->DoesSocketExist(TEXT("weapon_r"))) { Bone = TEXT("weapon_r"); Rel = FTransform::Identity; }
-		// a character on another skeleton than Lyra's (its bones' axes differ): held as its own hand closes, worked out from the hand
-		const UAnimSequenceBase* Probe = Cast<UAnimSequenceBase>(LyraAsset(TEXT("FirePistol")));
-		FTransform Own;
-		if ((!Probe || !PlayerCanUse(Probe)) && !Hand->DoesSocketExist(TEXT("weapon_r")) && GunGrip(Hand, Mesh, 0.f, Own))
-		{
-			Bone = TEXT("hand_r");
-			Rel = Own;
-		}
-		GunSkel->AttachToComponent(Hand, FAttachmentTransformRules::SnapToTargetNotIncludingScale, Bone);
-		GunSkel->SetRelativeTransform(Rel);
-	}
-	GunSkel->SetVisibility(true);
-	return true;
-}
-
 // ------------------------------------------------------------------------------------------------------------------------ holding a gun
 
 USunsetArmedAnim* ASunsetCityDirector::ArmedAnim() const
