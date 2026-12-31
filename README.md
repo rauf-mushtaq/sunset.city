@@ -50,6 +50,12 @@ Every model below was made from somebody else's: cleaned up, cut down, some repa
 | sc_cooler | [Water Dispenser](https://sketchfab.com/3d-models/water-dispenser-457cd4e59d634c4cafc67d32b8212032) | [Dmytro Nikonov](https://sketchfab.com/dmytronikonov) | CC BY 4.0 |
 | sc_db_loose | [Dumbbells](https://sketchfab.com/3d-models/dumbbells-5326aeb5db89468681f4c2557052e65a) | [donnichols](https://sketchfab.com/donnichols) | CC BY 4.0 |
 | sc_db_rack | [Dumbell Rack](https://sketchfab.com/3d-models/dumbell-rack-289296b55ec141dda74406d6d3924e09) | [Polyowl studios](https://sketchfab.com/Polyowlstudios) | CC BY 4.0 |
+| sc_g_grenade_body, sc_g_grenade_pin | [M67](https://sketchfab.com/3d-models/m67-52dc34ff97984927b0322326e3171467) | [Firewarden3D](https://sketchfab.com/Firewarden) | CC BY 4.0 |
+| sc_g_knife_body | [Fighting Ka-Bar knifes](https://sketchfab.com/3d-models/fighting-ka-bar-knifes-b3c3a8c7c28349268f6631567cf01d8a) | [vitvitskyi](https://sketchfab.com/vitvitskyi) | CC BY 4.0 |
+| sc_g_pistol_body, sc_g_pistol_mag, sc_g_pistol_slide | [G19 Pistol, Game Ready, Free version](https://sketchfab.com/3d-models/g19-pistol-game-ready-free-version-e3412d9803f04bdaa97ad9b68ed665d7) | [Rotuma](https://sketchfab.com/Rotuma) | CC BY 4.0 |
+| sc_g_rocket_body, sc_g_rocket_rocket | [RPG-7](https://sketchfab.com/3d-models/rpg-7-6c8683f0dbc04d75b610a2e656e639a8) | [paolinorenzo](https://sketchfab.com/paolinorenzo) | CC BY 4.0 |
+| sc_g_shell_shell, sc_g_shotgun_body, sc_g_shotgun_pump | [Remington 870 Police Magnum 12 Gauge Shotgun](https://sketchfab.com/3d-models/remington-870-police-magnum-12-gauge-shotgun-eea11de7e9d24b6683962b8388c319eb) | [8sianDude](https://sketchfab.com/haoliu95) | CC BY 4.0 |
+| sc_g_smg_body, sc_g_smg_bolt, sc_g_smg_handle, sc_g_smg_mag | [MP5 Submachine Gun](https://sketchfab.com/3d-models/mp5-submachine-gun-a73b61932a0e4eecb5db5c63c158aa24) | [Rotuma](https://sketchfab.com/Rotuma) | CC BY 4.0 |
 | sc_glove_red | [Challenger boxing glove](https://sketchfab.com/3d-models/challenger-boxing-glove-b9b8b6aebfd146b8a11f840b2f8d0cca) | [alban](https://sketchfab.com/alban) | CC BY 4.0 |
 | sc_gloves_hang | [Vintage / Old boxing gloves](https://sketchfab.com/3d-models/vintage-old-boxing-gloves-b41079124d1e420d8549d088917b1dff) | [maxsbond.work](https://sketchfab.com/maxsbond.work) | CC BY 4.0 |
 | sc_headgear | [Boxing headgear fbx](https://sketchfab.com/3d-models/boxing-headgear-fbx-9a43d1767d9e4296bdd0e8b51f80d20a) | [Chillax](https://sketchfab.com/chillax12) | CC BY 4.0 |
