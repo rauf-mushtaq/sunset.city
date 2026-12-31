@@ -1,0 +1,47 @@
+# Every jump and every way down, as film strips from the side (dev.ps1 run -Live): on the spot, walking, at a run, flat out; off a car's roof; from three,
+# five and nine metres; rolls. The strip follows the player.
+ready 90
+wait 5
+hud 0
+weapon 0
+go -29900 -900 165 180
+wait 2
+log jumps
+jump
+strip pj_stand 12 0.09 20 330 10 50 me
+wait 1
+go -29900 -900 165 180
+stick LeftY 0.45 12
+wait 1.2
+jump
+strip pj_walk 12 0.09 20 330 10 50 me
+wait 1.5
+go -29900 -900 165 180
+stick LeftY 1 14
+wait 1.6
+jump
+strip pj_run 12 0.09 20 360 10 54 me
+wait 1.5
+go -29900 -900 165 180
+stick LeftY 1 14
+key LeftShift 14
+wait 2.2
+jump
+strip pj_sprint 12 0.09 20 380 10 56 me
+wait 2
+go -29900 -900 465 180
+strip pj_drop3 12 0.1 20 330 10 54 me
+wait 1.5
+go -29900 -900 665 180
+strip pj_drop5 14 0.1 20 330 10 54 me
+wait 1.5
+go -29900 -900 1065 180
+strip pj_drop9 16 0.12 20 360 10 58 me
+wait 4
+health 100
+weapon 1
+go -29900 -900 165 180
+stick LeftY 1 14
+wait 1.6
+jump
+strip pj_gun 12 0.09 20 360 10 54 me

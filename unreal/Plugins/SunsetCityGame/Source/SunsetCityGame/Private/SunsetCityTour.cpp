@@ -30,10 +30,10 @@
 //                                   one word: Skeleton=A,OutfitIndex=3); a person of City Sample's: person - 300 0 0 options; face it: the last one
 //   hit punch left 1 [crowd]        the last one put there (crowd, or nobody put: the nearest person) is hit: shot, head, leg, shotgun, punch, kick,
 //                                   stab, blast, car (the number: its metres a second), drop; from the front, back, left or right; how hard.
-//                                   hurtme punch left 1: the player is. camwho 300 0 40 60: a camera by whoever was hit (ahead, right, up, fov)
+//                                   hurtme punch left 1: the player is. camwho 300 0 40 60 [me]: a camera by whoever was hit (ahead, right, up, fov), or by the player
 //   mind fights [armed]             ... and what they are up to from then on (calm, fights, runs, cowers)
 //   swing 0 / swing 1 / jump        the player punches, kicks, jumps, as their own keys would
-//   strip name 8 0.15 [300 0 40 60] so many pictures this far apart in the game's time, slowed down, on one page (from beside whoever was hit)
+//   strip name 8 0.15 [300 0 40 60] so many pictures this far apart in the game's time, slowed down, on one page (from beside whoever was hit, or with "me" at the end the player)
 //   pose Idle_Stand 0 1 [me]        the last one put there does one of the moves, from this moment of it on, this fast, and stays in it; eyes: they
 //                                   look into the camera (eyes off: at nobody)
 //   lamp 150 -120 80 6000 3000 60   a soft lamp on whoever was put there last (or the player), as seen from the camera: away, right, up; its candela,
@@ -445,7 +445,7 @@ bool ASunsetCityDirector::TourLine(APlayerController* PC, const FString& Line)
 	}
 	if (Is(TEXT("camwho")))
 	{
-		const AActor* Who = T.Who.Get();
+		const AActor* Who = A.Contains(TEXT("me")) ? PlayerPawn.Get() : T.Who.Get();
 		if (!Who && T.Put.Num() > 0) Who = T.Put.Last().Get();
 		if (!Who) { UE_LOG(LogSunsetTour, Warning, TEXT("camwho: nobody was hit")); return true; }
 		const FVector L = Who->GetActorLocation(), From = L + FRotator(0.f, Who->GetActorRotation().Yaw, 0.f).RotateVector(FVector(Num(A, 0, 300.f), Num(A, 1), Num(A, 2, 40.f)));
@@ -502,7 +502,7 @@ bool ASunsetCityDirector::TourLine(APlayerController* PC, const FString& Line)
 		More.Add(FString::Printf(TEXT("sheet %s %d 640"), *Name, FMath::Min(4, Many)));
 		for (int32 i = 0; i < Many; ++i)
 		{
-			if (A.IsValidIndex(3)) More.Add(FString::Printf(TEXT("camwho %.0f %.0f %.0f %.0f"), Num(A, 3), Num(A, 4), Num(A, 5, 40.f), Num(A, 6, 60.f)));
+			if (A.IsValidIndex(3)) More.Add(FString::Printf(TEXT("camwho %.0f %.0f %.0f %.0f%s"), Num(A, 3), Num(A, 4), Num(A, 5, 40.f), Num(A, 6, 60.f), A.Contains(TEXT("me")) ? TEXT(" me") : TEXT("")));
 			More.Add(FString::Printf(TEXT("shot %s_%d"), *Name, i + 1));
 			More.Add(FString::Printf(TEXT("wait %.2f"), FMath::Max(0.05f, Every * 10.f - 0.15f)));
 		}
