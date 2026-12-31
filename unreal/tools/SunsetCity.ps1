@@ -1539,8 +1539,10 @@ function Invoke-Main {
         if (Add-PluginToProject $up 'PythonScriptPlugin') { Say 'The engine''s Python scripting is switched on in the project (for importing your own moves).' }
         $changed = @(Set-ProjectRendering $dir)
         if ($changed.Count -gt 0) {
-            Say ('Ray-traced settings switched on in the project: ' + ($changed -join ', ') + '.') Green
-            Say 'Because of that, the first start compiles the engine''s shaders again: it can take an hour or more with the window looking stuck.' Yellow
+            # (the screen's own size is no renderer setting: nothing is compiled again for it)
+            $again = @($changed | Where-Object { $_ -like 'r.*' })
+            Say ('Settings switched on in the project: ' + ($changed -join ', ') + '.') Green
+            if ($again.Count -gt 0) { Say 'Because of that, the first start compiles the engine''s shaders again: it can take an hour or more with the window looking stuck.' Yellow }
         }
 
         $step = 'building'

@@ -33,7 +33,6 @@ struct FSunsetWreck
 	FVector Last = FVector::ZeroVector;          // where it was a moment ago
 	TArray<FPaint> Paints;                       // what it looked like (City Sample may use the same car again)
 	TArray<TWeakObjectPtr<UMaterialInstanceDynamic>> Hot;          // its burnt paint, cooling
-	TArray<TWeakObjectPtr<UNiagaraComponent>> Fires;
 };
 
 struct FSunsetBlasts : public TSharedFromThis<FSunsetBlasts>
@@ -71,8 +70,11 @@ struct FSunsetBlasts : public TSharedFromThis<FSunsetBlasts>
 	// An effect at a place, turned Way, at Size of its own size; on something it goes with (On), if given. bOften: one of many (bullets), so its
 	// component is used again. Null if it is not there.
 	UNiagaraComponent* Show(UWorld* W, EFx Which, const FVector& At, const FRotator& Way, float Size = 1.f, USceneComponent* On = nullptr, bool bOften = false);
-	// ... that goes on by itself: put out after Secs. bBurns: hurts whoever stands in it.
-	UNiagaraComponent* Keep(UWorld* W, EFx Which, const FVector& At, const FRotator& Way, float Size, float Secs, bool bBurns = false, USceneComponent* On = nullptr);
+	// ... that goes on by itself: put out after Secs. bBurns: hurts whoever stands in it. With: what it goes about with (a car), if anything. (Never
+	// hung on it: Epic's fire takes what it hangs on for the shape it burns on.)
+	UNiagaraComponent* Keep(UWorld* W, EFx Which, const FVector& At, const FRotator& Way, float Size, float Secs, bool bBurns = false, const AActor* With = nullptr);
+	// Whatever burns or smokes on something goes out.
+	void PutOut(const AActor* With);
 	// A flash and the glow after it, lighting the street round it (candelas; seconds; how far it reaches, cm).
 	void Flash(AActor* Owner, const FVector& At, float Peak, float Glow, float Secs, float Reach);
 
@@ -91,15 +93,26 @@ struct FSunsetBlasts : public TSharedFromThis<FSunsetBlasts>
 	UMaterialInterface* Gone();
 
 	TArray<FSunsetWreck> Wrecks;
+	TWeakObjectPtr<AActor> Home;          // whose the lamps of its fires are
 	int32 NumAsked = 0, NumIn = 0, NumFailed = 0;
 
 private:
 	void Arrived(int32 Kind, int32 Which, UObject* Got);
 	void Brighten(UWorld* W);
+	void Blacken(UNiagaraSystem* S);
 	USoundAttenuation* Attenuation(EReach Reach);
 
 	struct FFlash { TWeakObjectPtr<UPointLightComponent> Light; float Age = 0.f, Secs = 0.f, Peak = 0.f, Glow = 0.f; };
-	struct FKept { TWeakObjectPtr<UNiagaraComponent> Fx; float Left = 0.f; bool bBurns = false; EFx Which = Fire; };
+	struct FKept
+	{
+		TWeakObjectPtr<UNiagaraComponent> Fx;
+		TWeakObjectPtr<UPointLightComponent> Lamp;          // (a big fire lights the street round it)
+		TWeakObjectPtr<const AActor> With;
+		FVector Off = FVector::ZeroVector;                  // (where it is on that)
+		float Left = 0.f, Size = 1.f, Age = 0.f;
+		bool bBurns = false, bWith = false;
+		EFx Which = Fire;
+	};
 	struct FLater { ESound Which = BoomPunch; FVector At = FVector::ZeroVector; float Loud = 1.f, Pitch = 1.f, In = 0.f; EReach Reach = NearHeard; };
 
 	TStrongObjectPtr<UNiagaraSystem> Systems[NumFx];
@@ -108,6 +121,7 @@ private:
 	TStrongObjectPtr<UMaterialParameterCollection> Knobs;          // (the effects' brightness)
 	TStrongObjectPtr<USoundAttenuation> Reaches[NumReaches];
 	TStrongObjectPtr<UMaterialInterface> BurntPaint, NoPaint;
+	TArray<TStrongObjectPtr<UMaterialInterface>> Smokes;          // (the effects' smoke, as black as burning petrol's and tyres')
 	TArray<FFlash> Flashes;
 	TArray<FKept> Kept;
 	TArray<FLater> Later;

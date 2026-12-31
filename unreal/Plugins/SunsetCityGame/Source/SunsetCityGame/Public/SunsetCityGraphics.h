@@ -41,6 +41,7 @@ struct SUNSETCITYGAME_API FSunsetCityGraphics
 	static void SpawnLook(UWorld* World);
 	static const APostProcessVolume* CityVolume(const UWorld* World);          // City Sample's own volume that sets its camera's exposure, or none
 	static float StreetBias(const UWorld* World);             // how much brighter than middle grey the street is drawn, in stops (sc.Bright)
+	static float StreetMost(const UWorld* World);             // the brightest the street's camera takes it to be
 	static int32 Now();                                       // the preset in force
 	static bool SoftLamps();                                  // every lamp casts a soft shadow of its own (MegaLights): all but Fast
 	static void Indoors(FPostProcessSettings& S, float WhiteKelvin);             // the camera's settings in a room: its light, its glass, its colours

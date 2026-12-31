@@ -801,7 +801,7 @@ void ASunsetCityDirector::StreetExposure(FPostProcessSettings& S, float Speed) c
 	S.bOverride_AutoExposureMinBrightness = true;
 	S.AutoExposureMinBrightness = City && City->Settings.bOverride_AutoExposureMinBrightness ? City->Settings.AutoExposureMinBrightness : bEv ? -10.f : 0.03f;
 	S.bOverride_AutoExposureMaxBrightness = true;
-	S.AutoExposureMaxBrightness = City && City->Settings.bOverride_AutoExposureMaxBrightness ? City->Settings.AutoExposureMaxBrightness : bEv ? 20.f : 8.f;
+	S.AutoExposureMaxBrightness = FSunsetCityGraphics::StreetMost(GetWorld());
 	S.bOverride_AutoExposureBias = true;
 	S.AutoExposureBias = FSunsetCityGraphics::StreetBias(GetWorld());
 	S.bOverride_AutoExposureSpeedUp = true;

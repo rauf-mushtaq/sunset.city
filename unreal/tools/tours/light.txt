@@ -1,0 +1,96 @@
+wait 2
+ready 300
+wait 12
+hud 0
+go -29899 -101 165 46
+play
+wait 7
+sheet light_a 3 853
+shot a_now
+exec sc.SkyLight 1.6
+wait 3
+shot a_sky16
+exec sc.SkyLight 2.15
+exec sc.Bright 0.5
+wait 3
+shot a_bright05
+exec sc.Bright 0.8
+exec sc.SunLight 0.6
+wait 3
+shot a_sun06
+exec sc.SunLight 0.47
+exec sc.SunHigh 45
+wait 4
+shot a_high45
+exec sc.SunHigh 0
+exec sc.SkyLight 1
+wait 4
+shot a_own
+exec sc.SunHigh 35
+exec sc.SkyLight 2.15
+sheetend
+wait 3
+fps street 6
+wait 7
+hud 1
+shot a_hud ui
+hud 0
+exec showflag.VisualizeHDR 1
+wait 1
+shot a_hdr ui
+exec showflag.VisualizeHDR 0
+sheet blast_a 4 640
+camp 200 300 80 -2 0 75
+wait 1
+boom 1500 300 0 650 1
+wait 0.08
+shot b_08
+wait 0.1
+shot b_2
+wait 0.2
+shot b_45
+wait 0.35
+shot b_9
+wait 0.7
+shot b_17
+wait 1.5
+shot b_33
+wait 3
+shot b_65
+wait 4
+shot b_110
+sheetend
+play
+wait 12
+sheet car_a 4 640
+car 0.2
+wait 1.2
+camcar -520 420 170 58
+wait 0.6
+shot c_alight1
+wait 1.4
+shot c_alight3
+wait 6
+camcar -520 420 170 58
+wait 0.5
+shot c_after
+wait 5
+camcar -520 420 170 58
+wait 0.4
+shot c_10s
+wait 9
+camcar -420 -380 150 58
+wait 0.4
+shot c_20s
+wait 14
+camcar -420 -380 150 58
+wait 0.4
+shot c_35s
+wait 14
+camcar -330 260 130 58
+wait 0.4
+shot c_50s
+sheetend
+play
+wait 2
+stay

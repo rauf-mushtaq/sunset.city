@@ -1,9 +1,13 @@
 #include "SunsetCityGraphics.h"
 #include "SunsetCitySteady.h"
+#include "Components/DirectionalLightComponent.h"
+#include "Components/SkyLightComponent.h"
+#include "Engine/DirectionalLight.h"
 #include "Engine/World.h"
 #include "Engine/Engine.h"
 #include "Engine/GameViewportClient.h"
 #include "Engine/PostProcessVolume.h"
+#include "Engine/SkyLight.h"
 #include "GameFramework/GameUserSettings.h"
 #include "HAL/IConsoleManager.h"
 #include "Misc/ConfigCacheIni.h"
@@ -35,6 +39,78 @@ namespace
 	TAutoConsoleVariable<float> CVarScShade(TEXT("sc.Shade"), 0.66f, TEXT("How dark the street's shade stays against the rest of the picture: 1 as it comes, less lifts it."), ECVF_Default);
 	float LitBright = -100.f, LitShade = -100.f;           // (what the look has of them now)
 
+	// City Sample's sun stands 13 degrees over the horizon: hardly any of it comes down into the streets. Higher up it falls on the pavements and
+	// the fronts of the houses, with the shadows of the trees; and the sky, which is all that lights the shade, gives more.
+	TAutoConsoleVariable<float> CVarScSunHigh(TEXT("sc.SunHigh"), 35.f, TEXT("How high the city's sun stands, in degrees (0: where City Sample has it)."), ECVF_Default);
+	TAutoConsoleVariable<float> CVarScSunLight(TEXT("sc.SunLight"), 0.47f, TEXT("How strong the sun is against City Sample's own (1), where sc.SunHigh has moved it."), ECVF_Default);
+	TAutoConsoleVariable<float> CVarScSkyLight(TEXT("sc.SkyLight"), 2.15f, TEXT("How strong the light of the sky is against City Sample's own (1)."), ECVF_Default);
+
+	struct FCityDay
+	{
+		TWeakObjectPtr<UDirectionalLightComponent> Sun;
+		TWeakObjectPtr<USkyLightComponent> Sky;
+		float SunWas = 0.f, SkyWas = 0.f;                       // (as City Sample has them)
+		FRotator TurnWas = FRotator::ZeroRotator;
+		float High = -1.f, SunBy = -1.f, SkyBy = -1.f;          // (as they are set now)
+		double Looked = -10.0;
+	};
+	FCityDay CityDay;
+
+	// The sun and the sky as sc.SunHigh, sc.SunLight and sc.SkyLight say; again when the city has new ones, or one of the three is changed.
+	void FitSun(UWorld* World)
+	{
+		const double Now = FPlatformTime::Seconds();
+		if ((!CityDay.Sun.IsValid() || !CityDay.Sky.IsValid()) && World && Now - CityDay.Looked > 1.0)
+		{
+			CityDay.Looked = Now;
+			if (!CityDay.Sun.IsValid())
+			{
+				for (TActorIterator<ADirectionalLight> It(World); It; ++It)
+				{
+					UDirectionalLightComponent* L = Cast<UDirectionalLightComponent>(It->GetLightComponent());
+					if (!L || L->Intensity <= CityDay.SunWas * 0.01f || (CityDay.Sun.IsValid() && L->Intensity <= CityDay.SunWas)) continue;
+					CityDay.Sun = L;
+					CityDay.SunWas = L->Intensity;
+					CityDay.TurnWas = L->GetComponentRotation();
+					CityDay.High = -1.f;
+				}
+			}
+			if (!CityDay.Sky.IsValid())
+			{
+				for (TActorIterator<ASkyLight> It(World); It; ++It)
+				{
+					USkyLightComponent* L = It->GetLightComponent();
+					if (!L) continue;
+					CityDay.Sky = L;
+					CityDay.SkyWas = L->Intensity;
+					CityDay.SkyBy = -1.f;
+					break;
+				}
+			}
+		}
+		const float High = CVarScSunHigh.GetValueOnGameThread(), SunBy = CVarScSunLight.GetValueOnGameThread(), SkyBy = CVarScSkyLight.GetValueOnGameThread();
+		UDirectionalLightComponent* Sun = CityDay.Sun.Get();
+		if (Sun && (High != CityDay.High || SunBy != CityDay.SunBy))
+		{
+			CityDay.High = High;
+			CityDay.SunBy = SunBy;
+			if (Sun->Mobility != EComponentMobility::Movable) Sun->SetMobility(EComponentMobility::Movable);
+			FRotator Turn = CityDay.TurnWas;
+			if (High > 0.f) Turn.Pitch = -FMath::Clamp(High, 1.f, 89.f);
+			Sun->SetWorldRotation(Turn);
+			Sun->SetIntensity(CityDay.SunWas * (High > 0.f ? FMath::Max(0.f, SunBy) : 1.f));
+			UE_LOG(LogTemp, Log, TEXT("Sunset City: the sun was %.0f lux at %.1f degrees, now %.0f at %.1f."), CityDay.SunWas, -CityDay.TurnWas.Pitch, Sun->Intensity, -Turn.Pitch);
+		}
+		USkyLightComponent* Sky = CityDay.Sky.Get();
+		if (Sky && SkyBy != CityDay.SkyBy)
+		{
+			CityDay.SkyBy = SkyBy;
+			if (Sky->Mobility != EComponentMobility::Movable) Sky->SetMobility(EComponentMobility::Movable);
+			Sky->SetIntensity(CityDay.SkyWas * FMath::Max(0.f, SkyBy));
+			UE_LOG(LogTemp, Log, TEXT("Sunset City: the light of the sky was %.1f, now %.1f."), CityDay.SkyWas, Sky->Intensity);
+		}
+	}
+
 	int32 NowPreset = -1;                                  // (the one applied last)
 	TWeakObjectPtr<APostProcessVolume> LookVolume;         // the city's look, over the whole map
 	SunsetSteady::FSteady Steady, CardSteady;                    // how long the frames take, and how long the graphics card takes of them
@@ -64,6 +140,8 @@ namespace
 		FPostProcessSettings& S = V->Settings;
 		S.bOverride_AutoExposureBias = true;
 		S.AutoExposureBias = FSunsetCityGraphics::StreetBias(V->GetWorld());
+		S.bOverride_AutoExposureMaxBrightness = true;
+		S.AutoExposureMaxBrightness = FSunsetCityGraphics::StreetMost(V->GetWorld());
 		FSunsetCityGraphics::Grade(S, TEXT("LocalExposureShadowContrastScale"), FMath::Clamp(Shade, 0.3f, 1.f));
 		FSunsetCityGraphics::Grade(S, TEXT("LocalExposureHighlightContrastScale"), 0.75);          // (the sky and the sunlit fronts kept in hand as the rest goes up)
 		FSunsetCityGraphics::Grade(S, TEXT("LocalExposureDetailStrength"), 1.0);
@@ -161,6 +239,7 @@ const TCHAR* FSunsetCityGraphics::Name(int32 Preset)
 void FSunsetCityGraphics::Hold(float Seconds)
 {
 	FitLight(false);
+	if (const APostProcessVolume* Look = LookVolume.Get()) FitSun(Look->GetWorld());
 	if (NowPreset != PS5) return;
 	const float CardSeconds = 0.001f * FPlatformTime::ToMilliseconds(RHIGetGPUFrameCycles());
 	const bool bFrames = Steady.Frame(Seconds), bCard = CardSteady.Frame(CardSeconds);
@@ -179,7 +258,7 @@ const APostProcessVolume* FSunsetCityGraphics::CityVolume(const UWorld* World)
 		for (TActorIterator<APostProcessVolume> It(World); It; ++It)
 		{
 			const APostProcessVolume* V = *It;
-			if (V != LookVolume.Get() && V->bEnabled && V->bUnbound && (V->Settings.bOverride_AutoExposureMinBrightness || V->Settings.bOverride_AutoExposureMaxBrightness || V->Settings.bOverride_AutoExposureBias)
+			if (V != LookVolume.Get() && V->bEnabled && V->bUnbound && V->BlendWeight > 0.f && (V->Settings.bOverride_AutoExposureMinBrightness || V->Settings.bOverride_AutoExposureMaxBrightness || V->Settings.bOverride_AutoExposureBias)
 				&& (!City || V->Priority >= City->Priority)) City = V;
 		}
 	}
@@ -191,6 +270,18 @@ float FSunsetCityGraphics::StreetBias(const UWorld* World)
 {
 	const APostProcessVolume* City = CityVolume(World);
 	return (City && City->Settings.bOverride_AutoExposureBias ? City->Settings.AutoExposureBias : FPostProcessSettings().AutoExposureBias) + CVarScBright.GetValueOnGameThread();
+}
+
+// The brightest its camera takes the street to be (in EV100, or in luminance where the project counts in that): a stop more than City Sample's,
+// whose own sun hardly reaches the ground.
+float FSunsetCityGraphics::StreetMost(const UWorld* World)
+{
+	const APostProcessVolume* City = CityVolume(World);
+	const IConsoleVariable* Ext = IConsoleManager::Get().FindConsoleVariable(TEXT("r.DefaultFeature.AutoExposure.ExtendDefaultLuminanceRange"));
+	const bool bEv = !Ext || Ext->GetInt() != 0;
+	if (!City || !City->Settings.bOverride_AutoExposureMaxBrightness) return bEv ? 20.f : 8.f;
+	const float Own = City->Settings.AutoExposureMaxBrightness;
+	return CVarScSunHigh.GetValueOnGameThread() <= 0.f ? Own : bEv ? Own + 1.f : Own * 2.f;
 }
 
 void FSunsetCityGraphics::Apply(UWorld* World, int32 Preset)
@@ -409,6 +500,9 @@ void FSunsetCityGraphics::SpawnLook(UWorld* World)
 	V->bUnbound = true;
 	V->Priority = SunsetCityLook::City;
 	V->BlendWeight = 1.f;
+	// (the world took it in as it was made, with no priority yet, under the city's own: in again, in its place over them)
+	World->RemovePostProcessVolume(V);
+	World->InsertPostProcessVolume(V);
 	FPostProcessSettings& S = V->Settings;
 	// A little bloom round bright lights, the least darker corners and a warm, rich grade. Nothing that softens the picture: no lens fringe
 	// (it smears the edges of the screen), no film grain, no motion blur, and no depth of field (over whatever City Sample's own camera has).
