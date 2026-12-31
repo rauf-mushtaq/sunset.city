@@ -343,6 +343,22 @@ void ASunsetCityDirector::GivePistol(ACharacter* Who, USceneComponent*& OutGun, 
 	OutGun = G;
 }
 
+// Someone with a pistol turns on you. Returns who that is from now on (someone of the crowd is taken over by the game); null: it cannot be done.
+ACharacter* ASunsetCityDirector::DrawOn(ACharacter* Who)
+{
+	ACharacter* Ours = StandIn(Who);
+	FSunsetBody* B = Ours ? BodyFor(Ours, true) : nullptr;
+	if (!B || B->IsDown() || !B->bRises) return Ours;
+	if (B->Mind != SunsetHurt::Fights) { B->Mind = SunsetHurt::Fights; B->MindFor = 0.f; B->ShotIn = FMath::FRandRange(0.7f, 1.5f); }
+	if (!B->Gun.IsValid())
+	{
+		USceneComponent* Gun = nullptr;
+		GivePistol(Ours, Gun, B->Muzzle, B->Pistol);
+		B->Gun = Gun;
+	}
+	return Ours;
+}
+
 // One shot of someone's pistol at you: seen and heard, and it hits or it does not. Chance: that it does, Hurts: how much.
 void ASunsetCityDirector::ShotAtYou(ACharacter* Who, USceneComponent* Gun, const FVector& At, FSunsetGunModel* Pistol, float Chance, float Hurts)
 {
@@ -415,6 +431,7 @@ void ASunsetCityDirector::UpdateMind(FSunsetBody& B, float Dt)
 	{
 		GuardDown();
 		if (A->Does()) break;          // (still flinching out of something)
+		if (InRoom >= 0) { B.Mind = SunsetHurt::Cowers; B.MindFor = 0.f; B.Cowered = 0.f; break; }          // (nowhere to run to)
 		const FVector From = GetWorld()->GetTimeSeconds() - FightNear < 20.0 && FVector::Dist2D(FightAt, L) < 4000.0 && FVector::Dist2D(FightAt, L) > 60.0 ? FightAt : PlayerLoc;
 		FVector Way = (L - From).GetSafeNormal2D();
 		if (Way.IsNearlyZero()) Way = C->GetActorForwardVector();

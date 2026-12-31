@@ -129,6 +129,7 @@ Source/SunsetCityGame/Private/SunsetCityDoors.cpp
 Source/SunsetCityGame/Private/SunsetCityFace.cpp
 Source/SunsetCityGame/Private/SunsetCityFace.h
 Source/SunsetCityGame/Private/SunsetCityFaceLogic.h
+Source/SunsetCityGame/Private/SunsetCityFight.cpp
 Source/SunsetCityGame/Private/SunsetCityGameModule.cpp
 Source/SunsetCityGame/Private/SunsetCityGraphics.cpp
 Source/SunsetCityGame/Private/SunsetCityGunMesh.h
@@ -138,6 +139,9 @@ Source/SunsetCityGame/Private/SunsetCityGunParts.h
 Source/SunsetCityGame/Private/SunsetCityGuns.cpp
 Source/SunsetCityGame/Private/SunsetCityHud.cpp
 Source/SunsetCityGame/Private/SunsetCityHud.h
+Source/SunsetCityGame/Private/SunsetCityHurt.cpp
+Source/SunsetCityGame/Private/SunsetCityHurt.h
+Source/SunsetCityGame/Private/SunsetCityHurtLogic.h
 Source/SunsetCityGame/Private/SunsetCityInteriorData.h
 Source/SunsetCityGame/Private/SunsetCityInteriors.cpp
 Source/SunsetCityGame/Private/SunsetCityJump.cpp

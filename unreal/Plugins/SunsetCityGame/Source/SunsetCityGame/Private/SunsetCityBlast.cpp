@@ -1226,7 +1226,7 @@ void ASunsetCityDirector::Explode(const FVector& At, float Radius, float Damage,
 			// (how near its body is, not its middle)
 			const FBox Body = A->GetComponentsBoundingBox(false);
 			const float Near = 1.f - FMath::Clamp(float(FMath::Sqrt(Body.ComputeSquaredDistanceToPoint(At))) / Radius, 0.f, 1.f);
-			if (bInCar && A == PlayerPawn.Get()) Hurt(Damage * 0.35f * Near);
+			if (bInCar && A == PlayerPawn.Get()) HurtMe(Damage * 0.35f * Near, Out * 300.0, At, SunsetHurt::Blast);
 			HitCar(A, Near, At);
 			continue;
 		}
@@ -1234,17 +1234,25 @@ void ASunsetCityDirector::Explode(const FVector& At, float Radius, float Damage,
 		if (A == PlayerPawn.Get())
 		{
 			if (!Clear(At + FVector(0, 0, 40), PlayerEye, PlayerPawn.Get(), nullptr) && !Clear(At + FVector(0, 0, 40), PlayerLoc, PlayerPawn.Get(), nullptr)) continue;          // (a wall between you and it)
-			Hurt(Damage * (0.25f + 0.75f * K));
-			if (ACharacter* Me = Cast<ACharacter>(A); Me && bOnFoot && K > 0.2f && Health > 0.f) Me->LaunchCharacter(Out * (260.f + 420.f * K), true, true);
+			HurtMe(Damage * (0.25f + 0.75f * K), Out * (350.f + 750.f * K), At, SunsetHurt::Blast);          // (thrown off your feet, near enough)
 			continue;
 		}
-		if (IsPerson(A)) { HurtPerson(A, Damage * (0.4f + 0.6f * K), Out * (700.f + 900.f * K), At, false); continue; }
+		if (IsPerson(A))
+		{
+			// (as it gets to them, one after the other: SunsetCityHurt.cpp)
+			const FVector Push = Out * (700.f + 900.f * K);
+			const float Hurts = Damage * (0.4f + 0.6f * K);
+			if (Bodies.IsValid()) Bodies->Later.Add({ A, Hurts, float(FVector::Dist(L, At)) / 34300.f, Push, At, SunsetHurt::Blast });
+			else HurtPerson(A, Hurts, Push, At, false, SunsetHurt::Blast);
+			continue;
+		}
 		if (UPrimitiveComponent* Prim = R.GetComponent())
 		{
 			if (Prim->IsSimulatingPhysics()) Prim->AddRadialImpulse(At, Radius * 1.6f, 1200.f, ERadialImpulseFalloff::RIF_Linear, true);
 		}
 	}
 	Alarm(At, 3, TEXT("An explosion: the police are on their way"));
+	Panic(At, 4500.f, 20.f);
 }
 
 // The plain way, where the effects are not there: a ball of light that grows and goes out.
@@ -1322,7 +1330,7 @@ void ASunsetCityDirector::UpdateBlasts(float Real)
 	if (BurnIn <= 0.f && bOnFoot && CustodyKind == 0 && Effects->Burns(PlayerGround))
 	{
 		BurnIn = 0.45f;
-		Hurt(6.f);
+		HurtMe(6.f, FVector::ZeroVector, PlayerLoc, SunsetHurt::Blast);
 	}
 }
 
@@ -1415,7 +1423,7 @@ void ASunsetCityDirector::BlowCar(int32 Index)
 		Effects->Keep(W, FSunsetBlasts::Fire, SunsetBlast::OnCar(Car, -0.72, 0.2, -0.1), FRotator::ZeroRotator, 1.6f, FMath::FRandRange(16.f, 26.f), true, Car);
 		Effects->Keep(W, FSunsetBlasts::Plume, SunsetBlast::OnCar(Car, 0.1, 0.0, 0.6), FRotator::ZeroRotator, 2.2f, FMath::FRandRange(36.f, 48.f), false, Car);
 	}
-	if (bYours) Hurt(400.f);
+	if (bYours) HurtMe(400.f, FVector(0, 0, 500), Middle, SunsetHurt::Blast);
 }
 
 void ASunsetCityDirector::UpdateWrecks(float Real)

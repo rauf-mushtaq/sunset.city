@@ -263,7 +263,7 @@ void ASunsetCityDirector::UpdateBody(float Dt)
 	USunsetBodyAnim* A = BodyAnim();
 	if (BodyChar.IsValid() && (BodyChar.Get() != C || !A)) { EndBody(); A = nullptr; }          // (another character, or its animation changed)
 	const bool bCan = C && bOnFoot && !bOtherPawn && ArmedPause <= 0.f && MoveBook.IsValid();
-	if (!bCan) { if (A) EndBody(); return; }
+	if (!bCan) { if (A && !PlayerDown()) EndBody(); return; }
 
 	// the weapon's hold: someone held as a shield, else the weapon's own, else (a gun) the single pose for it
 	static const TCHAR* Holds[6] = { TEXT("Hold_Fists"), TEXT("Hold_Pistol"), TEXT("Hold_SMG"), TEXT("Hold_Shotgun"), TEXT("Hold_Rocket"), TEXT("Hold_Knife") };
@@ -360,7 +360,7 @@ void ASunsetCityDirector::UpdateBody(float Dt)
 	const float Across = FMath::Clamp(float(FRotator::NormalizeAxis(CamRot.Yaw - C->GetActorRotation().Yaw)), -75.f, 75.f);
 	A->AimPitch = FMath::DegreesToRadians(Up);
 	A->AimYaw = FMath::DegreesToRadians(Across);
-	FaceCamera(C, bAim && (!A->bWholeBody || A->bUnderHold));
+	FaceCamera(C, bAim && !A->Does() && (!A->bWholeBody || A->bUnderHold));
 
 	// the feet free again when a whole-body move is over
 	if (bBodyStill && !A->bWholeBody)
@@ -369,7 +369,7 @@ void ASunsetCityDirector::UpdateBody(float Dt)
 		if (APlayerController* PC = GetWorld()->GetFirstPlayerController()) PC->SetIgnoreMoveInput(false);
 	}
 	// nothing held and nothing playing: City Sample's own animation back
-	if (!bShow && !A->bSprinting && !A->IsBusy()) EndBody();
+	if (!bShow && !A->bSprinting && !A->IsBusy() && !PlayerDown()) EndBody();
 }
 
 // Where this character's right hand holds a weapon built from shapes (its barrel along x, its top along z, the middle of its grip at its origin),

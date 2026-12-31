@@ -790,6 +790,7 @@ void ASunsetCityDirector::UpdateTowners(float Dt)
 		ACharacter* B = T.Body.Get();
 		if (!IsValid(B)) { Towners.RemoveAt(i); continue; }
 		if (Hostage.Get() == B) continue;
+		if (const FSunsetBody* Theirs = BodyFor(B); Theirs && Theirs->bRises && (Theirs->IsDown() || Theirs->Mind != SunsetHurt::Calm)) continue;          // (hurt, in a fight or running: SunsetCityFight.cpp)
 		bool bDown = false, bFights = false;
 		for (const FSunsetPerson& P : People) if (P.Actor.Get() == B) { bDown = P.bDown; bFights = P.bFighting; }
 		if (bDown) { Towners.RemoveAt(i); continue; }          // (they lie where they fell)

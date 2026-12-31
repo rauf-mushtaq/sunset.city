@@ -57,8 +57,13 @@ class USunsetCityRadio;
 class UAnimSequenceBase;
 struct FHitResult;
 struct FSunsetBlasts;
+struct FSunsetBodies;
+struct FSunsetBody;
 struct FSunsetGunModel;
+struct FSunsetSteps;
 struct FSunsetTour;
+struct FSunsetWhole;
+namespace SunsetHurt { struct FHit; }
 
 USTRUCT()
 struct FSunsetCop
@@ -309,6 +314,7 @@ private:
 	// The PS controller's light bar, player lights and (PS5) adaptive triggers, from how things stand (bPlaying false: a menu, paused, the cells).
 	void UpdatePadLook(bool bPlaying);
 	void Hurt(float Amount);
+	void HurtMe(float Amount, const FVector& Push, const FVector& At, int32 How);          // (How: SunsetHurt::EHow)
 	void Busted();
 	void Wasted();
 	void EndOfChase(const FString& Text, int64 Fine);
@@ -373,7 +379,7 @@ private:
 	void ResetCombat();
 	bool IsPerson(const AActor* A) const;
 	FSunsetPerson& PersonOf(AActor* A);
-	void HurtPerson(AActor* A, float Damage, const FVector& Push, const FVector& At, bool bKnockOutOnly);
+	void HurtPerson(AActor* A, float Damage, const FVector& Push, const FVector& At, bool bKnockOutOnly, int32 How = 0, bool bYours = true);
 	void FallDown(AActor* A, const FVector& Push, const FVector& At);
 	void Alarm(const FVector& Where, int32 Stars, const TCHAR* Why);
 	bool AimTrace(FVector& OutStart, FVector& OutDir, float Spread) const;
@@ -411,13 +417,44 @@ private:
 	bool PlayByName(const TCHAR* MoveName, float Rate, bool bUnder);
 	void UpdateGoing(float Dt);
 
+	// being hurt, falling, going limp and getting up again, for you and everyone else (SunsetCityHurt.cpp)
+	FSunsetBody* BodyFor(const AActor* Who, bool bMake = false);
+	FSunsetWhole* WholeOf(const AActor* Who) const;
+	bool IsDown(const AActor* Who) const;
+	bool PlayerDown() const;
+	ACharacter* StandIn(ACharacter* Who);
+	void ForgetBody(int32 Index);
+	void React(ACharacter* Who, int32 How, float Damage, float HealthWas, const FVector& Push, const FVector& At, bool bDies, bool bOut = false);
+	void Jolt(ACharacter* Who, const SunsetHurt::FHit& Hit);
+	void Decide(FSunsetBody& B);
+	void GoLimp(FSunsetBody& B);
+	void UpdateLimp(FSunsetBody& B, float Dt);
+	bool GetUp(FSunsetBody& B);
+	void StandUpNow(ACharacter* Who);
+	void StillMe(bool bStill);
+	void LetGunFall(ACharacter* Of, TSharedPtr<FSunsetGunModel>& Gun);
+	void UpdateCarHits(float Dt);
+	void Panic(const FVector& At, float Radius, float Seconds);
+	void UpdateBodies(float Dt);
+
+	// fights: your punches and kicks, and what everyone does about being hit or shot at (SunsetCityFight.cpp)
+	bool SwingAt(bool bFoot);
+	void UpdateSwing(float Dt);
+	void LandBlow(double Reach, double High);
+	float WalkOn(ACharacter* Who, FSunsetSteps& Steps, const FVector& Target, float Speed, float Dt);
+	void GivePistol(ACharacter* Who, USceneComponent*& OutGun, FVector& OutMuzzle, TSharedPtr<FSunsetGunModel>& OutPistol);
+	ACharacter* DrawOn(ACharacter* Who);
+	void ShotAtYou(ACharacter* Who, USceneComponent* Gun, const FVector& At, FSunsetGunModel* Pistol, float Chance, float Hurts);
+	void UpdateMind(FSunsetBody& B, float Dt);
+	void TheirBlow(FSunsetBody& B, double Reach, double High);
+
 	// police on foot (SunsetCityOfficers.cpp): out of a car that has stopped near you; at one star they come to arrest you, from two they shoot
 	void UpdateOfficers(float Dt);
 	void DropOfficers(FSunsetCop& Cop);
 	ACharacter* SpawnOfficer(const FVector& Ground, float Yaw, USceneComponent*& OutGun, FVector& OutMuzzle, TSharedPtr<FSunsetGunModel>& OutPistol);
 	float WalkOfficer(FSunsetOfficer& Off, const FVector& Target, float Speed, float Dt);
 	void OfficerShoots(FSunsetOfficer& Off, float Dist);
-	bool HurtOfficer(AActor* A, float Damage, const FVector& Push, const FVector& At);
+	bool HurtOfficer(AActor* A, float Damage, const FVector& Push, const FVector& At, int32 How, bool bYours);
 	FSunsetOfficer* OfficerOf(const AActor* A);
 	int32 CrewOut(const APawn* Car) const;
 	void RemoveOfficer(int32 Index);
@@ -603,6 +640,7 @@ private:
 	UPROPERTY() TArray<FSunsetPerson> People;
 	UPROPERTY() TArray<FSunsetProjectile> Projectiles;
 	UPROPERTY() TArray<FSunsetBlast> Blasts;
+	TSharedPtr<FSunsetBodies> Bodies;            // whoever is hurt, down, or in a fight
 	TSharedPtr<FSunsetBlasts> Effects;           // Epic's effects, Lyra's recordings, and the cars that have been blown up
 	float BurnIn = 0.f;                          // (standing in a fire: how long until it hurts again)
 	UPROPERTY() TObjectPtr<UStaticMesh> Sphere = nullptr;

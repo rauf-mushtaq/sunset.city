@@ -2,11 +2,14 @@
 // the street who are hurt by it or (about one in nine, who carry a pistol) fight back.
 //
 // City Sample's crowd are drawn as cheap copies far away and become real actors (characters) near the camera: those are the people who can be hit.
-// Someone killed or knocked out falls as a ragdoll (their own physics body); a few people far off are not actors and cannot be hit.
+// What being hurt does to them, and what they do about it: SunsetCityHurt.cpp and SunsetCityFight.cpp. (Someone the moves do not fit only falls:
+// their own physics body. A few people far off are not actors and cannot be hit.)
 // How the player moves while doing it: SunsetCityBody.cpp (the moves) and SunsetCityJump.cpp (jumping, going over things, rolling).
 #include "SunsetCityDirector.h"
 #include "SunsetCityBlast.h"
+#include "SunsetCityBodyAnim.h"
 #include "SunsetCityGunModel.h"
+#include "SunsetCityHurt.h"
 #include "SunsetCitySynth.h"
 
 #include "Camera/PlayerCameraManager.h"
@@ -123,7 +126,7 @@ void ASunsetCityDirector::CombatKeys(APlayerController* PC, float Real)
 	if (Controls.Pressed(PC, ESunsetAct::NextWeapon)) SelectWeapon((Weapon + 1) % 6);
 	if (Controls.Pressed(PC, ESunsetAct::PrevWeapon)) SelectWeapon((Weapon + 5) % 6);
 
-	if (!bOnFoot || !PlayerPawn.Get()) return;
+	if (!bOnFoot || !PlayerPawn.Get() || PlayerDown()) return;
 
 	const bool bPress = Controls.Pressed(PC, ESunsetAct::Fire);
 	const bool bHeld = Controls.Down(PC, ESunsetAct::Fire);
@@ -274,7 +277,7 @@ void ASunsetCityDirector::FireGun(APlayerController* PC)
 		}
 		else if (IsPerson(A))
 		{
-			HurtPerson(A, G.Damage * (H.BoneName.ToString().Contains(TEXT("head")) ? 3.f : 1.f), Dir * G.Push, H.ImpactPoint, false);
+			HurtPerson(A, G.Damage * (H.BoneName.ToString().Contains(TEXT("head")) ? 3.f : 1.f), Dir * G.Push, H.ImpactPoint, false, SunsetHurt::Shot);
 			if (Effects.IsValid() && p < 3) Effects->Play(FSunsetBlasts::OnBody, H.ImpactPoint, 0.7f, 1.f, FSunsetBlasts::NearHeard, float(FVector::Dist(H.ImpactPoint, CamLoc)) / 34300.f);
 			continue;
 		}
@@ -290,6 +293,7 @@ void ASunsetCityDirector::FireGun(APlayerController* PC)
 
 	FightNear = GetWorld()->GetTimeSeconds();
 	FightAt = PlayerLoc;
+	Panic(PlayerLoc, 2000.f, 12.f);          // (everyone near runs)
 	++ShotsHeard;
 	ShotsDecay = 0.f;
 	if (Wanted == 0 && bAnySees) SetWanted(1, TEXT("The police saw you shoot"));
@@ -300,6 +304,7 @@ void ASunsetCityDirector::FireGun(APlayerController* PC)
 
 void ASunsetCityDirector::Melee(bool bKick)
 {
+	if ((bKick || Weapon == 0) && SwingAt(bKick)) return;          // (at whoever is in front of you, with footwork: SunsetCityFight.cpp)
 	if (MeleeCooldown > 0.f || !bOnFoot || !PlayerPawn.Get()) return;
 	const bool bKnife = !bKick && Weapon == 5;
 	MeleeCooldown = bKick ? 0.7f : bKnife ? 0.45f : 0.35f;
@@ -315,7 +320,7 @@ void ASunsetCityDirector::Melee(bool bKick)
 	if (bKnife && Hostage.IsValid())
 	{
 		AActor* H = Hostage.Get();
-		HurtPerson(H, 200.f, PlayerPawn->GetActorForwardVector() * 150.f, H->GetActorLocation(), false);
+		HurtPerson(H, 200.f, PlayerPawn->GetActorForwardVector() * 150.f, H->GetActorLocation(), false, SunsetHurt::Blade);
 		BlowIn.Reset();
 		return;
 	}
@@ -361,7 +366,7 @@ void ASunsetCityDirector::Blow()
 		{
 			const float Dmg = bKnife ? 70.f : (bKick ? 40.f : 26.f) * BlowShare * (1.f + 0.08f * float(GymStrength));          // (stronger from the gym)
 			const FVector Push = F * (bKick ? 420.f : 220.f) + FVector(0, 0, bKick ? 120.f : 40.f);
-			HurtPerson(Who, Dmg, Push, H.ImpactPoint, !bKnife);
+			HurtPerson(Who, Dmg, Push, H.ImpactPoint, !bKnife, bKnife ? SunsetHurt::Blade : bKick ? SunsetHurt::Foot : SunsetHurt::Fist);
 			if (PlayerGun) PlayerGun->Bang(0.15f);
 			Rumble(bKick ? 0.5f : 0.3f, 0.1f, bKick);
 			FightNear = GetWorld()->GetTimeSeconds();
@@ -396,25 +401,53 @@ FSunsetPerson& ASunsetCityDirector::PersonOf(AActor* A)
 	return P;
 }
 
-void ASunsetCityDirector::HurtPerson(AActor* A, float Damage, const FVector& Push, const FVector& At, bool bKnockOutOnly)
+// Someone is hurt. How: SunsetHurt::EHow, by what; bYours: by you (else by a car going by, say: no one comes for you). Whoever is of the crowd is
+// taken over by someone of ours who looks the same, and from then on they jolt, fall, lie there, get up, and hit back, run or cower.
+void ASunsetCityDirector::HurtPerson(AActor* A, float Damage, const FVector& Push, const FVector& At, bool bKnockOutOnly, int32 How, bool bYours)
 {
 	if (!A) return;
-	if (HurtOfficer(A, Damage, Push, At)) return;          // (a police officer on foot: SunsetCityOfficers.cpp)
-	FSunsetPerson& P = PersonOf(A);
-	if (P.bDown) { FallDown(A, Push, At); return; }          // (a body still moves when it is hit)
-	P.Health -= Damage;
+	if (HurtOfficer(A, Damage, Push, At, How, bYours)) return;          // (a police officer on foot: SunsetCityOfficers.cpp)
+	const FVector Where = A->GetActorLocation();
+	ACharacter* Ours = StandIn(Cast<ACharacter>(A));
+	FSunsetPerson& P = PersonOf(Ours ? static_cast<AActor*>(Ours) : A);
+	const float Was = P.Health;
+	const bool bArmed = P.bArmed;
 	P.Since = 0.f;
-	if (P.bArmed) P.bFighting = true;
-	if (P.Health > 0.f)
+	if (P.bDown)
 	{
-		Alarm(A->GetActorLocation(), 1, TEXT("Assault: the police were watching"));
+		// a body still moves when it is hit; and someone who was only knocked out can still be killed
+		if (!Ours) { FallDown(A, Push, At); return; }
+		const FSunsetBody* B = BodyFor(Ours);
+		const bool bLived = B && B->bRises;
+		React(Ours, How, Damage, 0.f, Push, At, true, bKnockOutOnly);
+		if (bLived && !bKnockOutOnly && bYours) Alarm(Where, 2, TEXT("Murder: the police saw it"));
 		return;
 	}
-	P.bDown = true;
-	P.bFighting = false;
-	FallDown(A, Push, At);
-	if (bKnockOutOnly) { Note(TEXT("Knocked out")); Alarm(A->GetActorLocation(), 1, TEXT("Assault: the police were watching")); }
-	else Alarm(A->GetActorLocation(), 2, TEXT("Murder: the police saw it"));
+	P.Health -= Damage;
+	const float Left = P.Health;
+	const bool bDies = Left <= 0.f;
+	if (bDies) { P.bDown = true; P.bFighting = false; }
+	else if (bArmed) P.bFighting = true;
+	if (Ours) React(Ours, How, Damage, Was, Push, At, bDies, bDies && bKnockOutOnly);
+	else if (bDies) FallDown(A, Push, At);
+
+	// what they do about it, if they can
+	if (FSunsetBody* B = Ours && !bDies ? BodyFor(Ours) : nullptr)
+	{
+		SunsetHurt::EMind Mind = SunsetHurt::MindOf(B->Own, SunsetHurt::EHow(How), double(Left), Weapon >= 1 && Weapon <= 4, bArmed);
+		if (Ours == Clerk.Get()) Mind = SunsetHurt::Cowers;          // (they stay behind their counter)
+		else if (InRoom >= 0 && Mind == SunsetHurt::Runs) Mind = SunsetHurt::Cowers;          // (and there is nowhere to run to in a room)
+		if (Mind == SunsetHurt::Fights && bArmed && !B->Gun.IsValid()) { DrawOn(Ours); Note(TEXT("They have a gun!")); }
+		else if (B->Mind != Mind) { B->Mind = Mind; B->MindFor = 0.f; B->Cowered = 0.f; }
+	}
+	if (!bYours) return;
+	if (!bDies) Alarm(Where, 1, TEXT("Assault: the police were watching"));
+	else if (bKnockOutOnly) { Note(TEXT("Knocked out")); Alarm(Where, 1, TEXT("Assault: the police were watching")); }
+	else
+	{
+		Alarm(Where, 2, How == SunsetHurt::Car ? TEXT("Hit and run: the police saw it") : TEXT("Murder: the police saw it"));
+		Panic(Where, 2500.f, 15.f);
+	}
 }
 
 // Down in the street: the body goes limp (its physics body takes over), or, for a person with no physics body, lies down.
@@ -481,13 +514,16 @@ void ASunsetCityDirector::UpdatePeople(float Dt)
 		for (const FOverlapResult& R : Near)
 		{
 			AActor* A = R.GetActor();
-			if (!IsPerson(A) || A == Hostage.Get() || OfficerOf(A)) continue;
-			if ((GetTypeHash(A->GetFName()) % 9u) != 0u) continue;
+			if (!IsPerson(A) || A == Hostage.Get() || OfficerOf(A) || A->IsHidden()) continue;
+			const FSunsetBody* Had = BodyFor(A);
+			if (((Had ? Had->Own : GetTypeHash(A->GetFName())) % 9u) != 0u || (Had && (Had->IsDown() || !Had->bRises))) continue;
 			FSunsetPerson& P = PersonOf(A);
 			if (!P.bDown && !P.bFighting && Clear(A->GetActorLocation() + FVector(0, 0, 60), PlayerEye, A, PlayerPawn.Get()))
 			{
 				P.bFighting = true;
+				DrawOn(Cast<ACharacter>(A));
 				Note(TEXT("Someone in the street has a gun!"));
+				break;          // (one at a time)
 			}
 		}
 	}
@@ -499,6 +535,7 @@ void ASunsetCityDirector::UpdatePeople(float Dt)
 		P.Since += Dt;
 		if (!A || P.bDown || !P.bFighting) continue;
 		if (P.Since > 40.f || Wanted >= 4) { P.bFighting = false; continue; }          // (they give up, or leave it to the police)
+		if (const FSunsetBody* B = BodyFor(A); B && B->Gun.IsValid()) { P.bFighting = B->Mind == SunsetHurt::Fights; continue; }          // (one of ours: SunsetCityFight.cpp)
 		const FVector L = A->GetActorLocation();
 		const float Dist = FVector::Dist(L, PlayerLoc);
 		if (Dist > 4500.f || bOtherPawn || SlowMo > 0.f) continue;
@@ -519,7 +556,7 @@ void ASunsetCityDirector::UpdatePeople(float Dt)
 		Tracer(From, End, false);
 		MuzzleFlash(1, nullptr, From, (End - From).Rotation());
 		if (!GunSound(1, From) && PlayerGun) PlayerGun->Bang(FMath::Clamp(0.7f - Dist / 7000.f, 0.15f, 0.7f));
-		if (bHits) Hurt(bInCar ? 3.f : 6.f);
+		if (bHits) HurtMe(bInCar ? 3.f : 6.f, (End - From).GetSafeNormal() * 300.0, End, SunsetHurt::Shot);
 	}
 
 	// keep the list short: the oldest bodies are forgotten (they stay where they are)
@@ -755,16 +792,19 @@ void ASunsetCityDirector::ToggleHostage()
 		if (!IsPerson(A) || OfficerOf(A)) continue;          // (not a police officer)
 		FSunsetPerson* P = nullptr;
 		for (FSunsetPerson& X : People) if (X.Actor.Get() == A) P = &X;
-		if (P && P->bDown) continue;
+		if ((P && P->bDown) || IsDown(A) || A->IsHidden()) continue;
 		const FVector D = A->GetActorLocation() - PlayerLoc;
 		if (FVector::DotProduct(D.GetSafeNormal2D(), F) < 0.2f) continue;
 		const float Dist = float(D.Size2D());
 		if (Dist < BestD) { BestD = Dist; Best = A; }
 	}
 	if (!Best) { Note(TEXT("Walk up behind someone, face them and press T to grab them.")); return; }
+	if (ACharacter* Ours = StandIn(Cast<ACharacter>(Best))) Best = Ours;          // (someone of the crowd: the game moves them from now on)
 	FSunsetPerson& P = PersonOf(Best);
 	P.bFighting = false;
 	P.Since = 0.f;
+	if (FSunsetBody* B = BodyFor(Best)) { B->Mind = SunsetHurt::Calm; B->Swing.Reset(); }
+	if (USunsetPersonAnim* Anim = PersonAnim(Best)) { Anim->Undo(0.2f); Anim->bAiming = false; Anim->bHandsUp = true; }          // (their hands go up)
 	if (ACharacter* C = Cast<ACharacter>(Best))
 	{
 		if (UCharacterMovementComponent* M = C->GetCharacterMovement()) { M->StopMovementImmediately(); M->DisableMovement(); }
@@ -791,6 +831,8 @@ void ASunsetCityDirector::ReleaseHostage(bool bQuiet)
 	A->DetachFromActor(FDetachmentTransformRules::KeepWorldTransform);
 	bool bDown = false;
 	for (const FSunsetPerson& P : People) if (P.Actor.Get() == A) bDown = P.bDown;
+	if (USunsetPersonAnim* Anim = PersonAnim(A)) Anim->bHandsUp = false;
+	if (FSunsetBody* B = BodyFor(A)) { bDown = false; B->Mind = SunsetHurt::Runs; B->MindFor = 0.f; }          // (away, as fast as they can)
 	if (!bDown)
 	{
 		if (ACharacter* C = Cast<ACharacter>(A))
@@ -816,7 +858,7 @@ void ASunsetCityDirector::UpdateHostage(float Dt)
 
 void ASunsetCityDirector::UpdateDuck(APlayerController* PC)
 {
-	const bool bWant = bOnFoot && Controls.Down(PC, ESunsetAct::Duck);
+	const bool bWant = bOnFoot && !PlayerDown() && Controls.Down(PC, ESunsetAct::Duck);
 	if (bWant == bDucking) return;
 	bDucking = bWant;
 	if (ACharacter* C = Cast<ACharacter>(PlayerPawn.Get()))
@@ -834,4 +876,5 @@ void ASunsetCityDirector::ResetCombat()
 	Cooldown = 0.f;
 	ReleaseHostage(true);
 	for (FSunsetPerson& P : People) P.bFighting = false;
+	if (Bodies.IsValid()) for (FSunsetBody& B : Bodies->All) if (B.Mind == SunsetHurt::Fights) { B.Mind = SunsetHurt::Runs; B.MindFor = 8.f; }
 }

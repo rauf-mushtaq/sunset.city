@@ -230,6 +230,7 @@ ACharacter* ASunsetCityDirector::StandIn(ACharacter* Who)
 	SunsetMass::LetGo(GetWorld(), Who);
 	bool bKnown = false;
 	for (FSunsetPerson& P : People) if (P.Actor.Get() == Who) { P.Actor = B; bKnown = true; }
+	if (JobMark.Get() == Who) JobMark = B;
 	if (!bKnown)
 	{
 		FSunsetPerson& P = PersonOf(B);
@@ -323,6 +324,7 @@ void ASunsetCityDirector::Decide(FSunsetBody& B)
 	H.Dice = B.Own * 31u + uint32(B.Throws);
 	SunsetHurt::FWhat What = SunsetHurt::WhatOf(H);
 	if (B.bDies && !B.bOut) B.bRises = false;
+	else if (B.bDies && H.bDown) B.Lies = FMath::FRandRange(12.f, 24.f);
 
 	// down already
 	USkeletalMeshComponent* M = SunsetCombat::BodyOf(C);
@@ -350,7 +352,7 @@ void ASunsetCityDirector::Decide(FSunsetBody& B)
 	if (What.Does == SunsetHurt::Flinches)
 	{
 		if (B.State == FSunsetBody::Rising) return;
-		if (!bMe || SinceHurt > 0.5f || H.Damage > 18.0) Jolt(C, H);
+		Jolt(C, H);
 		if (Whole && B.Damage >= 12.f && (Whole->Does(TEXT("Swing")) || Whole->Does(TEXT("Boot")) || Whole->Does(TEXT("Guard")))) Whole->Undo(0.16f);          // (their own blow comes to nothing)
 		if (bMe && B.Damage >= 12.f && Bodies->Mine.Move.IsValid()) { Bodies->Mine.Move.Reset(); }
 		return;
@@ -615,7 +617,8 @@ void ASunsetCityDirector::HurtMe(float Amount, const FVector& Push, const FVecto
 	Health -= Amount;
 	Rumble(0.35f + Amount * 0.04f, 0.18f, true);
 	ACharacter* Me = bOnFoot && !bOtherPawn ? Cast<ACharacter>(PlayerPawn.Get()) : nullptr;
-	if (Me && (Amount >= 4.f || Health <= 0.f || Push.Size() > 500.0)) React(Me, How, Amount, Was, Push, At, Health <= 0.f);
+	// (a small one right after another is only felt)
+	if (Me && (Health <= 0.f || Push.Size() > 500.0 || Amount > 18.f || (Amount >= 4.f && SinceHurt > 0.5f))) React(Me, How, Amount, Was, Push, At, Health <= 0.f);
 	SinceHurt = 0.f;
 	Hud.Hurt = 1.f;
 	if (Health <= 0.f) Wasted();

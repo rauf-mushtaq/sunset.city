@@ -839,6 +839,7 @@ bool ASunsetCityDirector::WearLook(USunsetLook* Look)
 	ACharacter* Me = Cast<ACharacter>(PlayerPawn.Get());
 	USkeletalMeshComponent* M = Me ? Me->GetMesh() : nullptr;
 	if (!M || !Look || Look->Parts.Num() == 0 || !bOnFoot || bOtherPawn) return false;
+	StandUpNow(Me);
 	TakeOffLook();
 	TArray<USceneComponent*> Own;
 	Me->GetComponents<USceneComponent>(Own);

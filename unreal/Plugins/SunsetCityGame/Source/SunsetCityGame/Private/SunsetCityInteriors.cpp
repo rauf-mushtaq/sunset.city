@@ -1006,6 +1006,7 @@ void ASunsetCityDirector::MovePlayer(APlayerController* PC, const FVector& Loc, 
 	const FRotator Rot(0.f, Yaw, 0.f);
 	if (ACharacter* Ch = Cast<ACharacter>(PlayerPawn.Get()))
 	{
+		StandUpNow(Ch);
 		if (!Ch->TeleportTo(Loc, Rot)) Ch->TeleportTo(Loc, Rot, false, true);
 		if (UCharacterMovementComponent* CM = Ch->GetCharacterMovement()) CM->StopMovementImmediately();
 	}

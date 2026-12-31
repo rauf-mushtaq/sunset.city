@@ -6,11 +6,12 @@
 // At one star they run at you to arrest you (stand still next to one and you are busted, as next to a car); from two stars they keep their
 // distance, face you and shoot, but only when they can see you: never through a wall. They hold fire while you have a hostage. They follow
 // where they last saw you, then the way you went. Hurting one raises the wanted level to two; killing one, to three. They are hit, knocked
-// down and killed like anyone in the street (HurtPerson sends their hits here). When the chase is over, or you drive off, they walk back to
+// down, thrown and killed like anyone in the street, and get up again if they can (HurtPerson sends their hits here; SunsetCityHurt.cpp). When the chase is over, or you drive off, they walk back to
 // their car and get in, and the car drives on.
 #include "SunsetCityDirector.h"
 #include "SunsetCityBodyAnim.h"
 #include "SunsetCityGunModel.h"
+#include "SunsetCityHurt.h"
 #include "SunsetCityPeople.h"
 #include "SunsetCitySynth.h"
 
@@ -34,26 +35,6 @@ namespace SunsetOfficers
 	const float SightRange = 6000.f;
 	const float ShootRange = 3500.f;
 	const FLinearColor Uniform(0.025f, 0.035f, 0.09f, 1.f);          // (navy)
-
-	// Which flinch a hit at At makes: from Epic's motion capture, by the side it comes from (Push: the way it goes) and how hard it is; else one of
-	// the game's own (the head, the gut, a side, else the chest).
-	FString FlinchAt(const FSunsetMoveBook& Book, const ACharacter* B, const FVector& At, const FVector& Push, float Damage)
-	{
-		const FVector Local = B->GetActorTransform().InverseTransformPosition(At);
-		const FVector Goes = B->GetActorTransform().InverseTransformVectorNoScale(Push);
-		const TCHAR* Side = FMath::Abs(Goes.X) >= FMath::Abs(Goes.Y) ? (Goes.X <= 0.0 ? TEXT("Front") : TEXT("Back")) : (Goes.Y <= 0.0 ? TEXT("Right") : TEXT("Left"));
-		const TCHAR* Hard = Damage >= 55.f && Goes.X <= 0.0 ? TEXT("Hvy") : Damage >= 30.f ? TEXT("Med") : TEXT("Lgt");
-		for (const TCHAR* H : { Hard, TEXT("Med"), TEXT("Lgt") })
-		{
-			const TArray<TSharedPtr<const SunsetMoves::FMove>>* Can = Book.Groups.Find(FString(TEXT("React")) + Side + H);
-			if (Can && Can->Num() > 0) return UTF8_TO_TCHAR((*Can)[FMath::RandRange(0, Can->Num() - 1)]->Name.c_str());
-		}
-		const float Half = B->GetCapsuleComponent() ? B->GetCapsuleComponent()->GetScaledCapsuleHalfHeight() : 90.f;
-		if (Local.Z > 0.6f * Half) return TEXT("Hit_Head");
-		if (Local.Y > 18.0) return TEXT("Hit_Right");
-		if (Local.Y < -18.0) return TEXT("Hit_Left");
-		return Local.Z < 0.0 ? TEXT("Hit_Gut") : TEXT("Hit_Chest");
-	}
 }
 
 int32 ASunsetCityDirector::CrewOut(const APawn* Car) const
@@ -86,50 +67,9 @@ ACharacter* ASunsetCityDirector::SpawnOfficer(const FVector& Ground, float Yaw, 
 	ACharacter* B = SpawnPerson(Ground, Yaw, PickLook(), TEXT("SunsetOfficer"), false);
 	if (!B) return nullptr;
 	TintClothes(B, SunsetOfficers::Uniform);
-	if (USunsetPersonAnim* Anim = PersonAnim(B))
-	{
-		Anim->Moves.Hold = MoveBook->Find(TEXT("Hold_Pistol"));
-		// (standing, walking and running as someone does with a pistol in both hands, whichever way they go)
-		static const TCHAR* Quarters[4] = { TEXT("Fwd_Pistol"), TEXT("Right_Pistol"), TEXT("Bwd_Pistol"), TEXT("Left_Pistol") };
-		for (int32 q = 0; q < 4; ++q)
-		{
-			Anim->Moves.Walks[q] = MoveBook->Find(FString(TEXT("Walk")) + Quarters[q]);
-			Anim->Moves.Runs[q] = MoveBook->Find(FString(TEXT("Jog")) + Quarters[q]);
-		}
-		if (const TSharedPtr<const SunsetMoves::FMove> Stands = MoveBook->Find(TEXT("Stand_Pistol")); Stands.IsValid()) Anim->Moves.Idle = Stands;
-		Anim->StartAt = FMath::FRand();
-		Anim->bArmed = true;
-	}
+	if (USunsetPersonAnim* Anim = PersonAnim(B)) Anim->StartAt = FMath::FRand();
 	if (UCharacterMovementComponent* CM = B->GetCharacterMovement()) CM->MaxWalkSpeed = 470.f;
-
-	// the pistol, made as the player's is
-	USkeletalMeshComponent* M = B->GetMesh();
-	if (!M->DoesSocketExist(TEXT("hand_r"))) return B;
-	if (const TSharedPtr<const SunsetMoves::FRig> Fitted = MoveBook->RigFor(M->GetSkeletalMeshAsset()); Fitted.IsValid() && !NoParts.Contains(1))
-	{
-		TSharedPtr<FSunsetGunModel> Real = MakeShared<FSunsetGunModel>();
-		if (Real->Build(B, M, *Fitted, 1, [this](const char* Token) { return RoomMesh(Token); }))
-		{
-			OutPistol = Real;
-			OutGun = Real->Root.Get();
-			OutMuzzle = FVector(Real->Kit->Muzzle[0], Real->Kit->Muzzle[1], Real->Kit->Muzzle[2]);
-			return B;
-		}
-	}
-	UProceduralMeshComponent* G = NewObject<UProceduralMeshComponent>(B);
-	G->SetMobility(EComponentMobility::Movable);
-	G->SetCollisionEnabled(ECollisionEnabled::NoCollision);
-	G->SetCastShadow(true);
-	G->SetupAttachment(M, TEXT("hand_r"));
-	G->RegisterComponent();
-	FTransform Grip;
-	G->SetRelativeTransform(GunGrip(M, 1, Grip) ? Grip : FTransform::Identity);
-	if (!FillWeaponMesh(G, 1, nullptr, OutMuzzle))
-	{
-		G->DestroyComponent();
-		return B;
-	}
-	OutGun = G;
+	GivePistol(B, OutGun, OutMuzzle, OutPistol);          // (the same as the player's, and how someone stands, walks and runs with one: SunsetCityFight.cpp)
 	return B;
 }
 
@@ -249,6 +189,13 @@ void ASunsetCityDirector::UpdateOfficers(float Dt)
 			continue;
 		}
 
+		// knocked off their feet, or getting up: first that
+		if (const FSunsetBody* Theirs = BodyFor(B); (Theirs && Theirs->IsDown()) || (Anim && Anim->Does()))
+		{
+			if (Anim) Anim->bAiming = false;
+			continue;
+		}
+
 		// the chase is over, or you have driven off: back to the car, and in
 		const bool bCar = IsValid(Off.Car);
 		if (Wanted == 0 || !bOnFoot || bOtherPawn || Dist > 5000.f || CustodyKind != 0)
@@ -347,74 +294,38 @@ void ASunsetCityDirector::UpdateOfficers(float Dt)
 
 void ASunsetCityDirector::OfficerShoots(FSunsetOfficer& Off, float Dist)
 {
-	ACharacter* B = Off.Body;
-	const FVector L = B->GetActorLocation();
-	FVector From = L + FVector(0, 0, 50);
-	if (Off.Gun) From = Off.Gun->GetComponentTransform().TransformPosition(Off.Muzzle);          // (the pistol's muzzle)
-	else if (B->GetMesh()->DoesSocketExist(TEXT("hand_r")))
-	{
-		From = B->GetMesh()->GetSocketLocation(TEXT("hand_r"));
-		From += (PlayerEye - From).GetSafeNormal() * 25.f;
-	}
-	const FVector Aim = PlayerEye - FVector(0, 0, 25);
-	if (!Clear(From, Aim, B, PlayerPawn.Get())) return;          // never through a wall
-	if (Hostage.IsValid()) { if (FMath::FRand() < 0.15f) Note(TEXT("Police: \"Drop it and let them go!\"")); return; }
+	if (Hostage.IsValid()) { if (FMath::FRand() < 0.15f) Note(TEXT("Police: \"Drop it and let them go!\"")); return; }          // (they hold fire while you have a hostage)
 	float Chance = 0.16f + 0.34f * (1.f - FMath::Clamp(Dist / SunsetOfficers::ShootRange, 0.f, 1.f));
 	if (bInCar) Chance *= 0.6f;
 	if (PlayerVel.Size() > 400.f) Chance *= 0.65f;
 	if (bDucking || bRolling) Chance *= 0.6f;
-	const bool bHits = FMath::FRand() < Chance;
-	FVector End = Aim;
-	if (!bHits)
-	{
-		End = Aim + FMath::VRand() * FMath::FRandRange(100.f, 220.f);
-		End = From + (End - From).GetSafeNormal() * (Dist + 2500.f);
-		FCollisionQueryParams Q(SCENE_QUERY_STAT(SunsetOfficerMiss), false, B);
-		Q.AddIgnoredActor(this);
-		Q.bReturnPhysicalMaterial = true;
-		FHitResult H;
-		if (GetWorld()->LineTraceSingleByChannel(H, From, End, ECC_Visibility, Q)) { End = H.ImpactPoint; HitMark(H); }
-	}
-	Tracer(From, End, false);
-	MuzzleFlash(1, Off.Pistol.IsValid() ? Off.Pistol->Root.Get() : nullptr, From, (End - From).Rotation());
-	if (!GunSound(1, From) && PlayerGun) PlayerGun->Bang(FMath::Clamp(0.8f - Dist / 6000.f, 0.2f, 0.8f));
-	if (USunsetPersonAnim* Anim = PersonAnim(B))          // (the kick of the shot)
-	{
-		Anim->Shot();
-		if (const TArray<TSharedPtr<const SunsetMoves::FMove>>* Fires = MoveBook->Groups.Find(TEXT("FirePistol")); Fires && Fires->Num() > 0
-			&& (*Fires)[0]->Mode == SunsetMoves::EMode::Added) Anim->PlayOnce((*Fires)[0]);
-	}
 	Off.SinceShot = 0.f;
-	if (Off.Pistol.IsValid() && Off.Pistol->Kit && Dist < 3000.f)          // (the slide, and the case that comes out)
-	{
-		const FRotationMatrix Ways(Off.Pistol->Turned());
-		DropPiece(RoomMesh("SCM_g_case_case_X"), FTransform(Off.Pistol->Turned(), Off.Pistol->Place(Off.Pistol->Kit->Port)),
-			Ways.GetUnitAxis(EAxis::Y) * FMath::FRandRange(150.f, 230.f) + Ways.GetUnitAxis(EAxis::Z) * FMath::FRandRange(90.f, 170.f), 8.f);
-	}
-	if (bHits) Hurt((bInCar ? 4.f : 7.f) * (bDucking || bRolling ? 0.5f : 1.f));
+	ShotAtYou(Off.Body, Off.Gun, Off.Muzzle, Off.Pistol.Get(), Chance, bInCar ? 4.f : 7.f);
 }
 
-// A hit on an officer (from HurtPerson: guns, the knife, fists, kicks, explosions). False when A is not one.
-bool ASunsetCityDirector::HurtOfficer(AActor* A, float Damage, const FVector& Push, const FVector& At)
+// A hit on an officer (from HurtPerson: guns, the knife, fists, kicks, cars, explosions). False when A is not one.
+bool ASunsetCityDirector::HurtOfficer(AActor* A, float Damage, const FVector& Push, const FVector& At, int32 How, bool bYours)
 {
 	FSunsetOfficer* Off = OfficerOf(A);
 	if (!Off) return false;
-	if (Off->bDown) { FallDown(A, Push, At); return true; }
+	if (Off->bDown) { React(Off->Body, How, Damage, 0.f, Push, At, true); return true; }          // (a body still moves when it is hit)
+	const float Was = Off->Health;
 	Off->Health -= Damage;
-	Off->LastSeen = PlayerLoc;
-	if (Off->Health > 0.f)
+	const bool bDies = Off->Health <= 0.f;
+	if (bYours) Off->LastSeen = PlayerLoc;
+	React(Off->Body, How, Damage, Was, Push, At, bDies);          // (what it does to them: SunsetCityHurt.cpp)
+	if (!bDies)
 	{
-		USunsetPersonAnim* Anim = PersonAnim(Off->Body);
-		if (Anim && MoveBook.IsValid()) Anim->PlayOnce(MoveBook->Find(SunsetOfficers::FlinchAt(*MoveBook, Off->Body, At, Push, Damage)));
-		if (Wanted < 2) SetWanted(2, TEXT("You attacked a police officer"));
+		if (bYours && Wanted < 2) SetWanted(2, TEXT("You attacked a police officer"));
 		return true;
 	}
 	Off->bDown = true;
 	Off->Idle = 0.f;
 	if (USunsetPersonAnim* Anim = PersonAnim(Off->Body)) { Anim->bAiming = false; Anim->bArmed = false; }
-	if (Off->Pistol.IsValid()) { Off->Pistol.Reset(); Off->Gun = nullptr; }
-	if (Off->Gun) { Off->Gun->DestroyComponent(); Off->Gun = nullptr; }          // (the pistol goes: the body, not the gun, is what falls)
-	FallDown(A, Push, At);
+	if (Off->Pistol.IsValid()) LetGunFall(Off->Body, Off->Pistol);          // (it falls where they do)
+	else if (Off->Gun) Off->Gun->DestroyComponent();
+	Off->Gun = nullptr;
+	if (!bYours) return true;
 	AddCharge(TEXT("Officer down"));
 	if (Wanted < 3) SetWanted(3, TEXT("Officer down: they are calling for backup"));
 	else Note(TEXT("Officer down"));

@@ -119,6 +119,7 @@ void ASunsetCityDirector::BeginPlay()
 	Controls.Load();
 	Glow = MakeGlow(false);
 	GlowAdd = MakeGlow(true);
+	Bodies = MakeShared<FSunsetBodies>();
 
 	PlayerGun = NewObject<USunsetCitySynth>(this);
 	PlayerGun->Setup(false, false, 0.f);
@@ -183,6 +184,7 @@ void ASunsetCityDirector::EndPlay(const EEndPlayReason::Type Reason)
 	if (IsValid(DoorCam)) DoorCam->Destroy();
 	DoorCam = nullptr;
 	if (AActor* Watched = BumpWatched.Get()) Watched->OnActorHit.RemoveDynamic(this, &ASunsetCityDirector::PlayerBumped);
+	StandUpNow(Cast<ACharacter>(PlayerPawn.Get()));
 	Disarm();
 	EndBody();
 	if (MenuKind != 0) CloseMenu(nullptr);
@@ -199,6 +201,8 @@ void ASunsetCityDirector::EndPlay(const EEndPlayReason::Type Reason)
 		if (ACharacter* Ch = Cast<ACharacter>(PlayerPawn.Get())) if (UCharacterMovementComponent* CM = Ch->GetCharacterMovement()) CM->SetMovementMode(MOVE_Walking);
 	ReleaseHostage(true);
 	for (int32 i = Officers.Num() - 1; i >= 0; --i) RemoveOfficer(i);
+	if (Bodies.IsValid()) for (int32 i = Bodies->All.Num() - 1; i >= 0; --i) ForgetBody(i);
+	Bodies.Reset();
 	TakeOffLook();          // (the look the player wears is kept in Saved\SunsetCityLook.txt as it is chosen)
 	PlayerLook = nullptr;
 	Looks.Reset();
@@ -283,6 +287,7 @@ void ASunsetCityDirector::Tick(float Dt)
 	SinceShot = FMath::Min(100.f, SinceShot + Dt);
 	UpdateGunModel();
 	UpdateDropped(Dt);
+	UpdateBodies(Dt);          // (whoever is hurt, falling, down or in a fight, you too: SunsetCityHurt.cpp)
 	UpdateAnims(Dt);
 
 	bAnySees = false;
@@ -495,9 +500,9 @@ void ASunsetCityDirector::HandleKeys(APlayerController* PC, float Real)
 	StreetKeys(PC);
 	if (MenuKind != 0) return;          // (a menu has just opened)
 
-	bAiming = bOnFoot && Controls.Down(PC, ESunsetAct::Aim);
+	bAiming = bOnFoot && !PlayerDown() && Controls.Down(PC, ESunsetAct::Aim);
 	CombatKeys(PC, Real);
-	if (Controls.Pressed(PC, ESunsetAct::HoldUp) && !InteriorKey(PC)) StartHoldUp(PC);          // (a door, or something inside, first)
+	if (Controls.Pressed(PC, ESunsetAct::HoldUp) && !PlayerDown() && !InteriorKey(PC)) StartHoldUp(PC);          // (a door, or something inside, first)
 
 	// aiming brings the camera in a little
 	Zoom = FMath::FInterpTo(Zoom, bAiming ? 1.f : 0.f, Real, 10.f);
@@ -577,23 +582,6 @@ void ASunsetCityDirector::UpdateHealth(float Dt)
 	if (SinceHurt > 6.f && Health < 50.f) Health = FMath::Min(50.f, Health + 4.f * Dt);       // (on your own you get back to half)
 }
 
-void ASunsetCityDirector::Hurt(float Amount)
-{
-	if (SlowMo > 0.f || CustodyKind != 0) return;
-	if (Armour > 0.f)
-	{
-		const float Soak = FMath::Min(Armour, Amount * 0.66f);          // (body armour takes two thirds of each hit while it lasts)
-		Armour -= Soak;
-		Amount -= Soak;
-	}
-	Health -= Amount;
-	Rumble(0.35f + Amount * 0.04f, 0.18f, true);
-	if (SinceHurt > 0.6f && Amount >= 4.f && Health > 0.f) PlayAction(Amount > 45.f ? TEXT("ReactFrontHvy") : Amount > 18.f ? TEXT("ReactFrontMed") : TEXT("ReactFrontLgt"), TEXT("Hit"));
-	SinceHurt = 0.f;
-	Hud.Hurt = 1.f;
-	if (Health <= 0.f) Wasted();
-}
-
 void ASunsetCityDirector::Busted()
 {
 	if (CustodyKind != 0) return;
@@ -630,8 +618,8 @@ void ASunsetCityDirector::EndOfChase(const FString& Text, int64 Fine)
 	HoldUp = -1.f;
 	bBankJob = false;
 	BustTime = 0.f;
-	SlowMo = 2.5f;
-	UGameplayStatics::SetGlobalTimeDilation(GetWorld(), 0.25f);
+	SlowMo = CustodyKind == 2 ? 3.4f : 2.5f;          // (long enough to see yourself go down)
+	UGameplayStatics::SetGlobalTimeDilation(GetWorld(), CustodyKind == 2 ? 0.34f : 0.25f);
 	if (APlayerController* PC = GetWorld()->GetFirstPlayerController()) PC->SetIgnoreMoveInput(true);
 }
 
@@ -684,6 +672,7 @@ void ASunsetCityDirector::StartCustody(APlayerController* PC)
 	PC->SetIgnoreLookInput(true);
 	Trail.Reset();
 	for (FSunsetPerson& P : People) P.bFighting = false;
+	if (Bodies.IsValid()) for (FSunsetBody& B : Bodies->All) if (B.Mind == SunsetHurt::Fights) { B.Mind = SunsetHurt::Runs; B.MindFor = 8.f; }
 	FightNear = -100.f;
 	ShotsHeard = 0;
 	CallDelay = -1.f;
@@ -729,6 +718,7 @@ void ASunsetCityDirector::UpdateCustody(APlayerController* PC, float Real)
 		for (int32 i = Cops.Num() - 1; i >= 0; --i) RemoveCop(i);
 		for (int32 i = Officers.Num() - 1; i >= 0; --i) RemoveOfficer(i);
 		ACharacter* Ch = Cast<ACharacter>(PlayerPawn.Get());
+		StandUpNow(Ch);
 		if (Ch && bHaveHome)
 		{
 			// (a home in a town is too far: then where the game began)
@@ -1288,7 +1278,7 @@ void ASunsetCityDirector::CopShoots(FSunsetCop& Cop)
 	Tracer(From, End, false);
 	MuzzleFlash(1, nullptr, From, (End - From).Rotation());
 	if (!GunSound(1, From) && Cop.Gun) Cop.Gun->Bang(0.9f);
-	if (bHits) Hurt((bInCar ? 4.f : 7.f) * (bDucking || bRolling ? 0.5f : 1.f));
+	if (bHits) HurtMe((bInCar ? 4.f : 7.f) * (bDucking || bRolling ? 0.5f : 1.f), (End - From).GetSafeNormal() * 300.0, End, SunsetHurt::Shot);
 }
 
 void ASunsetCityDirector::WreckCop(FSunsetCop& Cop)
