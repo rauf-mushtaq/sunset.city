@@ -1,8 +1,9 @@
-"""Epic's own motion capture for guns, from the free Lyra Starter Game, as Sunset City's move files.
+"""Epic's own motion capture as Sunset City's move files: guns and hits from the free Lyra Starter Game, jumps from the free Game Animation Sample,
+and how people stand and walk from City Sample itself.
 
-Run in the editor of the City Sample project, after the one-click script has copied Lyra's animations in (they come from your own copy of
-Lyra, and what is made from them stays in this project: Saved/SunsetCity/Moves). Lyra's people have another skeleton than City Sample's, so
-an animation cannot simply be played on them; a move file says which way each part of the body points, frame by frame, which any body can
+Run in the editor of the City Sample project, after the one-click script has copied the animations in (they come from your own copies, and what
+is made from them stays in this project: Saved/SunsetCity/Moves). Those people have other skeletons than the ones who move here, so an
+animation cannot simply be played on them; a move file says which way each part of the body points, frame by frame, which any body can
 follow (Private/SunsetCityMoves.h). The hands' own files say how the gun lies in the hand and how the fingers close round it.
 
     UnrealEditor-Cmd CitySample.uproject -run=pythonscript -script="lyra_moves.py" -nullrhi [-sunset_out="<folder>"]
@@ -13,14 +14,16 @@ import os
 import re
 import unreal
 
-VERSION = 3
+VERSION = 4
 HOME = '/Game/Characters/Heroes/Mannequin/Animations/'
 PARTS = ['pelvis', 'chest', 'head', 'upperarm_l', 'lowerarm_l', 'hand_l', 'upperarm_r', 'lowerarm_r', 'hand_r',
          'thigh_l', 'calf_l', 'foot_l', 'thigh_r', 'calf_r', 'foot_r']
 FINGERS = ['thumb', 'index', 'middle', 'ring', 'pinky']
 FPS = 30.0
 
-# name, mode, the animation(s) it is made from (a hold: aimed, then ready), more lines (aim: how far it turns with where the camera looks)
+# name, mode, the animation(s) it is made from (a hold: aimed, then ready; from HOME, or a whole path), more lines (aim: how far it turns with where the
+# camera looks), and how it is made: cut (from, to: seconds), off (it leaves the ground: heights are from where the animation has the person's own place,
+# which the game moves), way (the person is moved along with it, as it goes), fps (fewer frames for something slow)
 WANTS = [
     ('Hold_Pistol', 'hold', ['Locomotion/Pistol/MM_Pistol_Idle_ADS', 'Locomotion/Pistol/MM_Pistol_Idle_Hipfire'], {'ready': 'arms'}),
     ('Hold_SMG', 'hold', ['Locomotion/Rifle/MM_Rifle_Idle_ADS', 'Locomotion/Rifle/MM_Rifle_Idle_Hipfire'], {'ready': 'arms'}),
@@ -43,7 +46,7 @@ for w in ('Back_Lgt_01', 'Back_Med_01', 'Front_Hvy_01', 'Front_Lgt_01', 'Front_L
     WANTS.append(('React%s' % w.replace('_', '', 1).replace('_01', '_A').replace('_02', '_B').replace('_03', '_C').replace('_04', '_D'), 'added',
                   ['Actions/MM_HitReact_' + w], {}))
 for w, n in (('Back_01', 'Back_A'), ('Front_01', 'Front_A'), ('Front_02', 'Front_B'), ('Front_03', 'Front_C'), ('Left_01', 'Left_A'), ('Right_01', 'Right_A')):
-    WANTS.append(('Die' + n, 'full', ['Actions/MM_Death_' + w], {}))
+    WANTS.append(('Die' + n, 'full', ['Actions/MM_Death_' + w], {'way': 1}))
 for gun, short in (('Pistol', 'Pistol'), ('Rifle', 'Rifle'), ('Unarmed', 'Free')):
     pre = 'MF' if gun == 'Unarmed' else 'MM'
     for go in ('Jog', 'Walk'):
@@ -59,6 +62,44 @@ for gun in ('Pistol', 'Rifle'):
     WANTS.append(('CrouchIdle_' + gun, 'full', ['Locomotion/%s/MM_%s_Crouch_Idle' % (gun, gun)], {'loop': 1}))
     for way in ('Fwd', 'Bwd', 'Left', 'Right'):
         WANTS.append(('Crouch%s_%s' % (way, gun), 'full', ['Locomotion/%s/MM_%s_Crouch_Walk_%s' % (gun, gun, way)], {'loop': 1}))
+
+# jumps: from just before the feet leave the ground (blows: when they do) until well after they would be back on it
+JUMPS = '/Game/Characters/UEFN_Mannequin/Animations/Jump/M_Neutral_Jump_'
+for name, clip, first, off, last in (
+        ('Stand_L', 'F_Start_Stand_Lfoot', 5, 11, 57), ('Stand_R', 'F_Start_Stand_Rfoot', 0, 4, 50), ('Walk_L', 'F_Start_Walk_Lfoot', 13, 18, 63),
+        ('Walk_R', 'F_Start_Walk_Rfoot', 11, 16, 62), ('Run_L', 'F_Start_Run_Lfoot', 3, 8, 53), ('Run_R', 'F_Start_Run_Rfoot', 5, 10, 55),
+        ('Sprint_L', 'F_Start_Sprint_Lfoot', 6, 11, 56), ('Sprint_R', 'F_Start_Sprint_Rfoot', 6, 11, 56), ('Back_L', 'B_Start_Lfoot', 0, 2, 38),
+        ('Back_R', 'B_Start_Rfoot', 0, 2, 39), ('Left_L', 'LL_Start_Lfoot', 0, 4, 40), ('Left_R', 'LL_Start_Rfoot', 0, 0, 43),
+        ('Right_L', 'RL_Start_Lfoot', 0, 0, 44), ('Right_R', 'RL_Start_Rfoot', 0, 2, 39)):
+    WANTS.append(('Leap_' + name, 'full', [JUMPS + clip], {'off': 1, 'cut': (first / 30.0, last / 30.0), 'blows': '%.3f' % ((off - first) / 30.0)}))
+for name, clip, first, last in (('Run_L', 'F_Off_Run_Lfoot', 22, 60), ('Run_R', 'F_Off_Run_Rfoot', 24, 62), ('Walk_L', 'F_Off_Walk_Lfoot', 36, 74), ('Walk_R', 'F_Off_Walk_Rfoot', 36, 74)):
+    WANTS.append(('Off_' + name, 'full', [JUMPS + clip], {'off': 1, 'cut': (first / 30.0, last / 30.0)}))
+WANTS.append(('Falling_Loop', 'full', [JUMPS + 'Loop_Fall'], {'off': 1, 'loop': 1, 'fps': 15}))
+# ... and coming down (blows: when the feet touch)
+for way, pre in (('', 'F'), ('Back', 'B'), ('Left', 'LL'), ('Right', 'RL')):
+    for hard, kind, touch in (('', 'Light', 15), ('Hard', 'Heavy', 30)):
+        for go in ('Stand', 'Walk', 'Run') + (('Sprint',) if not way else ()):
+            for foot in ('L', 'R') if not way or go == 'Stand' else ('A',):
+                clip = '%s_Land_%s_%s%s' % (pre, go, kind, '' if foot == 'A' else '_%sfoot' % foot)
+                WANTS.append(('Land%s%s_%s_%s' % (way, hard, go, foot), 'full', [JUMPS + clip],
+                              {'off': 1, 'cut': ((touch - 9) / 30.0, (touch + (44 if hard else 34) - (0 if go == 'Stand' else 12)) / 30.0), 'blows': '0.300'}))
+for foot in 'LR':
+    WANTS.append(('LandRoll_' + foot, 'full', [JUMPS + 'F_Land_Roll_%sfoot' % foot], {'off': 1, 'way': 2, 'cut': (0.7, 2.4), 'blows': '0.300'}))
+    WANTS.append(('LandTrip_' + foot, 'full', [JUMPS + 'F_Land_Stumble_%sfoot' % foot], {'off': 1, 'cut': (0.7, 2.3), 'blows': '0.300'}))
+# how the people of the city stand and walk: women and men, of an ordinary, a heavy and a slight build
+CROWD = '/Game/Crowd/Character/Anims/Loco/'
+for who in ('FTN', 'FTO', 'FTU'):
+    for n, w in zip('ABCDE', ('Base', 'VarA', 'VarB', 'VarC', 'VarD')):
+        WANTS.append(('Idle%s_%s' % (who, n), 'full', ['%s%s_Set/%s_N_Idle_%s' % (CROWD, who, who, w)], {'loop': 1, 'fps': 15}))
+    for n, w in zip('ABC', ('', '_VarA', '_VarB')):
+        WANTS.append(('Walk%s_%s' % (who, n), 'full', ['%s%s_Set/%s_N_Walk_F%s' % (CROWD, who, who, w)], {'loop': 1}))
+    WANTS.append(('Hurry%s_A' % who, 'full', ['%s%s_Set/%s_N_Walk_F_Quickly' % (CROWD, who, who)], {'loop': 1}))
+for who in ('MTN', 'MTO', 'MTU'):
+    for n, w in zip('ABCDE', ('', '_B', '_C', '_D', '_E')):
+        WANTS.append(('Idle%s_%s' % (who, n), 'full', ['%s%s_Set/%s_N_Idle%s' % (CROWD, who, who, w)], {'loop': 1, 'fps': 15}))
+    for n, w in zip('ABC', ('B', 'E', 'F')):
+        WANTS.append(('Walk%s_%s' % (who, n), 'full', ['%s%s_Set/%s_N_Walk_F_Var%s' % (CROWD, who, who, w)], {'loop': 1}))
+WANTS.append(('HurryMTN_A', 'full', [CROWD + 'MTN_N_WalkQuickly_F'], {'loop': 1}))
 
 
 # ------------------------------------------------------------------------------------------------------------ vectors (x, y, z), turns (x, y, z, w)
@@ -238,7 +279,8 @@ def options():
 
 
 def load(path):
-    a = unreal.EditorAssetLibrary.load_asset(HOME + path + '.' + path.split('/')[-1]) if unreal.EditorAssetLibrary.does_asset_exist(HOME + path) else None
+    whole = path if path.startswith('/') else HOME + path
+    a = unreal.EditorAssetLibrary.load_asset(whole + '.' + path.split('/')[-1]) if unreal.EditorAssetLibrary.does_asset_exist(whole) else None
     return a if isinstance(a, unreal.AnimSequence) else None
 
 
@@ -293,9 +335,17 @@ def write(folder, name, mode, frames, body, more, fps, notes):
         f.write('\n'.join(lines) + '\n')
 
 
+def body_of(pose, known):
+    """each skeleton's own body, made once"""
+    key = tuple('%.2f' % x for b in ('pelvis', 'head', 'hand_l', 'foot_r') for x in place(LIB.get_ref_bone_pose(pose, b, WORLD))[0])
+    if key not in known:
+        known[key] = Body(pose)
+    return known[key]
+
+
 def make(folder):
     opt = options()
-    body = None
+    bodies = {}
     done, missing = [], []
     for name, mode, sources, more in WANTS:
         seqs = [load(s) for s in sources]
@@ -303,17 +353,27 @@ def make(folder):
             missing.append(name + ' (' + ', '.join(s.split('/')[-1] for s, q in zip(sources, seqs) if q is None) + ')')
             continue
         frames, notes = [], []
+        more = dict(more)
+        cut, off, way, rate = more.pop('cut', None), more.pop('off', 0), more.pop('way', 0), float(more.pop('fps', FPS))
         if mode == 'hold':
             poses = [LIB.get_anim_pose_at_time(q, 0.0, opt) for q in seqs]
+            fps = FPS
         else:
-            n = max(2, int(round(length(seqs[0]) * FPS)) + 1)
-            step = length(seqs[0]) / (n - 1)
-            poses = [LIB.get_anim_pose_at_time(seqs[0], min(length(seqs[0]) - 1e-4, i * step), opt) for i in range(n)]
-        if body is None:
-            body = Body(poses[0])
+            whole = length(seqs[0]) - 1e-4
+            start, end = (max(0.0, cut[0]), min(whole, cut[1])) if cut else (0.0, whole)
+            n = max(2, int(round((end - start) * rate)) + 1)
+            poses = [LIB.get_anim_pose_at_time(seqs[0], start + (end - start) * i / (n - 1), opt) for i in range(n)]
+            fps = (n - 1) / max(1e-3, end - start)
+        body = body_of(poses[0], bodies)
         frames = [body.frame(p) for p in poses]
-        more = dict(more)
-        fps = FPS if mode == 'hold' else (len(frames) - 1) / max(1e-3, length(seqs[0]))
+        if off:
+            for fr in frames:
+                fr['lift'] -= dot(fr['root'], body.up) / body.leg
+        if way == 1:          # (where the hips go, for the person to go there)
+            o = frames[0]['now']['pelvis'][0]
+            more['path'] = ' '.join('%.3f %.3f' % (dot(d, body.fwd) / body.leg, dot(d, body.right) / body.leg) for d in (sub(fr['now']['pelvis'][0], o) for fr in frames))
+        elif way == 2:          # (how far they have come, straight on)
+            more['travel'] = ' '.join('%.3f' % (dot(sub(fr['root'], frames[0]['root']), body.fwd) / body.leg) for fr in frames)
         gone = sub(frames[-1]['root'], frames[0]['root'])
         if more.get('loop'):
             over = flat(gone, body.up)

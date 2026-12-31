@@ -281,7 +281,11 @@ switch ($Do) {
                         ('findstr /R /C:" END$" "' + $told + '" >nul && goto people_made'), ')', ':people_made')
                 }
                 'links' {
-                    $cp = Join-Path (Split-Path -Parent (Split-Path -Parent (Get-Command git).Source)) 'usr\bin\cp.exe'
+                    # (git.exe is in Git\cmd, or in Git\mingw64\bin when this was started from Git's own Bash)
+                    $git = Split-Path -Parent (Get-Command git).Source
+                    while ($git -and -not (Test-Path -LiteralPath (Join-Path $git 'usr\bin\cp.exe'))) { $git = Split-Path -Parent $git }
+                    if (-not $git) { throw 'cp.exe of Git for Windows was not found' }
+                    $cp = Join-Path $git 'usr\bin\cp.exe'
                     $from = Join-Path (Split-Path -Parent $Here) 'Packs\Content\MetaHumans'
                     $into = Join-Path (Split-Path -Parent (Get-Project)) 'Content\MetaHumans'
                     $body += @(('if not exist "' + $into + '" mkdir "' + $into + '"'), ('"' + $cp + '" -alf "' + $from.Replace('\', '/') + '/." "' + $into.Replace('\', '/') + '/"'), 'echo [people linked into the game, code %errorlevel%]')
