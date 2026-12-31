@@ -34,6 +34,13 @@
 //   mind fights [armed]             ... and what they are up to from then on (calm, fights, runs, cowers)
 //   swing 0 / swing 1 / jump        the player punches, kicks, jumps, as their own keys would
 //   strip name 8 0.15 [300 0 40 60] so many pictures this far apart in the game's time, slowed down, on one page (from beside whoever was hit)
+//   pose Idle_Stand 0 1 [me]        the last one put there does one of the moves, from this moment of it on, this fast, and stays in it; eyes: they
+//                                   look into the camera (eyes off: at nobody)
+//   lamp 150 -120 80 6000 3000 60   a soft lamp on whoever was put there last (or the player), as seen from the camera: away, right, up; its candela,
+//                                   its kelvin, its size; lamp: all of them away, the backdrop too
+//   backdrop 250 60                 something plain behind them, so far off, so many nits bright
+//   cutout ace 96 24 7 0.35 20      ... and so many pictures of them, a 24th of a second apart, each in front of black and of grey, the world
+//                                   standing still for both; the picture's exposure, how bright the grey is, how many frames each settles (SunsetCityStudio.h)
 //   fps name 5                      how fast it runs over the next seconds, in the log
 //   show /Game/a/Mesh.Mesh 0 0 1    a mesh on its own, up over the city, front on (its turn, how high from, how near); show: away again
 //   find text / near metres / where what is in the world, in the log
@@ -215,7 +222,7 @@ void ASunsetCityDirector::StartTour()
 			const FString Path = FPaths::Combine(T->Folder, T->ShotName + TEXT(".jpg"));
 			TArray<FColor> Solid = Pixels;
 			for (FColor& C : Solid) C.A = 255;
-			FImageUtils::SaveImageByExtension(*Path, FImageView(Solid.GetData(), W, H), 90);
+			FImageUtils::SaveImageByExtension(*Path, FImageView(Solid.GetData(), W, H), T->Studio.IsBusy() ? 97 : 90);
 			if (!T->Sheet.IsEmpty()) SunsetTour::Smaller(Solid, W, H, T->SheetWide, T->Cells.AddDefaulted_GetRef(), T->CellSize.AddDefaulted_GetRef());
 			UE_LOG(LogSunsetTour, Display, TEXT("shot %s %dx%d"), *Path, W, H);
 		});
@@ -452,6 +459,35 @@ bool ASunsetCityDirector::TourLine(APlayerController* PC, const FString& Line)
 			B ? int32(B->Mind) : -1, W && W->Doing.IsValid() ? UTF8_TO_TCHAR(W->Doing->Name.c_str()) : TEXT("none"), W ? W->DoingAt : 0.f,
 			C && C->GetMesh() ? C->GetMesh()->GetSocketLocation(TEXT("pelvis")).Z - L.Z + 90.0 : 0.0);
 		return true;
+	}
+	if (Is(TEXT("pose")) || Is(TEXT("eyes")) || Is(TEXT("lamp")) || Is(TEXT("backdrop")) || Is(TEXT("cutout")))
+	{
+		// whoever is being photographed, and from where
+		const bool bMe = A.Num() > 0 && A.Last().Equals(TEXT("me"), ESearchCase::IgnoreCase);
+		ACharacter* Who = !bMe && T.Put.Num() > 0 ? Cast<ACharacter>(T.Put.Last().Get()) : nullptr;
+		if (!Who) Who = Cast<ACharacter>(PlayerPawn.Get());
+		ACameraActor* Cam = T.Camera.Get();
+		if (!Who || !Cam) { UE_LOG(LogSunsetTour, Warning, TEXT("%s: nobody there, or no camera yet"), *Line); return true; }
+		const FVector Eye = Cam->GetActorLocation(), Chest = Who->GetActorLocation() + FVector(0, 0, 45);
+		if (Is(TEXT("pose")))
+		{
+			const TSharedPtr<const SunsetMoves::FMove> Move = MoveBook.IsValid() && A.Num() > 0 ? MoveBook->Find(A[0]) : TSharedPtr<const SunsetMoves::FMove>();
+			FSunsetWhole* W = BodyFor(Who, true) ? WholeOf(Who) : nullptr;
+			if (W && Move.IsValid()) W->Do(Move, 0.f, Num(A, 1), Num(A, 2, 1.f), true);
+			UE_LOG(LogSunsetTour, Display, TEXT("pose %s: %s"), *Rest, W && Move.IsValid() ? TEXT("yes") : TEXT("NO"));
+		}
+		else if (Is(TEXT("eyes")))
+		{
+			if (USunsetPersonAnim* Anim = PersonAnim(Who)) { Anim->bLooks = !(A.Num() > 0 && A[0] == TEXT("off")); Anim->LooksAt = Eye; }
+		}
+		else if (Is(TEXT("lamp")))
+		{
+			if (A.Num() == 0) T.Studio.Clear();
+			else T.Studio.Lamp(this, Chest, Eye, FVector(Num(A, 0), Num(A, 1), Num(A, 2)), Num(A, 3, 3000.f), Num(A, 4, 5000.f), FMath::Max(1.f, Num(A, 5, 60.f)));
+		}
+		else if (Is(TEXT("backdrop"))) T.Studio.Backdrop(this, Glow, Chest, Eye, Num(A, 0, 250.f), Num(A, 1));
+		else T.Studio.Begin(Cam->GetCameraComponent(), A.Num() > 0 ? A[0] : FString(TEXT("cut")), int32(Num(A, 1, 1.f)), Num(A, 2, 24.f), Num(A, 3, 7.f), Num(A, 4, 0.35f), int32(Num(A, 5, 20.f)));
+		return !T.Studio.IsBusy();
 	}
 	if (Is(TEXT("swing"))) { UE_LOG(LogSunsetTour, Display, TEXT("swing %s: %s"), *Rest, SwingAt(Num(A, 0) > 0.5f) ? TEXT("yes") : TEXT("NO")); return true; }
 	if (Is(TEXT("jump"))) { JumpKey(PC); return true; }
@@ -925,6 +961,15 @@ void ASunsetCityDirector::UpdateTour(APlayerController* PC)
 		const float Mean = T.RateSum / N;
 		UE_LOG(LogSunsetTour, Display, TEXT("fps %s: %.1f a second (%.1f ms; 1 in 100 over %.1f ms, the worst %.1f ms); game %.1f, draw %.1f, graphics card %.1f ms; %d frames"), *T.Rate, 1000.f / FMath::Max(0.1f, Mean), Mean,
 			T.RateAll.Num() ? T.RateAll[FMath::Clamp(int32(N * 0.99f), 0, N - 1)] : 0.f, T.RateAll.Num() ? T.RateAll.Last() : 0.f, T.RateGame / N, T.RateDraw / N, T.RateGpu / N, N);
+	}
+	if (T.Studio.IsBusy())
+	{
+		FString Take;
+		if (!T.Studio.Tick(GetWorld(), !T.bShot, Take)) return;
+		T.bShot = true;
+		T.ShotName = Take;
+		FScreenshotRequest::RequestScreenshot(FPaths::Combine(T.Folder, Take + TEXT(".png")), false, false);
+		return;
 	}
 	if (T.bShot)
 	{

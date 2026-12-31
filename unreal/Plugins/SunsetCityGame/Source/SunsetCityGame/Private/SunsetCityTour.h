@@ -3,6 +3,7 @@
 
 #include "CoreMinimal.h"
 #include "InputCoreTypes.h"
+#include "SunsetCityStudio.h"
 #include "UObject/WeakObjectPtr.h"
 
 class ACameraActor;
@@ -42,5 +43,6 @@ struct FSunsetTour
 	TArray<float> RateAll;
 	int32 RoomTried = -1;        // (the room asked for that was made ready once already)
 	bool bAims = false;          // (the player aims where they look, whatever the tour's camera looks at)
+	FSunsetStudio Studio;        // lamps, a backdrop, and people cut out in front of it
 	bool bQuit = false;
 };

@@ -170,6 +170,8 @@ Source/SunsetCityGame/Private/SunsetCityRobbery.cpp
 Source/SunsetCityGame/Private/SunsetCityRooms.h
 Source/SunsetCityGame/Private/SunsetCitySteady.h
 Source/SunsetCityGame/Private/SunsetCityStreet.cpp
+Source/SunsetCityGame/Private/SunsetCityStudio.cpp
+Source/SunsetCityGame/Private/SunsetCityStudio.h
 Source/SunsetCityGame/Private/SunsetCitySubsystem.cpp
 Source/SunsetCityGame/Private/SunsetCitySynth.cpp
 Source/SunsetCityGame/Private/SunsetCityTalk.h
