@@ -3,6 +3,8 @@
 #include "AnimationRuntime.h"
 #include "AssetCompilingManager.h"
 #include "Engine/SkeletalMesh.h"
+#include "Engine/Texture2D.h"
+#include "Math/Float16Color.h"
 #include "MeshDescription.h"
 #include "MetaHumanBodyType.h"
 #include "MetaHumanCharacter.h"
@@ -201,4 +203,176 @@ FString USunsetWorkshopLibrary::TuckBody(USkeletalMesh* Body, float Share)
 	FAssetCompilingManager::Get().FinishAllCompilation();
 	Body->MarkPackageDirty();
 	return FString::Printf(TEXT("tucked in%s"), *Said);
+}
+
+FString USunsetWorkshopLibrary::TuckFeet(USkeletalMesh* Body, float Share)
+{
+	using namespace SunsetTuck;
+	if (!Body) return TEXT("no body");
+	const FReferenceSkeleton& Ref = Body->GetRefSkeleton();
+	TArray<FTransform> Space;
+	FAnimationRuntime::FillUpComponentSpaceTransforms(Ref, Ref.GetRefBonePose(), Space);
+	FVector Ankle[2], Along[2], Side[2];
+	double Ball[2] = { 0., 0. };
+	for (int32 k = 0; k < 2; ++k)
+	{
+		const int32 Foot = Ref.FindBoneIndex(k ? TEXT("foot_r") : TEXT("foot_l")), Toes = Ref.FindBoneIndex(k ? TEXT("ball_r") : TEXT("ball_l"));
+		if (!Space.IsValidIndex(Foot) || !Space.IsValidIndex(Toes)) return TEXT("not one of the bodies this knows");
+		Ankle[k] = Space[Foot].GetLocation();
+		Along[k] = (Space[Toes].GetLocation() - Ankle[k]).GetSafeNormal2D();
+		Side[k] = FVector(-Along[k].Y, Along[k].X, 0.);
+		Ball[k] = FVector::DotProduct(Space[Toes].GetLocation() - Ankle[k], Along[k]);
+	}
+	FString Said;
+	int32 Done = 0;
+	Body->Modify();
+	for (int32 Lod = 0; Lod < Body->GetNumSourceModels(); ++Lod)
+	{
+		if (!Body->HasMeshDescription(Lod)) continue;
+		Body->ModifyMeshDescription(Lod);
+		FMeshDescription* Mesh = Body->GetMeshDescription(Lod);
+		if (!Mesh) continue;
+		FSkeletalMeshAttributes Of(*Mesh);
+		TVertexAttributesRef<FVector3f> Places = Of.GetVertexPositions();
+		double Ground = TNumericLimits<double>::Max();
+		for (const FVertexID V : Mesh->Vertices().GetElementIDs()) Ground = FMath::Min(Ground, double(Places[V].Z));
+		int32 Moved = 0;
+		double Most = 0.;
+		for (const FVertexID V : Mesh->Vertices().GetElementIDs())
+		{
+			const FVector P(Places[V]);
+			const int32 k = FVector::DistSquared2D(P, Ankle[0]) < FVector::DistSquared2D(P, Ankle[1]) ? 0 : 1;
+			const FVector R = P - Ankle[k];
+			const double High = P.Z - Ground, Joint = Ankle[k].Z - Ground;
+			if (High > Joint + 3. || FVector2D(R.X, R.Y).Size() > 28.) continue;
+			double X = FVector::DotProduct(R, Along[k]), S = FVector::DotProduct(R, Side[k]), Z = High;
+			// all of what lies ahead of the ankle, whatever its height; at the ankle and the heel only what the shoe covers
+			const double In = FMath::Max(double(Ramp(2.5, 6.5, X)), 1. - double(Ramp(Joint - 4.5, Joint - 0.5, High))) * Share;
+			if (In <= 0.) continue;
+			const double Heel = Ramp(1., -4., X);
+			const double S2 = S * FMath::Lerp(0.62, 0.72, Heel), Z2 = 3.2 + (Z - 3.2) * 0.52;
+			const double Tip = Ball[k] - 3., X2 = X > Tip ? Tip + (X - Tip) * 0.55 : X < 0. ? X * 0.72 : X;
+			X = FMath::Lerp(X, X2, In);
+			S = FMath::Lerp(S, S2, In);
+			Z = FMath::Lerp(Z, Z2, In);
+			const FVector To = FVector(Ankle[k].X, Ankle[k].Y, Ground) + Along[k] * X + Side[k] * S + FVector(0., 0., Z);
+			Most = FMath::Max(Most, FVector::Dist(To, P));
+			Places[V] = FVector3f(To);
+			++Moved;
+		}
+		Body->CommitMeshDescription(Lod);
+		Said += FString::Printf(TEXT("; detail %d: %d places, up to %.1f cm"), Lod, Moved, Most);
+		++Done;
+	}
+	if (!Done) return TEXT("its shape is not kept in a form that can be changed");
+	Body->PostEditChange();
+	FAssetCompilingManager::Get().FinishAllCompilation();
+	Body->MarkPackageDirty();
+	return FString::Printf(TEXT("the feet are in the shoes%s"), *Said);
+}
+
+namespace SunsetTuck
+{
+	/** Every pixel of a picture that lies in one of these triangles (in pixels), and a few round them. */
+	template <typename FEach>
+	void Within(const TArray<FVector2D>& Corners, int32 W, int32 H, TArray<uint8>& Mask, FEach Each)
+	{
+		Mask.SetNumZeroed(W * H);
+		for (int32 t = 0; t + 2 < Corners.Num(); t += 3)
+		{
+			const FVector2D A = Corners[t], B = Corners[t + 1], C = Corners[t + 2];
+			const double Whole = FVector2D::CrossProduct(B - A, C - A);
+			if (FMath::Abs(Whole) < 1e-9) continue;
+			const int32 X0 = FMath::Clamp(FMath::FloorToInt32(FMath::Min3(A.X, B.X, C.X)) - 2, 0, W - 1), X1 = FMath::Clamp(FMath::CeilToInt32(FMath::Max3(A.X, B.X, C.X)) + 2, 0, W - 1);
+			const int32 Y0 = FMath::Clamp(FMath::FloorToInt32(FMath::Min3(A.Y, B.Y, C.Y)) - 2, 0, H - 1), Y1 = FMath::Clamp(FMath::CeilToInt32(FMath::Max3(A.Y, B.Y, C.Y)) + 2, 0, H - 1);
+			const double Size = FMath::Max(0.5, FMath::Sqrt(FMath::Abs(Whole)));
+			const double Slack = -1.6 / Size;
+			for (int32 Y = Y0; Y <= Y1; ++Y)
+				for (int32 X = X0; X <= X1; ++X)
+				{
+					const FVector2D P(X + 0.5, Y + 0.5);
+					const double U = FVector2D::CrossProduct(C - B, P - B) / Whole, V = FVector2D::CrossProduct(A - C, P - C) / Whole, Q = 1. - U - V;
+					if (U < Slack || V < Slack || Q < Slack || Mask[Y * W + X]) continue;
+					Mask[Y * W + X] = 1;
+					Each(X, Y);
+				}
+		}
+	}
+}
+
+FString USunsetWorkshopLibrary::PaintSocks(USkeletalMesh* Body, UTexture2D* Colour, UTexture2D* Surface, FLinearColor Wool, float High)
+{
+	using namespace SunsetTuck;
+	if (!Body || !Colour) return TEXT("no body, or no picture of its skin");
+	int32 Lod = 0;
+	while (Lod < Body->GetNumSourceModels() && !Body->HasMeshDescription(Lod)) ++Lod;
+	const FMeshDescription* Mesh = Body->GetMeshDescription(Lod);
+	if (!Mesh) return TEXT("its shape is not kept in a form that can be read");
+	const FReferenceSkeleton& Ref = Body->GetRefSkeleton();
+	TArray<FTransform> Space;
+	FAnimationRuntime::FillUpComponentSpaceTransforms(Ref, Ref.GetRefBonePose(), Space);
+	const int32 Foot = Ref.FindBoneIndex(TEXT("foot_l"));
+	if (!Space.IsValidIndex(Foot)) return TEXT("not one of the bodies this knows");
+	const double Joint = Space[Foot].GetLocation().Z, Top = Joint + High;
+	FSkeletalMeshConstAttributes Of(*Mesh);
+	const TVertexAttributesConstRef<FVector3f> Places = Of.GetVertexPositions();
+	const TVertexInstanceAttributesConstRef<FVector2f> Uvs = Of.GetVertexInstanceUVs();
+	TArray<FVector2D> Spots;
+	for (const FTriangleID T : Mesh->Triangles().GetElementIDs())
+	{
+		const TArrayView<const FVertexInstanceID> I = Mesh->GetTriangleVertexInstances(T);
+		bool bLow = true;
+		for (const FVertexInstanceID Each : I) bLow &= Places[Mesh->GetVertexInstanceVertex(Each)].Z < Top;
+		if (bLow) for (const FVertexInstanceID Each : I) Spots.Add(FVector2D(Uvs.Get(Each, 0)));
+	}
+	FString Said;
+	for (UTexture2D* Tex : { Colour, Surface })
+	{
+		if (!Tex) continue;
+		const int32 W = Tex->Source.GetSizeX(), H = Tex->Source.GetSizeY();
+		const ETextureSourceFormat Format = Tex->Source.GetFormat();
+		TArray<FVector2D> In;
+		In.Reserve(Spots.Num());
+		for (const FVector2D& Uv : Spots) In.Add(FVector2D((Uv.X - FMath::Floor(Uv.X)) * W, (Uv.Y - FMath::Floor(Uv.Y)) * H));
+		const bool bColour = Tex == Colour;
+		const FColor AsBytes = Tex->SRGB ? Wool.ToFColorSRGB() : Wool.ToFColor(false);
+		int32 Painted = 0;
+		bool bKnown = true;
+		Tex->Modify();
+		uint8* Data = Tex->Source.LockMip(0);
+		if (!Data) { Said += TEXT("; a picture could not be opened"); continue; }
+		TArray<uint8> Mask;
+		Within(In, W, H, Mask, [&](int32 X, int32 Y)
+		{
+			// (knitted: ribs down the leg, hardly to be seen; the surface's second channel is how rough it is)
+			const float Rib = 0.88f + 0.24f * ((X / 3) % 2) * 0.5f;
+			if (Format == TSF_BGRA8)
+			{
+				uint8* P = Data + (SIZE_T(Y) * W + X) * 4;
+				if (bColour) { P[0] = uint8(AsBytes.B * Rib); P[1] = uint8(AsBytes.G * Rib); P[2] = uint8(AsBytes.R * Rib); }
+				else P[1] = 232;
+			}
+			else if (Format == TSF_RGBA16)
+			{
+				uint16* P = reinterpret_cast<uint16*>(Data) + (SIZE_T(Y) * W + X) * 4;
+				if (bColour) { P[0] = uint16(AsBytes.R * 257 * Rib); P[1] = uint16(AsBytes.G * 257 * Rib); P[2] = uint16(AsBytes.B * 257 * Rib); }
+				else P[1] = 59600;
+			}
+			else if (Format == TSF_RGBA16F)
+			{
+				FFloat16* P = reinterpret_cast<FFloat16*>(Data) + (SIZE_T(Y) * W + X) * 4;
+				if (bColour) { P[0] = Wool.R * Rib; P[1] = Wool.G * Rib; P[2] = Wool.B * Rib; }
+				else P[1] = 0.91f;
+			}
+			else { bKnown = false; return; }
+			++Painted;
+		});
+		Tex->Source.UnlockMip(0);
+		if (!bKnown) { Said += FString::Printf(TEXT("; %s is kept in a form (%d) this does not know"), *Tex->GetName(), int32(Format)); continue; }
+		Tex->PostEditChange();
+		Tex->MarkPackageDirty();
+		Said += FString::Printf(TEXT("; %s: %d of %d"), *Tex->GetName(), Painted, W * H);
+	}
+	FAssetCompilingManager::Get().FinishAllCompilation();
+	return FString::Printf(TEXT("socks: %d triangles%s"), Spots.Num() / 3, *Said);
 }

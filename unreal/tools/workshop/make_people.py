@@ -11,6 +11,7 @@ It does what `people.txt` beside it says (or the file SC_PEOPLE names) and write
   body     one of the eighteen fixed bodies ("m_tal_nrw": the ones City Sample's clothes fit), or "own"
   quality  cinematic | high | medium | low
   melanin, redness   how dark and how red all of their hair is (0 to 1); without them it stays as the preset has it
+  socks    yes or no: dark socks, painted on the skin (without it: men yes, women no)
 A line with only a name and a preset, or the word "signin" by itself, does no more than ask for a rig: that is what brings up Epic's own sign-in page in
 the PC's browser, once.
 
@@ -36,6 +37,8 @@ WARDROBE = "/MetaHumanCharacter/Optional/Grooms/Bindings/"
 OUT = "/Game/MetaHumans"
 ROOM = float(os.environ.get("SC_ROOM", "18"))
 MOST = int(os.environ.get("SC_MOST", "0"))                # (0: everybody in one go)
+FIT = 2                                                   # (how finish() fits them to the clothes: a higher number does everybody again)
+WOOL = (0.012, 0.0125, 0.015, 1.0)
 SLOTS = {"hair": "Hair", "brows": "Eyebrows", "beard": "Beard", "mustache": "Mustache", "lashes": "Eyelashes", "fuzz": "Peachfuzz"}
 
 lib = unreal.EditorAssetLibrary
@@ -82,7 +85,7 @@ def room():
     return shutil.disk_usage(unreal.Paths.convert_relative_path_to_full(unreal.Paths.project_dir())).free / 1e9
 
 
-def finish(name, melanin, redness):
+def finish(name, melanin, redness, socks=False):
     """What City Sample's clothes need, and the hair's colour: once somebody is put together."""
     body = "%s/%s/Body/SKM_%s_BodyMesh" % (OUT, name, name)
     mesh = unreal.load_asset(body)
@@ -97,6 +100,22 @@ def finish(name, melanin, redness):
         if said.startswith("tucked in"):
             lib.set_metadata_tag(mesh, "SunsetTucked", "1")
             lib.save_loaded_asset(mesh, only_if_is_dirty=False)
+    if mesh and not lib.get_metadata_tag(mesh, "SunsetFeet"):
+        said = unreal.SunsetWorkshopLibrary.tuck_feet(mesh)
+        say("  " + said)
+        if said.startswith("the feet"):
+            lib.set_metadata_tag(mesh, "SunsetFeet", "1")
+            lib.save_loaded_asset(mesh, only_if_is_dirty=False)
+    skin = unreal.load_asset("%s/%s/Body/Baked/T_Body_BC" % (OUT, name))
+    if mesh and skin and socks and not lib.get_metadata_tag(skin, "SunsetSocks"):
+        shine = unreal.load_asset("%s/%s/Body/Baked/T_Body_SRMF" % (OUT, name))
+        said = unreal.SunsetWorkshopLibrary.paint_socks(mesh, skin, shine, unreal.LinearColor(*WOOL), 15.0)
+        say("  " + said)
+        if said.startswith("socks"):
+            lib.set_metadata_tag(skin, "SunsetSocks", "1")
+            for each in (skin, shine):
+                if each:
+                    lib.save_loaded_asset(each, only_if_is_dirty=False)
     mel = unreal.MaterialEditingLibrary
     for path in lib.list_assets("%s/%s/Grooms" % (OUT, name), recursive=True, include_folder=False):
         made = unreal.load_asset(path)
@@ -216,11 +235,12 @@ def main():
             f = [x.strip() for x in line.split("|")] + [""] * 6
             wears = dict(x.split("=", 1) for x in f[4].replace(" ", "").split(",") if "=" in x)
             melanin, redness = (float(wears.pop(x)) if x in wears else None for x in ("melanin", "redness"))
+            socks = wears.pop("socks", "yes" if f[2].startswith("m_") else "no") == "yes"
             quality, again = (f[3] or "signin").split()[0], f[3].endswith("again")
             left = room()
             there = lib.does_asset_exist("%s/%s/BP_%s" % (OUT, f[0], f[0]))
             mine = book.setdefault(f[0], {"tries": 0, "done": False, "again": False})
-            wants = [melanin, redness]
+            wants = [melanin, redness, FIT, socks]
             if there and mine["done"] and mine.get("hair") == wants and (mine["again"] or not again):
                 continue                                 # (done, in this run or an earlier one)
             if left < ROOM:
@@ -243,7 +263,7 @@ def main():
                         continue
                     mine["again"] = again
                 if quality != "signin":
-                    finish(f[0], melanin, redness)
+                    finish(f[0], melanin, redness, socks)
                     mine.update(done=True, hair=wants, tries=0)
                     keep()
             except Exception:

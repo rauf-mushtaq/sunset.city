@@ -6,6 +6,7 @@
 
 class UMetaHumanCharacter;
 class USkeletalMesh;
+class UTexture2D;
 
 /** What MetaHuman Creator's editor subsystem can do that Python cannot ask it for (unreal.SunsetWorkshopLibrary). */
 UCLASS()
@@ -28,4 +29,13 @@ public:
 	 *  the hands and the feet stay as they are. Once only for each body. Gives a line on what was done. */
 	UFUNCTION(BlueprintCallable, Category = "Sunset City|Workshop")
 	static FString TuckBody(USkeletalMesh* Body, float Share = 1.f);
+
+	/** Makes the feet as narrow, as low and as short as City Sample's shoes are inside: a MetaHuman stands on bare, flat feet, and the toes come through the leather.
+	 *  The ankle over the shoe stays as it is. Once only for each body. */
+	UFUNCTION(BlueprintCallable, Category = "Sunset City|Workshop")
+	static FString TuckFeet(USkeletalMesh* Body, float Share = 1.f);
+
+	/** Socks: the skin's own pictures are painted over from the toes up to High cm above the ankle's joint. Colour: the skin's colours; Surface: its shine (may be none). */
+	UFUNCTION(BlueprintCallable, Category = "Sunset City|Workshop")
+	static FString PaintSocks(USkeletalMesh* Body, UTexture2D* Colour, UTexture2D* Surface, FLinearColor Wool, float High = 14.f);
 };

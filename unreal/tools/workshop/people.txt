@@ -1,12 +1,11 @@
 # the game's people: who they are made from and what they are for (make_people.py reads this)
-# the two you play as
+# you: Ace
 Ace_M    | Trey    | m_tal_nrw | high | melanin=0.98,redness=0.05
-Ace_F    | Sunita  | f_tal_nrw | high | melanin=0.93,redness=0.12
 # police
 Victor   | Victor  | m_tal_nrw | high
-Etta     | Etta    | f_tal_nrw | high
+Etta     | Etta    | f_tal_nrw | high | socks=yes
 Cameron  | Cameron | m_tal_nrw | high
-Vivian   | Vivian  | f_tal_nrw | high
+Vivian   | Vivian  | f_tal_nrw | high | socks=yes
 # behind the counters: teller, bank manager, jeweller, shop, gym, diner, liquor store, office, guard
 Kelvin   | Kelvin  | m_tal_unw | high
 Lorenzo  | Lorenzo | m_tal_nrw | high
@@ -17,7 +16,8 @@ Celeste  | Celeste | f_tal_nrw | high
 Jorge    | Jorge   | m_tal_ovw | high
 Tuya     | Tuya    | f_tal_unw | high
 Isaiah   | Isaiah  | m_tal_nrw | high
-# the story, customers and the street
+# the story, customers and the street (Ace_F: "Sunita")
+Ace_F    | Sunita  | f_tal_nrw | high | melanin=0.93,redness=0.12
 Walter   | Walter  | m_tal_nrw | high
 Orlando  | Orlando | m_tal_nrw | high
 Asha     | Asha    | f_tal_nrw | high
