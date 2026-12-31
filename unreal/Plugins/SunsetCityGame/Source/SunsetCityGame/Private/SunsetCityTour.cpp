@@ -20,6 +20,10 @@
 //   enter bank                      in off the street, through a door of its own
 //   key E 0.2                       a key held this long; stick LeftX 1 2: a stick
 //   wanted 3, weapon 2, money 500, health 40, do Punch_Jab (a move), hud 0, menu 1 (the shop), wear n (a look)
+//   aims 1                          the player aims where they look, wherever the tour's camera is
+//   boom 900 0 0 650 1              an explosion there, from the player (ahead, right, up), this far reaching: 0 a grenade's, 1 a rocket's, 2 a car's
+//   fx 0 300 0 0 0 0 1              one of the effects (SunsetCityBlast.h) there, its pitch and yaw from the way the player faces, its size
+//   car 1                           the nearest car blown up (0.2: set alight; nothing: which cars there are); camcar 500 500 120 60: a camera by it
 //   fps name 5                      how fast it runs over the next seconds, in the log
 //   find text / near metres / where what is in the world, in the log
 //   list text                       the actors with this in their class or name, and their parts
@@ -30,6 +34,7 @@
 #include "SunsetCityTour.h"
 #include "SunsetCityDirector.h"
 #include "SunsetCityAreaData.h"
+#include "SunsetCityBlast.h"
 #include "SunsetCityFace.h"
 #include "SunsetCityRooms.h"
 #include "Camera/CameraActor.h"
@@ -251,6 +256,59 @@ bool ASunsetCityDirector::TourLine(APlayerController* PC, const FString& Line)
 		return true;
 	}
 	if (Is(TEXT("turn"))) { PC->SetControlRotation(FRotator(Num(A, 1), Num(A, 0), 0.f)); return true; }
+	if (Is(TEXT("aims"))) { T.bAims = Num(A, 0, 1.f) > 0.5f; return true; }
+	if (Is(TEXT("boom")))
+	{
+		const FRotator Facing(0.f, P ? P->GetActorRotation().Yaw : 0.f, 0.f);
+		Explode(Here + Facing.RotateVector(FVector(Num(A, 0, 900.f), Num(A, 1), Num(A, 2))), Num(A, 3, 650.f), 220.f, int32(Num(A, 4, 1.f)));
+		return true;
+	}
+	if (Is(TEXT("fx")))
+	{
+		const FRotator Facing(0.f, P ? P->GetActorRotation().Yaw : 0.f, 0.f);
+		const int32 Which = FMath::Clamp(int32(Num(A, 0)), 0, int32(FSunsetBlasts::NumFx) - 1);
+		const bool bMade = Effects.IsValid() && Effects->Show(GetWorld(), FSunsetBlasts::EFx(Which), Here + Facing.RotateVector(FVector(Num(A, 1, 300.f), Num(A, 2), Num(A, 3))),
+			FRotator(Num(A, 4), Facing.Yaw + Num(A, 5), 0.f), Num(A, 6, 1.f)) != nullptr;
+		if (!bMade) UE_LOG(LogSunsetTour, Warning, TEXT("no effect %d"), Which);
+		return true;
+	}
+	if (Is(TEXT("car")))
+	{
+		AActor* Near = nullptr;
+		double Best = 8000.0;
+		int32 Count = 0;
+		for (TActorIterator<APawn> It(GetWorld()); It; ++It)
+		{
+			if (!IsCar(*It) || *It == P || It->IsHidden()) continue;
+			++Count;
+			const double D = FVector::Dist(It->GetActorLocation(), Here);
+			const UPrimitiveComponent* Root = Cast<UPrimitiveComponent>(It->GetRootComponent());
+			if (D < 6000.0) UE_LOG(LogSunsetTour, Display, TEXT("car %s %.0f m off, %s, at %s"), *It->GetClass()->GetName(), D * 0.01, Root && Root->IsSimulatingPhysics() ? TEXT("moves by physics") : TEXT("does not"), *It->GetActorLocation().ToCompactString());
+			if (D < Best) { Best = D; Near = *It; }
+		}
+		UE_LOG(LogSunsetTour, Display, TEXT("%d cars"), Count);
+		if (Near && A.Num() > 0)
+		{
+			// (nearer than 0.42: blown up at once; else alight first)
+			const FVector L = Near->GetActorLocation();
+			HitCar(Near, Num(A, 0, 1.f), L + FVector(120.f, 60.f, -40.f));
+			UE_LOG(LogSunsetTour, Display, TEXT("hit %s at %s"), *Near->GetName(), *L.ToCompactString());
+		}
+		return true;
+	}
+	if (Is(TEXT("camcar")))
+	{
+		// from beside the last car that was hit: camcar <ahead> <right> <up> <fov>
+		if (Effects.IsValid() && Effects->Wrecks.Num() > 0)
+			if (const AActor* C = Effects->Wrecks.Last().Car.Get())
+			{
+				const FVector L = C->GetActorLocation() + FVector(0, 0, 70), From = L + FRotator(0.f, C->GetActorRotation().Yaw, 0.f).RotateVector(FVector(Num(A, 0, 500.f), Num(A, 1, 500.f), Num(A, 2, 120.f)));
+				TourCamera(PC, From, Toward(From, L), Num(A, 3, 60.f));
+				return true;
+			}
+		UE_LOG(LogSunsetTour, Warning, TEXT("no car was hit"));
+		return true;
+	}
 	if (Is(TEXT("cam"))) { TourCamera(PC, FVector(Num(A, 0), Num(A, 1), Num(A, 2)), FRotator(Num(A, 3), Num(A, 4), 0.f), Num(A, 5)); return true; }
 	if (Is(TEXT("camp")))
 	{

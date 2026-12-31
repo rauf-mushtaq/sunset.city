@@ -1,4 +1,5 @@
 #include "SunsetCityGunModel.h"
+#include "SunsetCityBlast.h"
 #include "SunsetCityBodyAnim.h"
 #include "SunsetCityDirector.h"
 
@@ -311,6 +312,32 @@ bool ASunsetCityDirector::UpdateHandGun(USkeletalMeshComponent* Hand)
 	{
 		const UStaticMeshComponent* Mag0 = HandGun->Part(SunsetGunParts::EDoes::Mag, Weapon == 2);
 		if (Mag0) DropPiece(Mag0->GetStaticMesh(), Mag0->GetComponentTransform(), Along + (Weapon == 2 ? -Up * 60.f - Rt * 120.f : -Up * 90.f), 14.f);
+	}
+	// ... and what it all sounds like: the magazine out and in, the slide, the bolt, the pump, the shells
+	if (Effects.IsValid())
+	{
+		const FVector Here = HandGun->Place(K.Port);
+		const auto Passed = [Through, this](double At) { return Through >= 0.f && WasReloading >= 0.f && WasReloading < float(At) && Through >= float(At); };
+		const auto Sounds = [this, &Here](FSunsetBlasts::ESound Which, float Loud = 0.8f, float Pitch = 1.f) { Effects->Play(Which, Here, Loud, Pitch); };
+		if (Weapon == 1)
+		{
+			if (Passed(K.Out)) Sounds(FSunsetBlasts::PistolOut);
+			if (Passed(K.In)) Sounds(FSunsetBlasts::PistolIn);
+			if (Passed(0.70)) Sounds(FSunsetBlasts::PistolSlide);
+		}
+		else if (Weapon == 2)
+		{
+			if (Passed(K.Grab)) Sounds(FSunsetBlasts::RifleOut);
+			if (Passed(K.In - 0.02)) Sounds(FSunsetBlasts::RifleIn);
+			if (Passed(0.65)) Sounds(FSunsetBlasts::RifleBolt);
+		}
+		else if (Weapon == 3)
+		{
+			for (double At : { 0.28, 0.50, 0.71 }) if (Passed(At)) Sounds(FSunsetBlasts::ShellIn, 0.7f, FMath::FRandRange(0.96f, 1.05f));
+			if (Passed(0.82)) Sounds(FSunsetBlasts::ShotgunHand);
+			if (bPumpDue && SinceShot >= float(SunsetGunParts::PumpStarts)) { bPumpDue = false; Sounds(FSunsetBlasts::ShotgunHand); }
+		}
+		else if (Weapon == 4 && Passed(K.In - 0.03)) Sounds(FSunsetBlasts::RifleIn, 0.9f, 0.72f);
 	}
 	WasReloading = Through;
 

@@ -7,7 +7,7 @@ Standing, the hips' middle is 93 cm up, the chest's turning point 123, the shoul
 
 def book(m):
     move, k, Pose = m.move, m.k, m.Pose
-    held, both, left_on, left_at, on_gun = m.held, m.both, m.left_on, m.left_at, m.on_gun
+    held, both, left_on, left_at, on_gun, hold_of = m.held, m.both, m.left_on, m.left_at, m.on_gun, m.hold_of
     at_chest, at_chest_way = m.at_chest, m.at_chest_way
 
     def merge(*parts, **more):
@@ -171,6 +171,7 @@ def book(m):
 
     # ================================================================================================================ the knife
     # The knife is held like a gun's grip (its blade where a barrel would be): a fighting stance with it low in the right hand.
+    hold_of('Knife')
     kstance = dict(stance, chest=(-5.0, -8.0, 0.0), head=(-28.0, -2.0, 0.0))
     knife_guard = merge(kstance, held((30.0, 14.0, 121.0), (1.0, -0.1, 0.35), (0.0, 0.0, 1.0)),
                         r_elbow=(-0.4, 0.6, -1.0), l_hand=(32.0, -9.0, 136.0), l_dir=(0.3, 0.1, 1.0), l_side=(-1.0, 0.0, 0.0),
@@ -225,7 +226,7 @@ def book(m):
     # Each gun held two ways: aimed (the first frame, level and straight ahead: the game turns it where the camera looks) and low and
     # ready (the second). The left hand on the gun where SUPPORT (make_moves.py) says: the game keeps it there wherever the gun goes.
     def gun_pose(gun, palm, barrel=(1.0, 0.0, 0.0), top=(0.0, 0.0, 1.0), two=True, slide=0.0, **more):
-        d = held(palm, barrel, top)
+        d = held(palm, barrel, top, gun)
         if two:
             d.update(left_on(gun, palm, barrel, top, slide))
         d.update(more)
@@ -256,9 +257,10 @@ def book(m):
 
     rocket_aim = gun_pose('Rocket', (26.0, 15.0, 144.0), chest=(8.0, -3.0, 0.0), head=(-8.0, -6.0, 14.0),
                           r_elbow=(0.0, 1.0, -0.5), l_elbow=(0.0, -0.4, -1.0))
-    rocket_ready = gun_pose('Rocket', (22.0, 9.0, 110.0), (0.97, -0.15, -0.15), (0.15, 0.0, 1.0),
-                            r_elbow=(-0.8, 0.6, -0.3), l_elbow=(-0.2, -0.5, -1.0))
-    move('Hold_Rocket', 'the rocket launcher held: on the shoulder, aimed through its sight, and carried low', mode='hold', aim=1.0,
+    # (carried on the shoulder too, its nose down: held any lower the tube would go through whoever carries it)
+    rocket_ready = gun_pose('Rocket', (22.0, 17.0, 139.0), (0.966, -0.05, -0.26), (0.26, 0.0, 0.966), chest=(4.0, -1.0, 0.0),
+                            head=(-4.0, -3.0, 4.0), r_elbow=(-0.1, 1.0, -0.7), l_elbow=(-0.1, -0.4, -1.0))
+    move('Hold_Rocket', 'the rocket launcher held: on the shoulder, aimed through its sight, and carried there with its nose down', mode='hold', aim=1.0,
          ready='arms', lefthand='Rocket',
          hold_frames=[Pose(**merge(standing, arms_down, rocket_aim)), Pose(**merge(standing, arms_down, rocket_ready))])
 
@@ -275,10 +277,12 @@ def book(m):
     # Someone held in front as a shield (30 cm ahead: the game stands them there): the left arm round their neck.
     choke = dict(l_hand=(36.0, 9.0, 146.0), l_dir=(0.15, 1.0, 0.1), l_side=(0.0, 0.0, 1.0), l_elbow=(0.2, -1.0, -0.3),
                  head=(8.0, -5.0, 0.0))
+    hold_of('Pistol')
     hostage_aim = merge(choke, held((44.0, 26.0, 146.0)), r_elbow=(-0.2, 0.8, -1.0))
     hostage_head = merge(choke, held((18.0, 20.0, 161.0), (14.0, -12.0, 6.0), (0.0, 0.0, 1.0)), r_elbow=(-0.3, 1.0, -0.6))
     move('Hold_HostagePistol', 'someone held round the neck: the pistol aimed past them, or at their head', mode='hold', aim=0.0,
          ready='arms', hold_frames=[Pose(**merge(standing, arms_down, hostage_aim)), Pose(**merge(standing, arms_down, hostage_head))])
+    hold_of('Knife')
     hostage_knife = merge(choke, held((40.0, 17.0, 148.0), (0.0, -1.0, 0.0), (1.0, 0.0, 0.0)), r_elbow=(-0.3, 1.0, -0.6))
     move('Hold_HostageKnife', 'someone held round the neck, the knife at their throat', mode='hold', aim=0.0, ready='arms',
          hold_frames=[Pose(**merge(standing, arms_down, hostage_knife)), Pose(**merge(standing, arms_down, hostage_knife))])
@@ -293,6 +297,7 @@ def book(m):
         """a hold's frame as an upper-body move ends: the chest and the head as they stand"""
         return merge(pose, chest=(0.0, 0.0, 0.0), head=(0.0, 0.0, 0.0))
 
+    hold_of('Pistol')
     move('EquipPistol_Draw', 'the pistol drawn from the right hip', mode='upper', aim=0.0, keys=[
         k(0.0, **up),
         k(0.14, 'smooth', **held((-4.0, 23.0, 100.0), (0.1, 0.1, -1.0), (1.0, 0.0, 0.1)), r_elbow=(-1.0, 0.5, 0.3), head=(0.0, -10.0, 0.0)),
@@ -300,6 +305,7 @@ def book(m):
         k(0.40, 'out', **held((16.0, 21.0, 108.0), (0.9, -0.05, -0.4), (0.4, 0.0, 0.9))),
         k(0.56, 'smooth', **rest(pistol_ready)),
     ])
+    hold_of('SMG')
     move('EquipRifle_Sling', 'the submachine gun swung up off its sling at the right side', mode='upper', aim=0.0, keys=[
         k(0.0, **up),
         k(0.15, 'smooth', **held((6.0, 25.0, 102.0), (0.15, 0.0, -1.0), (1.0, 0.0, 0.15)), r_elbow=(-1.0, 0.5, 0.0), head=(5.0, -10.0, 0.0)),
@@ -307,6 +313,7 @@ def book(m):
           l_hand=(30.0, -6.0, 116.0), l_dir=(0.6, 0.6, 0.3), l_side=(0.0, 0.0, 1.0), l_elbow=(-0.3, -0.6, -1.0)),
         k(0.60, 'smooth', **rest(smg_ready)),
     ])
+    hold_of('Shotgun')
     move('EquipShotgun_Back', 'the shotgun pulled from the back, over the right shoulder and down into both hands', mode='upper', aim=0.0, keys=[
         k(0.0, **up),
         k(0.18, 'smooth', **held((-6.0, 18.0, 170.0), (-0.2, -0.3, 0.93), (-1.0, 0.0, -0.2)), r_elbow=(0.3, 1.0, 0.6),
@@ -316,6 +323,7 @@ def book(m):
           l_elbow=(0.0, -0.6, -1.0)),
         k(0.76, 'smooth', **rest(shotgun_ready)),
     ])
+    hold_of('Rocket')
     move('EquipRocket_Back', 'the rocket launcher pulled from the back, over the right shoulder and down into both hands', mode='upper', aim=0.0,
          keys=[
              k(0.0, **up),
@@ -325,6 +333,7 @@ def book(m):
              k(0.58, 'out', **gun_pose('Rocket', (22.0, 19.0, 122.0), (0.95, -0.1, 0.25), (-0.25, 0.0, 1.0)), r_elbow=(-0.5, 0.8, -0.4)),
              k(0.80, 'smooth', **rest(rocket_ready)),
          ])
+    hold_of('Knife')
     move('EquipKnife_Draw', 'the knife drawn from the belt', mode='upper', aim=0.0, keys=[
         k(0.0, **up),
         k(0.13, 'smooth', **held((6.0, 8.0, 100.0), (0.0, 0.2, -1.0), (1.0, 0.0, 0.0)), r_elbow=(-1.0, 0.8, 0.0), head=(0.0, -12.0, 0.0)),
@@ -335,6 +344,7 @@ def book(m):
     # ================================================================================================================ reloading
     # Each as long as the game's reload (the game stretches it to fit if that changes): the gun brought in, the old magazine out, a new
     # one in from the belt, the gun made ready, and back to the aim.
+    hold_of('Pistol')
     def pistol_at(palm, barrel, top, spot, knuckles, side, **more):
         return merge(held(palm, barrel, top), left_at(spot, knuckles, side, palm, barrel, top), **more)
 
@@ -355,6 +365,7 @@ def book(m):
              k(1.40, 'smooth', **rest(pistol_low)),
          ])
 
+    hold_of('SMG')
     s_in = ((24.0, 8.0, 130.0), (0.92, -0.3, 0.2), (-0.15, -0.5, 0.85))
     move('ReloadRifle_Mag', 'the submachine gun reloaded: the magazine out, a new one in, the handle pulled back', mode='upper', aim=0.0, keys=[
         k(0.0, **merge(up, rest(smg_ready))),
@@ -371,6 +382,7 @@ def book(m):
         k(1.90, 'smooth', **rest(smg_ready)),
     ])
 
+    hold_of('Shotgun')
     g_in = ((30.0, 12.0, 126.0), (0.95, -0.25, 0.15), (0.0, 0.6, 0.8))
     port = ((9.0, -1.0, 0.5), (1.0, 0.0, 0.3), (0.0, 0.0, 1.0))
     pushed = ((14.0, -1.0, 1.5), (1.0, 0.0, 0.3), (0.0, 0.0, 1.0))
@@ -391,6 +403,7 @@ def book(m):
     move('ReloadShotgun_Shells', 'the shotgun reloaded: turned over, shells pushed in one at a time from the belt, then pumped', mode='upper',
          aim=0.0, keys=shells)
 
+    hold_of('Rocket')
     r_in = ((16.0, 18.0, 112.0), (0.55, -0.15, 0.82), (-0.82, 0.0, 0.55))
     move('ReloadRocket_Tube', 'the rocket launcher reloaded: tipped up, a rocket from the back pushed into the front', mode='upper', aim=0.0,
          keys=[
@@ -437,6 +450,7 @@ def book(m):
 
     # ================================================================================================================ grenades
     # Thrown with the left hand (the right one keeps whatever it holds, low at the side).
+    hold_of('Pistol')
     side_carry = merge(held((14.0, 22.0, 100.0), (0.75, -0.05, -0.65), (0.65, 0.0, 0.75)), r_elbow=(-1.0, 0.4, 0.0))
     throw_base = merge(up, side_carry)
     move('Throw_Overhand', 'a grenade thrown overarm with the left hand', mode='upper', aim=0.6, keys=[

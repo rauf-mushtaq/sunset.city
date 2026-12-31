@@ -27,6 +27,7 @@ class APawn;
 class APlayerController;
 class UChaosVehicleMovementComponent;
 class UPointLightComponent;
+class UNiagaraComponent;
 class UDirectionalLightComponent;
 class UStaticMeshComponent;
 class USceneComponent;
@@ -55,6 +56,7 @@ class ACharacter;
 class USunsetCityRadio;
 class UAnimSequenceBase;
 struct FHitResult;
+struct FSunsetBlasts;
 struct FSunsetGunModel;
 struct FSunsetTour;
 
@@ -148,9 +150,13 @@ struct FSunsetProjectile
 	float Fuse = 0.f;
 	bool bRocket = false;
 	bool bLive = false;
+	bool bReal = false;                          // (its real model is there)
+	float Age = 0.f, High = 0.f;                 // (how long it has been going; its model's height: the models stand on their origin)
+	FVector Spin = FVector::ZeroVector;          // (a grenade tumbles)
+	TWeakObjectPtr<UNiagaraComponent> Tail;      // (a rocket's flame and smoke)
 };
 
-// The fireball of an explosion, growing and fading.
+// The plain fireball of an explosion, growing and fading (where the real effects are not there: SunsetCityBlast.cpp).
 USTRUCT()
 struct FSunsetBlast
 {
@@ -335,8 +341,20 @@ private:
 	void ThrowGrenade();
 	void LaunchRocket();
 	void UpdateProjectiles(float Dt);
-	void Explode(const FVector& At, float Radius, float Damage);
+	FSunsetProjectile& NewProjectile(float LightReach);
+
+	// explosions, fire, burning cars, what guns sound like and what bullets knock out of things (SunsetCityBlast.cpp)
+	void Explode(const FVector& At, float Radius, float Damage, int32 Kind = 0);
+	void ShowBlast(const FVector& At, float Radius, int32 Kind);
+	void PlainBlast(const FVector& At, float Radius);
 	void UpdateBlasts(float Real);
+	bool GunSound(int32 Which, const FVector& At);
+	void MuzzleFlash(int32 Which, USceneComponent* On, const FVector& At, const FRotator& Way);
+	void HitMark(const FHitResult& Hit, float Size = 1.f);
+	bool IsCar(const AActor* A) const;
+	void HitCar(AActor* Car, float Near, const FVector& From);
+	void BlowCar(int32 Index);
+	void UpdateWrecks(float Real);
 	void UpdatePeople(float Dt);
 	void UpdateHostage(float Dt);
 	void ToggleHostage();
@@ -581,6 +599,8 @@ private:
 	UPROPERTY() TArray<FSunsetPerson> People;
 	UPROPERTY() TArray<FSunsetProjectile> Projectiles;
 	UPROPERTY() TArray<FSunsetBlast> Blasts;
+	TSharedPtr<FSunsetBlasts> Effects;           // Epic's effects, Lyra's recordings, and the cars that have been blown up
+	float BurnIn = 0.f;                          // (standing in a fire: how long until it hurts again)
 	UPROPERTY() TObjectPtr<UStaticMesh> Sphere = nullptr;
 	UPROPERTY() TObjectPtr<UProceduralMeshComponent> GunMesh = nullptr;       // the weapon in hand built as a mesh (SunsetCityGunMesh.h, SunsetCityGuns.cpp)
 	UPROPERTY() TObjectPtr<UMaterialInterface> GunSkin = nullptr;            // (the weapons' skins' material)
@@ -682,6 +702,7 @@ private:
 	float SinceShot = 100.f;                     // (seconds since this weapon's last shot)
 	float ReloadLasts = 0.f, WasReloading = -1.f;          // (how long this reload takes; how far through it was a moment ago, 0 to 1)
 	bool bCaseOwed = false;                      // (a shot's case has yet to come out)
+	bool bPumpDue = false;                       // (a shotgun's pump has yet to be heard)
 	int32 GoingQuarter = 0;                      // (which way the legs go with a gun in hand: 0 ahead, 1 right, 2 back, 3 left; and whether they do)
 	bool bGaitGoes = false;
 	int32 SlotTry = 0;                           // (which of the slot names the character's animation has: found by trying them, see UpdateAnims)

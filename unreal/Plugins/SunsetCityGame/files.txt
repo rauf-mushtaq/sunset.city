@@ -90,6 +90,8 @@ Source/SunsetCityGame/Private/SunsetCityAreas.cpp
 Source/SunsetCityGame/Private/SunsetCityArmedAnim.cpp
 Source/SunsetCityGame/Private/SunsetCityArmedAnim.h
 Source/SunsetCityGame/Private/SunsetCityBinds.cpp
+Source/SunsetCityGame/Private/SunsetCityBlast.cpp
+Source/SunsetCityGame/Private/SunsetCityBlast.h
 Source/SunsetCityGame/Private/SunsetCityBody.cpp
 Source/SunsetCityGame/Private/SunsetCityBodyAnim.cpp
 Source/SunsetCityGame/Private/SunsetCityBodyAnim.h

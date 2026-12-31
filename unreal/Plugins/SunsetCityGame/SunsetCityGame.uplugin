@@ -21,6 +21,7 @@
 		{ "Name": "ChaosVehiclesPlugin", "Enabled": true },
 		{ "Name": "EnhancedInput", "Enabled": true },
 		{ "Name": "ProceduralMeshComponent", "Enabled": true },
-		{ "Name": "ZoneGraph", "Enabled": true }
+		{ "Name": "ZoneGraph", "Enabled": true },
+		{ "Name": "Niagara", "Enabled": true }
 	]
 }

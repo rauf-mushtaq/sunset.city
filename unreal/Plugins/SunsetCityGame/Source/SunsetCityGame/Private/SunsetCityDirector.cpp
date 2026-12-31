@@ -1,4 +1,6 @@
 #include "SunsetCityDirector.h"
+#include "SunsetCityBlast.h"
+#include "SunsetCityTour.h"
 #include "SunsetCityGraphics.h"
 #include "SunsetCityHud.h"
 #include "SunsetCityPad.h"
@@ -173,6 +175,7 @@ void ASunsetCityDirector::BeginPlay()
 
 void ASunsetCityDirector::EndPlay(const EEndPlayReason::Type Reason)
 {
+	if (Effects.IsValid()) { Effects->End(); Effects.Reset(); }
 	EndInteriorNow();
 	LeaveArea();
 	if (bFronts && bDoorsChanged) SaveDoors();
@@ -439,6 +442,12 @@ void ASunsetCityDirector::ReadPlayer(APlayerController* PC)
 	bOtherPawn = !bInCar && P->GetClass()->GetName().Contains(TEXT("Drone"));        // (City Sample's camera drone: no shooting, no trail)
 	bOnFoot = !bInCar && !bOtherPawn;
 	PlayerEye = bInCar ? PlayerLoc + FVector(0, 0, 110) : P->GetPawnViewLocation();
+	if (Tour.IsValid() && Tour->bAims && bOnFoot)
+	{
+		// (photographed from somewhere else while aiming where the player looks: SunsetCityTour.cpp)
+		CamRot = PC->GetControlRotation();
+		CamLoc = PlayerEye - CamRot.Vector() * 260.0 + FRotationMatrix(CamRot).GetUnitAxis(EAxis::Y) * 45.0;
+	}
 }
 
 void ASunsetCityDirector::UpdateTrail()
@@ -577,7 +586,7 @@ void ASunsetCityDirector::Hurt(float Amount)
 	}
 	Health -= Amount;
 	Rumble(0.35f + Amount * 0.04f, 0.18f, true);
-	if (SinceHurt > 0.6f && Amount >= 4.f && Health > 0.f) PlayAction(TEXT("Hit"));          // (only your own move: Lyra's is not copied)
+	if (SinceHurt > 0.6f && Amount >= 4.f && Health > 0.f) PlayAction(Amount > 45.f ? TEXT("ReactFrontHvy") : Amount > 18.f ? TEXT("ReactFrontMed") : TEXT("ReactFrontLgt"), TEXT("Hit"));
 	SinceHurt = 0.f;
 	Hud.Hurt = 1.f;
 	if (Health <= 0.f) Wasted();
@@ -1252,11 +1261,13 @@ void ASunsetCityDirector::CopShoots(FSunsetCop& Cop)
 		End = From + (End - From).GetSafeNormal() * (Dist + 3000.f);
 		FCollisionQueryParams Q(SCENE_QUERY_STAT(SunsetCopMiss), false, Cop.Car.Get());
 		Q.AddIgnoredActor(this);
+		Q.bReturnPhysicalMaterial = true;
 		FHitResult H;
-		if (GetWorld()->LineTraceSingleByChannel(H, From, End, ECC_Visibility, Q)) End = H.ImpactPoint;
+		if (GetWorld()->LineTraceSingleByChannel(H, From, End, ECC_Visibility, Q)) { End = H.ImpactPoint; HitMark(H); }
 	}
 	Tracer(From, End, false);
-	if (Cop.Gun) Cop.Gun->Bang(0.9f);
+	MuzzleFlash(1, nullptr, From, (End - From).Rotation());
+	if (!GunSound(1, From) && Cop.Gun) Cop.Gun->Bang(0.9f);
 	if (bHits) Hurt((bInCar ? 4.f : 7.f) * (bDucking || bRolling ? 0.5f : 1.f));
 }
 

@@ -371,11 +371,13 @@ void ASunsetCityDirector::OfficerShoots(FSunsetOfficer& Off, float Dist)
 		End = From + (End - From).GetSafeNormal() * (Dist + 2500.f);
 		FCollisionQueryParams Q(SCENE_QUERY_STAT(SunsetOfficerMiss), false, B);
 		Q.AddIgnoredActor(this);
+		Q.bReturnPhysicalMaterial = true;
 		FHitResult H;
-		if (GetWorld()->LineTraceSingleByChannel(H, From, End, ECC_Visibility, Q)) End = H.ImpactPoint;
+		if (GetWorld()->LineTraceSingleByChannel(H, From, End, ECC_Visibility, Q)) { End = H.ImpactPoint; HitMark(H); }
 	}
 	Tracer(From, End, false);
-	if (PlayerGun) PlayerGun->Bang(FMath::Clamp(0.8f - Dist / 6000.f, 0.2f, 0.8f));
+	MuzzleFlash(1, Off.Pistol.IsValid() ? Off.Pistol->Root.Get() : nullptr, From, (End - From).Rotation());
+	if (!GunSound(1, From) && PlayerGun) PlayerGun->Bang(FMath::Clamp(0.8f - Dist / 6000.f, 0.2f, 0.8f));
 	if (USunsetPersonAnim* Anim = PersonAnim(B))          // (the kick of the shot)
 	{
 		Anim->Shot();

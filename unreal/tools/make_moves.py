@@ -104,8 +104,16 @@ ANKLE_Z = 9.0                        # the ankle over the floor, the foot flat
 LEG = THIGH + CALF                   # a leg's length as the game measures it (the hip to the ankle)
 BALL = (14.0, -7.0)                  # the ball of the foot from the ankle: along the toes, along the sole's up
 HEEL = (-5.0, -8.0)                  # the back of the heel, the same way
-PALM = HAND * 0.55                   # where the palm holds a grip, along the hand from the wrist (the game's GunInHand)
-GRIP_TILT = math.atan(0.2)           # a gun's barrel is along the hand turned a little towards the index finger (GunInHand)
+PALM = HAND * 0.55                   # where the left palm holds a gun, along the hand from the wrist
+# How each weapon lies in the right hand, in the hand's own directions (the knuckles', the index finger's side, the palm's side): its barrel, its top,
+# and the middle of its grip from the wrist in lengths of the palm. The same as the game's (SunsetCityGunParts.h, Kits: Barrel and Grip).
+GRIPS = {
+    'Pistol': ((0.943, -0.092, 0.318), (0.106, 0.994, -0.028), (0.897, 0.042, 0.449)),
+    'SMG': ((0.989, -0.145, 0.026), (0.146, 0.988, -0.042), (0.939, 0.147, 0.449)),
+    'Shotgun': ((0.989, -0.145, 0.026), (0.146, 0.988, -0.042), (0.855, -0.161, 0.343)),
+    'Rocket': ((0.968, 0.0, 0.250), (0.0, 1.0, 0.0), (0.981, 0.119, 0.449)),
+    'Knife': ((0.740, 0.669, 0.074), (-0.666, 0.743, -0.067), (0.987, 0.056, 0.385)),
+}
 
 
 def two_bone(root, target, a, b, pole):
@@ -405,24 +413,36 @@ def round_smooth(values, reach):
 
 # ------------------------------------------------------------------------------------------------------------------------ guns in hand
 
-def gun_hand(barrel, top):
-    """the hand's knuckles' way and its index finger's side, for a gun whose barrel and top point these ways (the game puts the barrel along
-    the hand turned a little towards the index finger: GunInHand)"""
+IN_HAND = ['Pistol']                 # the weapon the moves being written are for (hold_of)
+
+
+def hold_of(gun):
+    IN_HAND[0] = gun
+
+
+def gun_hand(barrel, top, gun):
+    """the right hand's three ways (its knuckles', its index finger's side, its palm's) for a gun whose barrel and top point these ways"""
     a = unit(barrel)
     t = unit(flat(top, a))
-    c, s = math.cos(GRIP_TILT), math.sin(GRIP_TILT)
-    return sub(mul(a, c), mul(t, s)), add(mul(a, s), mul(t, c))
+    r = cross(t, a)
+    ha = unit(GRIPS[gun][0])
+    ht = unit(flat(GRIPS[gun][1], ha))
+    hr = cross(ht, ha)
+    return tuple(add(add(mul(a, ha[i]), mul(t, ht[i])), mul(r, hr[i])) for i in range(3))
 
 
 def wrist_for(palm, knuckles):
-    """the wrist, for the palm (where a gun's grip is) to be at palm"""
+    """the left wrist, for its palm to be at palm"""
     return sub(palm, mul(unit(knuckles), PALM))
 
 
-def held(palm, barrel=(1, 0, 0), top=(0, 0, 1)):
-    """the right hand holding a gun's grip at palm, the barrel and the top of the gun pointing these ways"""
-    k, s = gun_hand(barrel, top)
-    return {'r_hand': wrist_for(palm, k), 'r_dir': k, 'r_side': s}
+def held(palm, barrel=(1, 0, 0), top=(0, 0, 1), gun=None):
+    """the right hand holding a weapon (the one the moves are for, if none is named) by its grip, that at palm, its barrel (a knife's blade) and its
+    top pointing these ways"""
+    k, s, n = gun_hand(barrel, top, gun or IN_HAND[0])
+    at = GRIPS[gun or IN_HAND[0]][2]
+    grip = mul(add(add(mul(k, at[0]), mul(s, at[1])), mul(n, at[2])), HAND)
+    return {'r_hand': sub(palm, grip), 'r_dir': k, 'r_side': s}
 
 
 # Where the left hand holds each two-handed gun, in the gun's own frame (x along the barrel, y right, z up, from the middle of the right palm):
@@ -465,7 +485,7 @@ def left_on(gun, palm, barrel=(1, 0, 0), top=(0, 0, 1), slide=0.0):
 
 
 def both(gun, palm, barrel=(1, 0, 0), top=(0, 0, 1), **more):
-    d = held(palm, barrel, top)
+    d = held(palm, barrel, top, gun)
     d.update(left_on(gun, palm, barrel, top))
     d.update(more)
     return d

@@ -5,6 +5,7 @@
 // Someone killed or knocked out falls as a ragdoll (their own physics body); a few people far off are not actors and cannot be hit.
 // How the player moves while doing it: SunsetCityBody.cpp (the moves) and SunsetCityJump.cpp (jumping, going over things, rolling).
 #include "SunsetCityDirector.h"
+#include "SunsetCityBlast.h"
 #include "SunsetCityGunModel.h"
 #include "SunsetCitySynth.h"
 
@@ -24,6 +25,7 @@
 #include "InputCoreTypes.h"
 #include "Materials/MaterialInstanceDynamic.h"
 #include "Misc/ConfigCacheIni.h"
+#include "NiagaraComponent.h"
 
 namespace SunsetCombat
 {
@@ -49,6 +51,7 @@ namespace SunsetCombat
 		{ 0,  0.45f, false, 0,  0.f,  0.f,   0.f,   0.f,  0.f,  0.f },     // knife (Melee)
 	};
 	static const int32 StartSpare[6] = { 0, -1, 180, 36, 4, 0 };          // (-1: no limit)
+	static constexpr float RocketFrom = 4500.f, RocketGains = 16000.f, RocketMost = 12500.f;          // (cm/s: out of the tube, more each second, at most)
 	static const int32 StartGrenades = 4;
 
 	UMaterialInstanceDynamic* Paint(UMaterialInterface* Base, UObject* Outer, const FLinearColor& Color)
@@ -207,6 +210,7 @@ bool ASunsetCityDirector::ShotTrace(const FVector& From, const FVector& To, FHit
 {
 	FCollisionQueryParams Q(SCENE_QUERY_STAT(SunsetShot), true, PlayerPawn.Get());
 	Q.AddIgnoredActor(this);
+	Q.bReturnPhysicalMaterial = true;          // (what it is made of: SunsetCityBlast.cpp, HitMark)
 	if (Hostage.IsValid()) Q.AddIgnoredActor(Hostage.Get());
 	FHitResult Wall, Body;
 	const bool bWall = GetWorld()->LineTraceSingleByChannel(Wall, From, To, ECC_Visibility, Q);
@@ -241,6 +245,7 @@ void ASunsetCityDirector::FireGun(APlayerController* PC)
 	Cooldown = G.Rate;
 	SinceShot = 0.f;
 	bCaseOwed = true;
+	bPumpDue = Weapon == 3;
 	PlayAction(Weapon == 1 ? TEXT("FirePistol") : Weapon == 3 ? TEXT("FireShotgun") : TEXT("FireRifle"));
 	BodyShot(Weapon == 3 ? 1.f : Weapon == 1 ? 0.7f : 0.45f);          // (the gun up where the camera looks, and its kick)
 
@@ -258,7 +263,8 @@ void ASunsetCityDirector::FireGun(APlayerController* PC)
 		const FVector From = Muzzle(End);
 		FHitResult H2;
 		if (ShotTrace(From, End, H2) && FVector::Dist(H2.ImpactPoint, End) > 30.f) { H = H2; bHit = true; End = H2.ImpactPoint; }
-		if (p < 3) Tracer(From, End, true);
+		if (p == 0) MuzzleFlash(Weapon, HandGun.IsValid() && HandGun->IsShown() ? HandGun->Root.Get() : nullptr, From, (End - From).Rotation());
+		if (p < 3 && (Weapon != 2 || Mag[2] % 3 == 0 || !Effects.IsValid())) Tracer(From, End, true);          // (of a submachine gun's, every third is seen)
 		if (!bHit) continue;
 		AActor* A = H.GetActor();
 		if (FSunsetCop* C = CopOf(A))
@@ -269,13 +275,16 @@ void ASunsetCityDirector::FireGun(APlayerController* PC)
 		else if (IsPerson(A))
 		{
 			HurtPerson(A, G.Damage * (H.BoneName.ToString().Contains(TEXT("head")) ? 3.f : 1.f), Dir * G.Push, H.ImpactPoint, false);
+			if (Effects.IsValid() && p < 3) Effects->Play(FSunsetBlasts::OnBody, H.ImpactPoint, 0.7f, 1.f, FSunsetBlasts::NearHeard, float(FVector::Dist(H.ImpactPoint, CamLoc)) / 34300.f);
+			continue;
 		}
 		else if (UPrimitiveComponent* Prim = H.GetComponent())
 		{
 			if (Prim->IsSimulatingPhysics()) Prim->AddImpulseAtLocation(Dir * G.Push * 100.f, H.ImpactPoint);
 		}
+		HitMark(H, G.Pellets > 1 ? 0.7f : 1.f);
 	}
-	if (PlayerGun) PlayerGun->Bang(G.Loud);
+	if (!GunSound(Weapon, Muzzle(PlayerEye + CamRot.Vector() * 1000.0)) && PlayerGun) PlayerGun->Bang(G.Loud);
 	Rumble(0.2f + 0.25f * G.Loud, 0.07f + 0.06f * G.Loud, G.Loud > 1.2f);          // (the shotgun kicks hardest)
 	if (Mag[Weapon] == 0) StartReload();
 
@@ -508,7 +517,8 @@ void ASunsetCityDirector::UpdatePeople(float Dt)
 		FVector End = PlayerEye - FVector(0, 0, 30);
 		if (!bHits) End += FMath::VRand() * FMath::FRandRange(80.f, 200.f);
 		Tracer(From, End, false);
-		if (PlayerGun) PlayerGun->Bang(FMath::Clamp(0.7f - Dist / 7000.f, 0.15f, 0.7f));
+		MuzzleFlash(1, nullptr, From, (End - From).Rotation());
+		if (!GunSound(1, From) && PlayerGun) PlayerGun->Bang(FMath::Clamp(0.7f - Dist / 7000.f, 0.15f, 0.7f));
 		if (bHits) Hurt(bInCar ? 3.f : 6.f);
 	}
 
@@ -518,21 +528,12 @@ void ASunsetCityDirector::UpdatePeople(float Dt)
 
 // ------------------------------------------------------------------------------------------------------------------------ grenades and rockets
 
-void ASunsetCityDirector::ThrowGrenade()
+// One of the projectiles that is not in the air, with its model and light (made the first time).
+FSunsetProjectile& ASunsetCityDirector::NewProjectile(float LightReach)
 {
-	if (!bOnFoot || Grenades <= 0 || MeleeCooldown > 0.f || !PlayerPawn.Get()) { if (Grenades <= 0) Note(TEXT("No grenades left.")); return; }
-	--Grenades;
-	MeleeCooldown = 0.8f;
-	PlayAction(TEXT("Throw"));
 	FSunsetProjectile* G = nullptr;
 	for (FSunsetProjectile& P : Projectiles) if (!P.bLive) { G = &P; break; }
 	if (!G) G = &Projectiles.AddDefaulted_GetRef();
-	FVector Aim = CamRot.Vector();
-	G->Pos = Muzzle(PlayerEye + Aim * 1000.f);
-	G->Vel = Aim * 1500.f + FVector(0, 0, 380.f) + PlayerVel * 0.5f;
-	G->Fuse = 2.4f;
-	G->bRocket = false;
-	G->bLive = true;
 	if (!G->Mesh)
 	{
 		G->Mesh = NewObject<UStaticMeshComponent>(this);
@@ -548,16 +549,48 @@ void ASunsetCityDirector::ThrowGrenade()
 		G->Light->SetupAttachment(GetRootComponent());
 		G->Light->SetUsingAbsoluteLocation(true);
 		G->Light->SetIntensityUnits(ELightUnits::Candelas);
-		G->Light->SetAttenuationRadius(400.f);
 		G->Light->SetCastShadows(false);
 		G->Light->RegisterComponent();
 	}
-	G->Mesh->SetStaticMesh(Sphere ? Sphere.Get() : Cube.Get());
-	G->Mesh->SetWorldScale3D(FVector(0.09f));
-	G->Mesh->SetMaterial(0, Paint(Glow, this, FLinearColor(0.02f, 0.025f, 0.015f)));
+	G->Light->SetAttenuationRadius(LightReach);
+	G->Mesh->EmptyOverrideMaterials();
 	G->Mesh->SetVisibility(true);
-	G->Light->SetLightColor(FLinearColor(1.f, 0.05f, 0.02f));
-	G->Light->SetIntensity(30.f);
+	G->bLive = true;
+	G->Age = 0.f;
+	G->High = 0.f;
+	G->Spin = FVector::ZeroVector;
+	G->Tail.Reset();
+	return *G;
+}
+
+void ASunsetCityDirector::ThrowGrenade()
+{
+	if (!bOnFoot || Grenades <= 0 || MeleeCooldown > 0.f || !PlayerPawn.Get()) { if (Grenades <= 0) Note(TEXT("No grenades left.")); return; }
+	--Grenades;
+	MeleeCooldown = 0.8f;
+	PlayAction(TEXT("Throw"));
+	FSunsetProjectile& G = NewProjectile(400.f);
+	const FVector Aim = CamRot.Vector();
+	G.Pos = Muzzle(PlayerEye + Aim * 1000.f);
+	G.Vel = Aim * 1500.f + FVector(0, 0, 380.f) + PlayerVel * 0.5f;
+	G.Fuse = 2.4f;
+	G.bRocket = false;
+	UStaticMesh* Real = RoomMesh("SCM_g_grenade_body_X");
+	G.bReal = Real != nullptr;
+	if (Real)
+	{
+		G.Mesh->SetStaticMesh(Real);
+		G.Mesh->SetWorldScale3D(FVector(1.f));
+		G.High = float(Real->GetBounds().BoxExtent.Z) * 2.f;
+		G.Spin = FVector::CrossProduct(FVector::UpVector, Aim) * FMath::FRandRange(7.f, 12.f) + FMath::VRand() * 3.f;
+		G.Light->SetIntensity(0.f);
+		return;
+	}
+	G.Mesh->SetStaticMesh(Sphere ? Sphere.Get() : Cube.Get());
+	G.Mesh->SetWorldScale3D(FVector(0.09f));
+	G.Mesh->SetMaterial(0, Paint(Glow, this, FLinearColor(0.02f, 0.025f, 0.015f)));
+	G.Light->SetLightColor(FLinearColor(1.f, 0.05f, 0.02f));
+	G.Light->SetIntensity(30.f);
 }
 
 void ASunsetCityDirector::LaunchRocket()
@@ -566,46 +599,59 @@ void ASunsetCityDirector::LaunchRocket()
 	if (Mag[4] <= 0) { StartReload(); return; }
 	--Mag[4];
 	Cooldown = Guns[4].Rate;
+	SinceShot = 0.f;
 	PlayAction(TEXT("FireRocket"), TEXT("FireRifle"));
 	BodyShot(1.2f);
 	FVector Start, Dir;
 	AimTrace(Start, Dir, bAiming ? 0.f : 0.01f);
 	FHitResult H;
 	const FVector Target = ShotTrace(Start, Start + Dir * 40000.f, H) ? FVector(H.ImpactPoint) : Start + Dir * 40000.f;
-	FSunsetProjectile* R = nullptr;
-	for (FSunsetProjectile& P : Projectiles) if (!P.bLive) { R = &P; break; }
-	if (!R) R = &Projectiles.AddDefaulted_GetRef();
-	R->Pos = Muzzle(Target);
-	R->Vel = (Target - R->Pos).GetSafeNormal() * 6000.f;
-	R->Fuse = 5.f;
-	R->bRocket = true;
-	R->bLive = true;
-	if (!R->Mesh)
+	FSunsetProjectile& R = NewProjectile(1800.f);
+	R.Pos = Muzzle(Target);
+	const FVector Along = (Target - R.Pos).GetSafeNormal();
+	R.Vel = Along * RocketFrom;
+	R.Fuse = 6.f;
+	R.bRocket = true;
+	UStaticMesh* Real = RoomMesh("SCM_g_rocket_rocket_X");
+	R.bReal = Real != nullptr;
+	const bool bTail = Effects.IsValid() && Effects->Has(FSunsetBlasts::Trail);
+	if (Real)
 	{
-		R->Mesh = NewObject<UStaticMeshComponent>(this);
-		R->Mesh->SetMobility(EComponentMobility::Movable);
-		R->Mesh->SetCollisionEnabled(ECollisionEnabled::NoCollision);
-		R->Mesh->SetupAttachment(GetRootComponent());
-		R->Mesh->SetUsingAbsoluteLocation(true);
-		R->Mesh->SetUsingAbsoluteRotation(true);
-		R->Mesh->SetUsingAbsoluteScale(true);
-		R->Mesh->RegisterComponent();
-		R->Light = NewObject<UPointLightComponent>(this);
-		R->Light->SetMobility(EComponentMobility::Movable);
-		R->Light->SetupAttachment(GetRootComponent());
-		R->Light->SetUsingAbsoluteLocation(true);
-		R->Light->SetIntensityUnits(ELightUnits::Candelas);
-		R->Light->SetAttenuationRadius(1500.f);
-		R->Light->SetCastShadows(false);
-		R->Light->RegisterComponent();
+		R.Mesh->SetStaticMesh(Real);
+		R.Mesh->SetWorldScale3D(FVector(1.f));
+		R.High = float(Real->GetBounds().BoxExtent.Z) * 2.f;
 	}
-	R->Mesh->SetStaticMesh(Cube);
-	R->Mesh->SetWorldScale3D(FVector(0.5f, 0.06f, 0.06f));
-	R->Mesh->SetMaterial(0, Paint(GlowAdd, this, FLinearColor(40.f, 14.f, 3.f)));
-	R->Mesh->SetVisibility(true);
-	R->Light->SetLightColor(FLinearColor(1.f, 0.55f, 0.2f));
-	R->Light->SetIntensity(3000.f);
-	if (PlayerGun) PlayerGun->Bang(Guns[4].Loud);
+	else
+	{
+		R.Mesh->SetStaticMesh(Cube);
+		R.Mesh->SetWorldScale3D(FVector(0.5f, 0.06f, 0.06f));
+		R.Mesh->SetMaterial(0, Paint(bTail ? Glow.Get() : GlowAdd.Get(), this, bTail ? FLinearColor(0.03f, 0.035f, 0.025f) : FLinearColor(40.f, 14.f, 3.f)));
+	}
+	R.Mesh->SetWorldLocationAndRotation(R.Pos - Along.Rotation().Quaternion().GetUpVector() * R.High * 0.5f, Along.Rotation());
+	R.Light->SetLightColor(FLinearColor(1.f, 0.55f, 0.2f));
+	R.Light->SetIntensity(9000.f);
+	if (bTail)
+	{
+		R.Tail = Effects->Show(GetWorld(), FSunsetBlasts::Trail, R.Pos - Along * 45.0, Along.Rotation(), 1.f, R.Mesh);
+		// the flame out of the launcher's back, and the dust it throws up behind
+		const bool bHeld = HandGun.IsValid() && HandGun->IsShown() && HandGun->Kit;
+		const FVector Back = bHeld ? HandGun->Place(HandGun->Kit->Port) : R.Pos - Along * 110.0;
+		Effects->Show(GetWorld(), FSunsetBlasts::Muzzle, Back, (-Along).Rotation(), 2.6f, nullptr, true);
+		Effects->Show(GetWorld(), FSunsetBlasts::Muzzle, R.Pos, Along.Rotation(), 1.6f, nullptr, true);
+		FHitResult Floor;
+		FCollisionQueryParams Q(SCENE_QUERY_STAT(SunsetBackBlast), false, PlayerPawn.Get());
+		Q.AddIgnoredActor(this);
+		if (GetWorld()->LineTraceSingleByChannel(Floor, Back - Along * 60.0, Back - Along * 170.0 - FVector(0, 0, 320), ECC_Visibility, Q))
+			Effects->Show(GetWorld(), FSunsetBlasts::HitStone, FVector(Floor.ImpactPoint) + FVector(Floor.ImpactNormal), FVector(Floor.ImpactNormal).Rotation(), 2.2f);
+		Effects->Flash(this, R.Pos - Along * 40.0, 60000.f, 12000.f, 0.35f, 2500.f);
+	}
+	if (Effects.IsValid() && Effects->Hears(FSunsetBlasts::ShotgunNear))
+	{
+		Effects->Play(FSunsetBlasts::ShotgunNear, R.Pos, 0.9f, 0.62f, FSunsetBlasts::ShotHeard);
+		Effects->Play(FSunsetBlasts::Whoosh, R.Pos, 1.f, 0.8f, FSunsetBlasts::ShotHeard);
+		Effects->Play(FSunsetBlasts::BoomAir, R.Pos, 0.35f, 1.35f, FSunsetBlasts::ShotHeard);
+	}
+	else if (PlayerGun) PlayerGun->Bang(Guns[4].Loud);
 	Rumble(0.6f, 0.25f, true);
 	FightNear = GetWorld()->GetTimeSeconds();
 	FightAt = PlayerLoc;
@@ -614,143 +660,76 @@ void ASunsetCityDirector::LaunchRocket()
 
 void ASunsetCityDirector::UpdateProjectiles(float Dt)
 {
-	for (FSunsetProjectile& P : Projectiles)
+	for (int32 i = 0; i < Projectiles.Num(); ++i)
 	{
-		if (!P.bLive) continue;
-		P.Fuse -= Dt;
-		if (!P.bRocket) P.Vel.Z -= 980.f * Dt;
-		const FVector Next = P.Pos + P.Vel * Dt;
-		FHitResult H;
-		const bool bHit = ShotTrace(P.Pos, Next, H);
-		if (P.bRocket)
+		if (!Projectiles[i].bLive) continue;
+		FVector Burst = FVector::ZeroVector;
+		int32 Goes = -1;          // (what goes off, once this one is dealt with: an explosion may do anything)
 		{
-			if (bHit || P.Fuse <= 0.f)
+			FSunsetProjectile& P = Projectiles[i];
+			P.Fuse -= Dt;
+			P.Age += Dt;
+			if (P.bRocket) P.Vel = P.Vel.GetSafeNormal() * FMath::Min(RocketMost, RocketFrom + RocketGains * P.Age);          // (it gathers speed)
+			else P.Vel.Z -= 980.f * Dt;
+			const FVector Next = P.Pos + P.Vel * Dt;
+			FHitResult H;
+			const bool bHit = !P.Vel.IsNearlyZero() && ShotTrace(P.Pos, Next, H);
+			if (P.bRocket)
 			{
-				P.bLive = false;
-				Explode(bHit ? FVector(H.ImpactPoint) + H.ImpactNormal * 20.f : P.Pos, 650.f, 220.f);
+				if (bHit || P.Fuse <= 0.f) { P.bLive = false; Goes = 1; Burst = bHit ? FVector(H.ImpactPoint) + H.ImpactNormal * 20.f : P.Pos; }
+				else P.Pos = Next;
 			}
-			else P.Pos = Next;
-		}
-		else
-		{
-			if (bHit)
+			else
 			{
-				// a bounce, losing most of its speed
-				P.Pos = FVector(H.ImpactPoint) + H.ImpactNormal * 6.f;
-				P.Vel = P.Vel.MirrorByVector(H.ImpactNormal) * 0.4f;
-				if (P.Vel.Size() < 80.f) P.Vel = FVector::ZeroVector;
+				if (bHit)
+				{
+					// a bounce, losing most of its speed
+					const float Hard = float(-FVector::DotProduct(P.Vel, H.ImpactNormal));
+					P.Pos = FVector(H.ImpactPoint) + H.ImpactNormal * 6.f;
+					P.Vel = P.Vel.MirrorByVector(H.ImpactNormal) * 0.4f;
+					P.Spin *= 0.45f;
+					if (P.Vel.Size() < 80.f) { P.Vel = FVector::ZeroVector; P.Spin = FVector::ZeroVector; }
+					if (Hard > 120.f && Effects.IsValid()) Effects->Play(FSunsetBlasts::ShotgunHand, P.Pos, FMath::Clamp(Hard / 1500.f, 0.1f, 0.5f), 1.5f);
+				}
+				else P.Pos = Next;
+				if (P.Fuse <= 0.f) { P.bLive = false; Goes = 0; Burst = P.Pos + FVector(0, 0, 20); }
 			}
-			else P.Pos = Next;
-			if (P.Fuse <= 0.f) { P.bLive = false; Explode(P.Pos + FVector(0, 0, 20), 560.f, 190.f); }
-		}
-		if (P.Mesh)
-		{
-			P.Mesh->SetVisibility(P.bLive);
-			if (P.bLive) P.Mesh->SetWorldLocationAndRotation(P.Pos, P.Vel.IsNearlyZero() ? FRotator::ZeroRotator : P.Vel.Rotation());
-		}
-		if (P.Light)
-		{
-			P.Light->SetWorldLocation(P.Pos);
-			// (a grenade's light blinks faster as the fuse runs down)
-			if (!P.bLive) P.Light->SetIntensity(0.f);
-			else if (!P.bRocket) P.Light->SetIntensity(FMath::Frac(P.Fuse * (P.Fuse < 1.f ? 6.f : 2.f)) < 0.5f ? 40.f : 0.f);
-		}
-	}
-}
-
-void ASunsetCityDirector::Explode(const FVector& At, float Radius, float Damage)
-{
-	UWorld* W = GetWorld();
-	// the fireball and its light
-	FSunsetBlast* B = nullptr;
-	for (FSunsetBlast& X : Blasts) if (X.Life <= 0.f) { B = &X; break; }
-	if (!B) B = &Blasts.AddDefaulted_GetRef();
-	if (!B->Mesh)
-	{
-		B->Mesh = NewObject<UStaticMeshComponent>(this);
-		B->Mesh->SetStaticMesh(Sphere ? Sphere.Get() : Cube.Get());
-		B->Mesh->SetMobility(EComponentMobility::Movable);
-		B->Mesh->SetCollisionEnabled(ECollisionEnabled::NoCollision);
-		B->Mesh->SetCastShadow(false);
-		B->Mesh->SetupAttachment(GetRootComponent());
-		B->Mesh->SetUsingAbsoluteLocation(true);
-		B->Mesh->SetUsingAbsoluteScale(true);
-		B->Mesh->SetMaterial(0, Paint(GlowAdd, this, FLinearColor(60.f, 18.f, 3.f)));
-		B->Mesh->RegisterComponent();
-		B->Light = NewObject<UPointLightComponent>(this);
-		B->Light->SetMobility(EComponentMobility::Movable);
-		B->Light->SetupAttachment(GetRootComponent());
-		B->Light->SetUsingAbsoluteLocation(true);
-		B->Light->SetIntensityUnits(ELightUnits::Candelas);
-		B->Light->SetLightColor(FLinearColor(1.f, 0.55f, 0.22f));
-		B->Light->SetCastShadows(false);
-		B->Light->RegisterComponent();
-	}
-	B->Pos = At;
-	B->Radius = Radius;
-	B->Life = 0.7f;
-	B->Mesh->SetWorldLocation(At);
-	B->Mesh->SetVisibility(true);
-	B->Light->SetWorldLocation(At + FVector(0, 0, 80));
-	B->Light->SetAttenuationRadius(Radius * 7.f);
-	if (PlayerGun) PlayerGun->Bang(FMath::Clamp(2.5f - FVector::Dist(At, PlayerLoc) / 3000.f, 0.4f, 2.5f));
-	Rumble(1.f - float(FVector::Dist(At, PlayerLoc)) / 5000.f, 0.5f, true);
-
-	// what it hits: people, police cars, anything loose, and you
-	TArray<FOverlapResult> Hit;
-	FCollisionObjectQueryParams O;
-	O.AddObjectTypesToQuery(ECC_Pawn);
-	O.AddObjectTypesToQuery(ECC_PhysicsBody);
-	O.AddObjectTypesToQuery(ECC_Vehicle);
-	O.AddObjectTypesToQuery(ECC_WorldDynamic);
-	FCollisionQueryParams Q(SCENE_QUERY_STAT(SunsetBlast), false, this);
-	W->OverlapMultiByObjectType(Hit, At, FQuat::Identity, O, FCollisionShape::MakeSphere(Radius), Q);
-	TSet<AActor*> Done;
-	for (const FOverlapResult& R : Hit)
-	{
-		AActor* A = R.GetActor();
-		if (!A || Done.Contains(A)) continue;
-		Done.Add(A);
-		const FVector L = A->GetActorLocation();
-		const float K = 1.f - FMath::Clamp(float(FVector::Dist(L, At)) / Radius, 0.f, 1.f);
-		const FVector Out = ((L - At).GetSafeNormal() + FVector(0, 0, 0.6f)).GetSafeNormal();
-		if (A == PlayerPawn.Get()) { Hurt(Damage * (0.25f + 0.75f * K) * (bInCar ? 0.5f : 1.f)); continue; }
-		if (FSunsetCop* C = CopOf(A))
-		{
-			if (!C->bWrecked) WreckCop(*C);
-			if (UPrimitiveComponent* Root = Cast<UPrimitiveComponent>(A->GetRootComponent()))
+			if (P.Mesh)
 			{
-				Root->AddRadialImpulse(At, Radius * 1.6f, 900.f, ERadialImpulseFalloff::RIF_Linear, true);
-				Root->AddImpulse(FVector(0, 0, 450.f * (0.4f + K)), NAME_None, true);
+				P.Mesh->SetVisibility(P.bLive);
+				if (P.bLive && P.bRocket)
+				{
+					// (it spins about itself, and swings a little off its line once it is well away)
+					const FRotator Way = P.Vel.Rotation();
+					const FRotationMatrix Axes(Way);
+					const double Off = 14.0 * FMath::Clamp(P.Age / 0.7f, 0.f, 1.f), Round = double(P.Age) * 17.0;
+					const FVector At = P.Pos + (Axes.GetUnitAxis(EAxis::Y) * FMath::Cos(Round) + Axes.GetUnitAxis(EAxis::Z) * FMath::Sin(Round)) * Off;
+					const FQuat Turn = FQuat(Axes.GetUnitAxis(EAxis::X), double(P.Age) * 9.0) * Way.Quaternion();
+					P.Mesh->SetWorldLocationAndRotation(At - Turn.GetUpVector() * P.High * 0.5, Turn);
+				}
+				else if (P.bLive && P.bReal)
+				{
+					const FQuat Turn = FQuat(P.Spin.GetSafeNormal(), P.Spin.Size() * Dt) * P.Mesh->GetComponentQuat();
+					P.Mesh->SetWorldLocationAndRotation(P.Pos - Turn.GetUpVector() * P.High * 0.5, Turn);
+				}
+				else if (P.bLive) P.Mesh->SetWorldLocationAndRotation(P.Pos, P.Vel.IsNearlyZero() ? FRotator::ZeroRotator : P.Vel.Rotation());
 			}
-			continue;
+			if (P.Light)
+			{
+				P.Light->SetWorldLocation(P.bRocket ? P.Pos - P.Vel.GetSafeNormal() * 60.0 : P.Pos);
+				// (a grenade without its real model has a light that blinks faster as the fuse runs down)
+				if (!P.bLive) P.Light->SetIntensity(0.f);
+				else if (!P.bRocket && !P.bReal) P.Light->SetIntensity(FMath::Frac(P.Fuse * (P.Fuse < 1.f ? 6.f : 2.f)) < 0.5f ? 40.f : 0.f);
+			}
+			if (!P.bLive)
+			{
+				// (its smoke hangs in the air behind it, and thins out by itself)
+				if (UNiagaraComponent* Tail = P.Tail.Get()) { Tail->DetachFromComponent(FDetachmentTransformRules::KeepWorldTransform); Tail->Deactivate(); }
+				P.Tail.Reset();
+			}
 		}
-		if (IsPerson(A)) { HurtPerson(A, Damage * (0.4f + 0.6f * K), Out * (700.f + 900.f * K), At, false); continue; }
-		if (UPrimitiveComponent* Prim = R.GetComponent())
-		{
-			if (Prim->IsSimulatingPhysics()) Prim->AddRadialImpulse(At, Radius * 1.6f, 1200.f, ERadialImpulseFalloff::RIF_Linear, true);
-		}
-	}
-	Alarm(At, 3, TEXT("An explosion: the police are on their way"));
-}
-
-void ASunsetCityDirector::UpdateBlasts(float Real)
-{
-	for (FSunsetBlast& B : Blasts)
-	{
-		if (B.Life <= 0.f) continue;
-		B.Life -= Real;
-		const float T = 1.f - FMath::Clamp(B.Life / 0.7f, 0.f, 1.f);          // 0 at the bang, 1 when it is gone
-		if (B.Life <= 0.f)
-		{
-			if (B.Mesh) B.Mesh->SetVisibility(false);
-			if (B.Light) B.Light->SetIntensity(0.f);
-			continue;
-		}
-		const float Grow = FMath::Sqrt(FMath::Clamp(T * 3.f, 0.f, 1.f));
-		const float Shrink = 1.f - FMath::Clamp((T - 0.35f) / 0.65f, 0.f, 1.f);
-		if (B.Mesh) B.Mesh->SetWorldScale3D(FVector(FMath::Max(0.01f, B.Radius / 50.f * 0.55f * Grow * (0.4f + 0.6f * Shrink))));
-		if (B.Light) B.Light->SetIntensity(120000.f * Shrink * Shrink);
+		if (Goes == 1) Explode(Burst, 650.f, 220.f, 1);
+		else if (Goes == 0) Explode(Burst, 560.f, 190.f, 0);
 	}
 }
 
