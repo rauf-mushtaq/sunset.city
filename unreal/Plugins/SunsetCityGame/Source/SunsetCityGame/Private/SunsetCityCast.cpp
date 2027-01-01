@@ -143,6 +143,7 @@ USunsetLook* ASunsetCityDirector::KeepMade(int32 Key, USunsetLook* Clothes)
 		SunsetPeople::TintParts(On, SunsetCastGame::ShoeBlack, true);
 	}
 	MadeLooks.Add(Key, Look);
+	WayOfLook(Look);          // (how they walk, put together now and not as they step out in front of you)
 	UE_LOG(LogTemp, Log, TEXT("Sunset City: %s is ready, in outfit %d%s: %d parts (%d ready, %d to come)"), *SunsetCastGame::NameOf(Member), SunsetCastGame::OutfitIn(Key),
 		SunsetCastGame::InUniform(Key) ? TEXT(", a uniform") : TEXT(""), Look->Parts.Num(), MadeLooks.Num(), MadeQueue.Num());
 	return Look;

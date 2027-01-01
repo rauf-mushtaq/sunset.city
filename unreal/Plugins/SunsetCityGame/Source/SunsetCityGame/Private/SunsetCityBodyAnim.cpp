@@ -113,7 +113,17 @@ TSharedPtr<const FSunsetWay> FSunsetMoveBook::WayOf(const FString& Who, const TA
 		}
 	}
 	const std::string Name = TCHAR_TO_UTF8(*Who);
-	if (Made->Steps.Build(Bare))
+	// (nobody stands about in none of the recordings: the one way of standing that everybody has)
+	if (Made->Moves.Num() > 0 && !Made->Moves.ContainsByPredicate([](const TSharedPtr<const SunsetMoves::FMove>& M) { return M->bLoop && M->Root.back() == 0.0 && M->Root[M->Root.size() - 3] < 0.1; }))
+		if (const TSharedPtr<const SunsetMoves::FMove> Any = Find(TEXT("Idle_Stand")); Any.IsValid())
+		{
+			TSharedPtr<SunsetMoves::FMove> Stands = MakeShared<SunsetMoves::FMove>(*Any);
+			Stands->Root.assign(Stands->Frames.size() * 3, 0.0);
+			Stands->Stride = 0.0;
+			Made->Moves.Add(Stands);
+			Bare.push_back(Stands.Get());
+		}
+	if (Made->Steps.Build(Bare, Who == TEXT("Ace") ? std::string() : Name))
 	{
 		Made->Walk = Made->Steps.PaceOf(Name + "Walk");
 		Made->Run = Made->Steps.PaceOf(Name + "Run_L");

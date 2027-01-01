@@ -62,6 +62,7 @@ namespace SunsetGait
 		int First = 0, Num = 0;          // its moments, among all
 		FPlace Whole;                    // (one that goes round) how far once round takes them
 		bool bAsked = false;             // only when asked for (a stretch, a look round), never found by itself
+		double Dear = 0.0;               // (somebody else's, borrowed for setting off, stopping and turning) left again as soon as their own will do
 	};
 
 	// The ball of a foot, from the body's own place, in leg lengths; Z from the hip joints.
@@ -91,8 +92,9 @@ namespace SunsetGait
 		int Num() const { return int(ClipOf.size()); }
 
 		// From these moves (they must stay where they are). One that does not go round and whose name ends in "_" and a letter is only played when asked
-		// for. False if there is nothing in them to go by.
-		bool Build(const std::vector<const SunsetMoves::FMove*>& Moves)
+		// for. Own: what the names of their own begin with (empty: all of them are their own); of the others only what it takes to get from one way of
+		// going to another is used. False if there is nothing in them to go by.
+		bool Build(const std::vector<const SunsetMoves::FMove*>& Moves, const std::string& Own = std::string())
 		{
 			Clips.clear();
 			Marks.clear();
@@ -109,6 +111,7 @@ namespace SunsetGait
 				if (M->bLoop) C.Whole = From(FPlace(M->Root[0], M->Root[1], M->Root[2]), FPlace(M->Root[L], M->Root[L + 1], M->Root[L + 2]));
 				const std::string& N = M->Name;
 				C.bAsked = !M->bLoop && N.size() > 2 && N[N.size() - 2] == '_' && N.back() >= 'A' && N.back() <= 'Z';
+				C.Dear = Own.empty() || N.compare(0, Own.size(), Own) == 0 || (M->bLoop && std::hypot(C.Whole.X, C.Whole.Y) < 0.1) ? 0.0 : 1.6;
 				Clips.push_back(C);
 				for (int I = 0; I < C.Num; ++I) ClipOf.push_back(int(Clips.size()) - 1);
 				Steps(Clips.back());
@@ -229,7 +232,7 @@ namespace SunsetGait
 				{
 					if (std::abs(I - Not) <= Near) continue;
 					// (what is over soon is worth less: it would only have to be left again)
-					const double Over = C.Move->bLoop ? 0.0 : 0.35 * std::fmax(0.0, 1.0 - double(C.Num - I) / (1.4 * C.Move->Fps));
+					const double Over = C.Dear + (C.Move->bLoop ? 0.0 : 0.35 * std::fmax(0.0, 1.0 - double(C.Num - I) / (1.4 * C.Move->Fps)));
 					const double D = Apart(What, C.First + I, Cost - Over) + Over;
 					if (D < Cost) { Cost = D; Best = C.First + I; }
 				}
@@ -569,6 +572,7 @@ namespace SunsetGait
 				++Begun;
 				Rate = 1.0;
 				Since = 0.0;
+				Waits = 0.0;
 				Stood = 0.0;
 				bOn = true;
 				std::copy(What, What + 12, Last);
@@ -613,6 +617,13 @@ namespace SunsetGait
 
 				Drift.Fade(Dt, 0.095);
 				Since += Dt;
+				// (how long it has been going, or standing, other than it should: the longer, the sooner anything else will do)
+				{
+					const double WantX = N.Will[2].X, WantY = N.Will[2].Y, C2 = std::cos(BodyYaw), S2 = std::sin(BodyYaw);
+					const FPlace Goes = Of->Between(Clip, Time, Time + LookAt(2) * Rate);
+					const double Wrong = std::hypot(WantX - (Goes.X * C2 - Goes.Y * S2) * Far, WantY - (Goes.X * S2 + Goes.Y * C2) * Far) / N.Leg;
+					Waits = Wrong > 0.3 + 0.25 * Pace ? Waits + Dt : std::fmax(0.0, Waits - 3.0 * Dt);
+				}
 				Stood = Pace < 0.05 && std::hypot(N.Will[2].X, N.Will[2].Y) < 2.0 ? Stood + Dt : 0.0;
 				Choose(N);
 			}
@@ -634,7 +645,7 @@ namespace SunsetGait
 	private:
 		const FWay* Of = nullptr;
 		FDrift Drift;
-		double LastX = 0.0, LastY = 0.0, Since = 0.0, Pace = 0.0, PaceWas = 0.0;
+		double LastX = 0.0, LastY = 0.0, Since = 0.0, Pace = 0.0, PaceWas = 0.0, Waits = 0.0;
 		float Last[12] = {};
 		int Wanted = -1;
 
@@ -674,7 +685,7 @@ namespace SunsetGait
 			const int Here = Of->MomentAt(Clip, Time);
 			std::copy(&Of->Marks[size_t(Here) * NumMarks + 12], &Of->Marks[size_t(Here) * NumMarks] + NumMarks, What + 12);
 			double Going = 1e30, Cost = 0.0;
-			if (!bOver) Going = Of->Apart(What, Here);
+			if (!bOver) Going = Of->Apart(What, Here) + Of->Clips[size_t(Clip)].Dear + 6.0 * std::fmax(0.0, Waits - 0.1);
 			if (bAsked && !bOver && Going < 1.2) return;          // (it is watched to its end, unless they are off)
 			const int Best = Of->Nearest(What, Clip, bLoop && bOver ? -1.0 : Time, Cost);
 			if (Best < 0) return;

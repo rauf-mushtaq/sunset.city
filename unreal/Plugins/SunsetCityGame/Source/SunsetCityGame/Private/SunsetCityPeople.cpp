@@ -829,12 +829,18 @@ TSharedPtr<const FSunsetWay> ASunsetCityDirector::WayOfLook(const USunsetLook* L
 		const SunsetCast::FMember& M = SunsetCast::Members[Member];
 		if (Member == SunsetCast::Ace) return MoveBook->WayOf(TEXT("Ace"));
 		FString Name;
-		for (const TCHAR L : FString(UTF8_TO_TCHAR(M.Called))) if (FChar::IsAlpha(L)) Name.AppendChar(L);
-		// (and two of the ways to stand that City Sample's own people of that sex and build have; turning on the spot, as Ace does it)
+		for (const TCHAR L : FString(UTF8_TO_TCHAR(M.Called)))
+		{
+			if (L == TEXT(',')) break;          // ("Victor, police officer")
+			if (FChar::IsAlpha(L)) Name.AppendChar(L);
+		}
+		// (and two of the ways to stand that City Sample's own people of that sex and build have; setting off, stopping and turning as Ace does it)
 		const TCHAR* Set = M.bMan ? (M.Build == 'o' ? TEXT("IdleMTO_") : M.Build == 'u' ? TEXT("IdleMTU_") : TEXT("IdleMTN_"))
 			: (M.Build == 'o' ? TEXT("IdleFTO_") : M.Build == 'u' ? TEXT("IdleFTU_") : TEXT("IdleFTN_"));
 		const int32 First = Member % 5, Second = (First + 1 + (Member / 5) % 4) % 5;
-		return MoveBook->WayOf(Name, { FString(Set) + TCHAR(TEXT('A') + First), FString(Set) + TCHAR(TEXT('A') + Second), TEXT("AceStand_Turn") });
+		return MoveBook->WayOf(Name, { FString(Set) + TCHAR(TEXT('A') + First), FString(Set) + TCHAR(TEXT('A') + Second), TEXT("AceStand_Turn"),
+			TEXT("AceWalk_Start"), TEXT("AceWalk_Stop"), TEXT("AceWalk_Away"), TEXT("AceWalk_Turn"), TEXT("AceRun_Start"), TEXT("AceRun_Stop"), TEXT("AceRun_Away"),
+			TEXT("AceShift_WalkToRun"), TEXT("AceShift_RunToWalk") });
 	};
 	if (Look->Member >= 0 && Look->Member < SunsetCast::NumMembers) return Of(Look->Member);
 	const bool bWoman = Look->Frame && Look->Frame->GetName().StartsWith(TEXT("f_"));

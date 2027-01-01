@@ -1,0 +1,87 @@
+# Who walks and runs like whom: a real person's recording for each of the game's own people (SunsetCityCast.h), made into move files by make_steps.py,
+# which explains the lines. (Ace has his own, more of them: lyra_moves.py.)
+# who | what | recording | which part | how
+
+# the police
+Victor | Walk | 07_01 | round 0.47 1.57 |
+Victor | Walk | 07_01 | round 0.33 2.50 |
+Victor | Run | 09_01 | round 0.20 0.93 |
+Etta | Walk | 16_31 | round 2.20 3.27 | speed=1.05
+Etta | Walk | 16_15 | round 0.53 1.70 | speed=1.15
+Etta | Run | 16_45 | round 0.20 0.90 | speed=0.95
+Cameron | Walk | 38_01 | round 1.70 2.77 | speed=0.95 arms=-2
+Cameron | Run | 09_07 | round 0.23 1.00 |
+Vivian | Walk | 35_01 | round 1.73 2.87 | speed=1.05
+Vivian | Walk | 35_01 | round 0.60 2.87 | speed=1.05
+Vivian | Run | 35_24 | round 0.27 1.00 |
+
+# behind a counter
+Kelvin | Walk | 91_29 | round 12.93 14.20 | speed=1.15
+Kelvin | Walk | 91_29 | round 5.03 7.53 | speed=1.15
+Kelvin | Run | 35_17 | round 0.50 1.27 | arms=3
+Lorenzo | Walk | 82_09 | round 7.17 8.53 | speed=1.2
+Lorenzo | Walk | 82_09 | round 7.93 9.27 | speed=1.2
+Lorenzo | Run | 16_36 | round 0.43 1.20 |
+Grace | Walk | 39_01 | round 0.93 1.97 | speed=0.85
+Grace | Walk | 39_01 | round 1.00 3.03 | speed=0.85
+Grace | Run | 16_35 | round 0.33 1.13 | speed=0.95
+Mateo | Walk | 137_20 | round 6.73 7.87 | speed=1.15
+Mateo | Walk | 137_20 | round 3.63 4.70 | speed=1.15
+Mateo | Run | 02_03 | round 0.47 1.23 |
+Dominic | Walk | 137_42 | round 2.93 4.80 | speed=1.3 arms=6
+Dominic | Run | 09_03 | round 0.20 0.93 | speed=0.92 arms=8
+Celeste | Walk | 114_13 | round 1.17 2.30 | speed=1.2 back=-5
+Celeste | Walk | 114_13 | round 0.80 3.03 | speed=1.2 back=-5
+Celeste | Run | 35_20 | round 0.20 0.93 |
+Jorge | Walk | 17_08 | round 9.13 10.80 | speed=1.25 arms=4
+Jorge | Walk | 17_08 | round 49.67 51.13 | speed=1.2 arms=4
+Jorge | Run | 09_09 | round 0.37 1.13 | speed=0.88 arms=8
+Tuya | Walk | 91_17 | round 3.33 4.87 | speed=0.85
+Tuya | Walk | 91_17 | round 8.53 9.97 | speed=0.8
+Tuya | Run | 35_18 | round 0.20 0.97 |
+Isaiah | Walk | 43_01 | round 0.87 3.07 | speed=0.95
+Isaiah | Run | 16_46 | round 0.33 1.00 | speed=0.9
+
+# everybody else
+Sunita | Walk | 113_25 | round 2.23 3.50 | speed=1.1 back=-3
+Sunita | Run | 35_22 | round 0.30 1.03 |
+Walter | Walk | 12_01 | round 1.43 2.70 | speed=1.02
+Walter | Walk | 12_01 | round 1.17 3.73 | speed=1.02
+Walter | Run | 09_02 | round 0.23 0.97 | speed=0.88 back=4
+Orlando | Walk | 91_23 | round 6.23 7.60 | speed=1.2
+Orlando | Walk | 91_23 | round 4.87 7.63 | speed=1.2
+Orlando | Run | 09_05 | round 0.30 1.03 |
+Asha | Walk | 82_12 | round 0.97 2.00 | speed=0.92
+Asha | Run | 35_21 | round 0.20 0.93 |
+Omari | Walk | 91_22 | round 12.30 13.23 | speed=0.95
+Omari | Walk | 91_22 | round 4.53 6.60 | speed=0.95
+Omari | Run | 35_23 | round 0.30 1.03 |
+Zuri | Walk | 132_29 | round 4.03 5.43 | speed=1.15
+Zuri | Walk | 132_31 | round 2.53 3.77 | speed=1.15
+Zuri | Run | 35_26 | round 0.20 0.90 | speed=0.95
+Aera | Walk | 91_20 | round 15.63 17.10 | speed=1.15
+Aera | Run | 35_19 | round 0.40 1.13 | speed=0.95 arms=-2
+Bruce | Walk | 91_33 | round 13.77 15.50 | speed=1.25 arms=5
+Bruce | Walk | 91_33 | round 4.83 6.87 | speed=1.25 arms=5
+Bruce | Run | 09_04 | round 0.27 1.00 | speed=0.92 arms=8
+Ada | Walk | 136_21 | round 1.37 2.57 | speed=1.05
+Ada | Walk | 136_21 | round 0.80 3.27 | speed=1.05
+Ada | Run | 35_25 | round 0.47 1.17 |
+Bo | Walk | 17_06 | round 6.07 7.83 | speed=1.3 arms=8
+Bo | Walk | 17_06 | round 30.33 31.93 | speed=1.3 arms=8
+Bo | Run | 09_06 | round 0.30 1.03 | speed=0.88 arms=6
+Jelena | Walk | 104_44 | round 3.57 4.90 | speed=1.12 back=6
+Jelena | Walk | 104_44 | round 3.53 6.20 | speed=1.12 back=6
+Jelena | Run | 09_08 | round 0.20 0.93 | arms=3
+Mikel | Walk | 104_19 | round 2.93 4.13 | speed=1.03
+Mikel | Walk | 104_19 | round 2.33 4.77 | speed=1.03
+Mikel | Run | 09_11 | round 0.47 1.23 | arms=5
+Aoi | Walk | 49_01 | round 1.63 3.00 | speed=1.05
+Aoi | Walk | 49_01 | round 1.53 4.27 | speed=1.05
+Aoi | Run | 16_36 | round 0.43 1.20 | speed=0.92 back=5
+Lani | Walk | 111_34 | round 3.63 5.03 | speed=1.0 arms=5
+Lani | Walk | 111_34 | round 9.93 12.80 | speed=1.0 arms=5
+Lani | Run | 16_35 | round 0.33 1.13 | speed=0.88 arms=8 back=3
+Sookja | Walk | 05_01 | round 2.57 3.77 | speed=1.03
+Sookja | Walk | 05_01 | round 1.07 3.43 | speed=1.03
+Sookja | Run | 16_36 | round 0.43 1.20 | speed=0.88 back=6
